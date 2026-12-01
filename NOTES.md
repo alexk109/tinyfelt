@@ -3,3 +3,4 @@
 - Python 3.12 via uv (system has 3.10).
 - Solver solves from the root of the *current street* only (path = actions within this street) to keep trees small.
 - solver-cli: postflop-solver wrapper (rayon, stable); flop default reduced to one 50% size + 100 iters (~14s, ~1.1% expl) since 2 sizes took ~45s; EVs: use differences between actions only (absolute semantics unclear, see solver-cli/README.md). Whole repo licensed AGPL-3.0 (private, personal use; matches postflop-solver).
+- bots: eval7 HandRange built directly in ranges/equity.py (string parse cost 100ms/call); stats cbet/f2cb flop-only; range_scale widens by Chen ranking.

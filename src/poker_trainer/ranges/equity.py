@@ -17,7 +17,11 @@ def _card(s: str) -> eval7.Card:
 
 def _fast_one(hero: list[str], board: list[str], v: Range, samples: int) -> float:
     # eval7's C-backed MC accepts weighted combos via 'w%(combo)' tokens
-    hr = eval7.HandRange(",".join(f"{w * 100:g}%({c})" for c, w in v.items()))
+    # build the HandRange directly: its string parser (pyparsing) costs ~100ms per call
+    hr = eval7.HandRange.__new__(eval7.HandRange)
+    hr.string = ""
+    hr.tokens = []
+    hr.hands = [((_card(c[:2]), _card(c[2:])), w) for c, w in v.items()]
     return float(eval7.py_hand_vs_range_monte_carlo(
         tuple(_card(c) for c in hero), hr, [_card(c) for c in board], samples))
 
