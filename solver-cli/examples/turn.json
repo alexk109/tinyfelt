@@ -1,0 +1,1 @@
+{"board":"Td9d6hQc","pot":1000,"eff_stack":9000,"oop_range":"66+,A8s+,A5s-A4s,AJo+,K9s+,KQo,QTs+,JTs,96s+,85s+,75s+,65s,54s","ip_range":"QQ-22,AQs-A2s,ATo+,K5s+,KJo+,Q8s+,J8s+,T7s+,96s+,86s+,75s+,64s+,53s+","max_iterations":300,"target_exploitability_pct":0.5,"action_path":["check","bet:660"]}

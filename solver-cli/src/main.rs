@@ -1,0 +1,198 @@
+use postflop_solver::*;
+use serde_json::{json, Map, Value};
+use std::io::Read;
+use std::time::Instant;
+
+fn sz(v: &Value, street: &str, key: &str, def: &str) -> String {
+    v.get("sizes")
+        .and_then(|s| s.get(street))
+        .and_then(|s| s.get(key))
+        .and_then(|s| s.as_str())
+        .unwrap_or(def)
+        .to_string()
+}
+
+fn street_sizes(v: &Value, street: &str, db: &str, dr: &str) -> Result<BetSizeOptions, String> {
+    let b = sz(v, street, "bet", db);
+    let r = sz(v, street, "raise", dr);
+    BetSizeOptions::try_from((b.as_str(), r.as_str())).map_err(|e| format!("bad sizes for {street}: {e}"))
+}
+
+fn act_str(a: &Action) -> String {
+    match a {
+        Action::Fold => "Fold".into(),
+        Action::Check => "Check".into(),
+        Action::Call => "Call".into(),
+        Action::Bet(x) => format!("Bet({x})"),
+        Action::Raise(x) => format!("Raise({x})"),
+        Action::AllIn(x) => format!("AllIn({x})"),
+        other => format!("{other:?}"),
+    }
+}
+
+fn run(input: &str) -> Result<Value, String> {
+    let v: Value = serde_json::from_str(input).map_err(|e| format!("invalid JSON: {e}"))?;
+    let gs = |k: &str| v.get(k).and_then(|x| x.as_str()).ok_or(format!("missing string '{k}'"));
+    let gi = |k: &str| v.get(k).and_then(|x| x.as_i64()).ok_or(format!("missing int '{k}'"));
+    let board = gs("board")?;
+    let pot = gi("pot")? as i32;
+    let stack = gi("eff_stack")? as i32;
+    let oop: Range = gs("oop_range")?.parse().map_err(|e| format!("oop_range: {e}"))?;
+    let ip: Range = gs("ip_range")?.parse().map_err(|e| format!("ip_range: {e}"))?;
+    let default_it = if gs("board")?.trim().len() == 6 { 100 } else { 300 };
+    let max_it = v.get("max_iterations").and_then(|x| x.as_u64()).unwrap_or(default_it) as u32;
+    let tgt_pct = v.get("target_exploitability_pct").and_then(|x| x.as_f64()).unwrap_or(0.5);
+    let compress = v.get("compress").and_then(|x| x.as_bool()).unwrap_or(false);
+
+    let b = board.trim();
+    if !b.is_ascii() || ![6, 8, 10].contains(&b.len()) {
+        return Err("board must be 3-5 cards like Td9d6h".into());
+    }
+    let flop = flop_from_str(&b[..6])?;
+    let turn = if b.len() >= 8 { card_from_str(&b[6..8])? } else { NOT_DEALT };
+    let river = if b.len() == 10 { card_from_str(&b[8..10])? } else { NOT_DEALT };
+    let state = match b.len() {
+        6 => BoardState::Flop,
+        8 => BoardState::Turn,
+        _ => BoardState::River,
+    };
+    let card_config = CardConfig { range: [oop, ip], flop, turn, river };
+
+    let fs = street_sizes(&v, "flop", "50%", "3x")?;
+    let ts = street_sizes(&v, "turn", "66%", "3x")?;
+    let rs = street_sizes(&v, "river", "75%,a", "3x")?;
+    let tree_config = TreeConfig {
+        initial_state: state,
+        starting_pot: pot,
+        effective_stack: stack,
+        rake_rate: 0.0,
+        rake_cap: 0.0,
+        flop_bet_sizes: [fs.clone(), fs],
+        turn_bet_sizes: [ts.clone(), ts],
+        river_bet_sizes: [rs.clone(), rs],
+        turn_donk_sizes: None,
+        river_donk_sizes: None,
+        add_allin_threshold: 1.5,
+        force_allin_threshold: 0.15,
+        merging_threshold: 0.1,
+    };
+    let tree = ActionTree::new(tree_config)?;
+    let mut game = PostFlopGame::with_config(card_config, tree)?;
+    game.allocate_memory(compress);
+
+    let t0 = Instant::now();
+    let target = pot as f32 * tgt_pct as f32 / 100.0;
+    // solve() runs `finalize` at the end
+    let mut iters = 0u32;
+    for i in 0..max_it {
+        solve_step(&game, i);
+        iters = i + 1;
+        if iters % 10 == 0 && compute_exploitability(&game) <= target {
+            break;
+        }
+    }
+    finalize(&mut game);
+    let expl = compute_exploitability(&game);
+    let solve_ms = t0.elapsed().as_millis() as u64;
+
+    // walk path
+    game.back_to_root();
+    let path: Vec<String> = match v.get("action_path") {
+        Some(Value::Array(a)) => a.iter().map(|x| x.as_str().unwrap_or("").to_string()).collect(),
+        _ => vec![],
+    };
+    let mut mapped = vec![];
+    for p in &path {
+        if game.is_terminal_node() || game.is_chance_node() {
+            return Err("path_ends_street".into());
+        }
+        let acts = game.available_actions();
+        let (kind, amt) = match p.split_once(':') {
+            Some((k, a)) => (k, Some(a.parse::<i32>().map_err(|_| format!("bad amount in '{p}'"))?)),
+            None => (p.as_str(), None),
+        };
+        let idx = match kind {
+            "check" => acts.iter().position(|a| *a == Action::Check),
+            "call" => acts.iter().position(|a| *a == Action::Call),
+            "fold" => acts.iter().position(|a| *a == Action::Fold),
+            "allin" => acts.iter().position(|a| matches!(a, Action::AllIn(_))),
+            "bet" | "raise" => {
+                let amt = amt.ok_or(format!("'{p}' needs an amount"))?;
+                let mut best: Option<(i32, usize)> = None;
+                for (i, a) in acts.iter().enumerate() {
+                    let x = match (kind, a) {
+                        ("bet", Action::Bet(x)) | ("raise", Action::Raise(x)) | (_, Action::AllIn(x)) => *x,
+                        _ => continue,
+                    };
+                    let d = (x - amt).abs();
+                    if best.map_or(true, |(bd, _)| d < bd) {
+                        best = Some((d, i));
+                    }
+                }
+                best.map(|b| b.1)
+            }
+            _ => return Err(format!("unknown action kind '{p}'")),
+        }
+        .ok_or(format!("action '{p}' not available; options: {:?}", acts.iter().map(act_str).collect::<Vec<_>>()))?;
+        mapped.push(act_str(&acts[idx]));
+        game.play(idx);
+    }
+    if game.is_terminal_node() || game.is_chance_node() {
+        return Err("path_ends_street".into());
+    }
+
+    game.cache_normalized_weights();
+    let player = game.current_player();
+    let actions: Vec<String> = game.available_actions().iter().map(act_str).collect();
+    let na = actions.len();
+    let cards = game.private_cards(player).to_vec();
+    let names = holes_to_strings(&cards)?;
+    let nh = cards.len();
+    let strat = game.strategy();
+    let evd = game.expected_values_detail(player);
+    let ev = game.expected_values(player);
+    let nw = game.normalized_weights(player).to_vec();
+    let reach = game.weights(player).to_vec();
+    let range_ev = compute_average(&ev, &nw);
+    let mut range_action_ev = vec![0f32; na];
+    let mut hands = Map::new();
+    for h in 0..nh {
+        if reach[h] <= 0.0 {
+            continue;
+        }
+        let s: Vec<f32> = (0..na).map(|a| strat[a * nh + h]).collect();
+        let e: Vec<f32> = (0..na).map(|a| evd[a * nh + h]).collect();
+        hands.insert(names[h].clone(), json!({"strategy": s, "ev": e, "weight": reach[h]}));
+    }
+    for a in 0..na {
+        range_action_ev[a] = compute_average(&evd[a * nh..(a + 1) * nh], &nw);
+    }
+    Ok(json!({
+        "ok": true,
+        "player": if player == 0 { "oop" } else { "ip" },
+        "actions": actions,
+        "hands": hands,
+        "range_ev": range_action_ev,
+        "range_ev_total": range_ev,
+        "exploitability": expl,
+        "exploitability_pct": expl / pot as f32 * 100.0,
+        "iterations": iters,
+        "solve_ms": solve_ms,
+        "mapped_path": mapped,
+    }))
+}
+
+fn main() {
+    let mut input = String::new();
+    let _ = std::io::stdin().read_to_string(&mut input);
+    std::panic::set_hook(Box::new(|_| {}));
+    let res = std::panic::catch_unwind(|| run(&input))
+        .unwrap_or_else(|_| Err("internal solver panic".into()));
+    match res {
+        Ok(v) => println!("{v}"),
+        Err(e) => {
+            println!("{}", json!({"ok": false, "error": e}));
+            std::process::exit(1);
+        }
+    }
+}

@@ -1,0 +1,1 @@
+{"board": "Td9d6h", "pot": 1000, "eff_stack": 9000, "oop_range": "88+,A9s+,A5s-A4s,ATo+,KTs+,KQo,QTs+,JTs,T9s,98s,87s", "ip_range": "TT-22,AJs-A2s,ATo+,K9s+,KJo+,QTs+,JTs,T9s,98s,87s,76s", "target_exploitability_pct": 0.5, "action_path": []}
