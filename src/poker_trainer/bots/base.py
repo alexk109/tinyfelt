@@ -60,6 +60,7 @@ class DecisionContext:
     preflop_aggressor: int | None
     opp_ranges: dict[int, Range]  # postflop only (empty preflop)
     in_position: bool
+    engine: Any = None           # live engine (read-only use; for solver spot building)
 
     @property
     def stack(self) -> int:
@@ -131,7 +132,7 @@ def build_context(eng: HandEngine, seat: int, tracker: Any = None) -> DecisionCo
         bets=[eng.bet(s) for s in range(eng.n)], n_active=len(active), opponents=opp,
         positions=pos, button=eng.button, bb=eng.bb, preflop=pf,
         street_actions=list(eng.action_log[street]),
-        preflop_aggressor=raises[-1].seat if raises else None, opp_ranges=ranges, in_position=ip)
+        preflop_aggressor=raises[-1].seat if raises else None, opp_ranges=ranges, in_position=ip, engine=eng)
 
 
 def clamp_raise(lg: Legal, to: int) -> Action | None:

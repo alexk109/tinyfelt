@@ -1,0 +1,91 @@
+"""Subprocess client for solver-cli with in-memory LRU + on-disk JSON cache."""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import subprocess
+import threading
+from collections import OrderedDict
+from pathlib import Path
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+DEFAULT_BINARY = Path(__file__).resolve().parents[3] / "solver-cli" / "target" / "release" / "solver-cli"
+_KEY_FIELDS = ("board", "oop_range", "ip_range", "pot", "eff_stack", "sizes", "action_path",
+               "max_iterations", "target_exploitability_pct")
+
+
+def request_key(request: dict[str, Any]) -> str:
+    canon = {k: request.get(k) for k in _KEY_FIELDS}
+    return hashlib.sha1(json.dumps(canon, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+class SolverClient:
+    def __init__(self, binary: str | Path | None = None, timeout_s: float = 20.0,
+                 cache_dir: str | Path | None = ".solver_cache", lru_size: int = 256) -> None:
+        self.binary = str(binary or DEFAULT_BINARY)
+        self.timeout_s = timeout_s
+        self.cache_dir = Path(cache_dir) if cache_dir else None
+        self.lru_size = lru_size
+        self._lru: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        self._lock = threading.Lock()
+        self.last_cached = False
+        self.stats = {"hits": 0, "misses": 0, "timeouts": 0, "errors": 0}
+
+    def _remember(self, key: str, val: dict[str, Any]) -> None:
+        with self._lock:
+            self._lru[key] = val
+            self._lru.move_to_end(key)
+            while len(self._lru) > self.lru_size:
+                self._lru.popitem(last=False)
+
+    def solve(self, request: dict[str, Any]) -> dict[str, Any] | None:
+        """Return the solver JSON output, or None on timeout/error. Sets ``last_cached``."""
+        key = request_key(request)
+        self.last_cached = False
+        with self._lock:
+            hit = self._lru.get(key)
+            if hit is not None:
+                self._lru.move_to_end(key)
+        if hit is None and self.cache_dir:
+            f = self.cache_dir / f"{key}.json"
+            try:
+                if f.exists():
+                    hit = json.loads(f.read_text())
+                    self._remember(key, hit)
+            except (OSError, ValueError):
+                hit = None
+        if hit is not None:
+            self.stats["hits"] += 1
+            self.last_cached = True
+            return hit
+        self.stats["misses"] += 1
+        try:
+            proc = subprocess.run([self.binary], input=json.dumps(request, separators=(",", ":")),
+                                  capture_output=True, text=True, timeout=self.timeout_s)
+        except subprocess.TimeoutExpired:  # run() kills the child on timeout
+            self.stats["timeouts"] += 1
+            log.warning("solver timeout after %.1fs (board=%s)", self.timeout_s, request.get("board"))
+            return None
+        except OSError as e:
+            self.stats["errors"] += 1
+            log.warning("solver launch failed: %s", e)
+            return None
+        try:
+            out = json.loads(proc.stdout)
+        except ValueError:
+            out = None
+        if proc.returncode != 0 or not isinstance(out, dict) or out.get("ok") is False:
+            self.stats["errors"] += 1
+            log.warning("solver error: %s", (out or {}).get("error") if isinstance(out, dict) else proc.stderr[:200])
+            return None
+        self._remember(key, out)
+        if self.cache_dir:
+            try:
+                self.cache_dir.mkdir(parents=True, exist_ok=True)
+                (self.cache_dir / f"{key}.json").write_text(json.dumps(out, separators=(",", ":")))
+            except OSError:
+                pass
+        return out

@@ -1,0 +1,102 @@
+"""Build a solver-cli request for the current heads-up postflop node of a HandEngine.
+
+For review: replay a history with ``engine.hand.replay`` (or step through it with
+``HandEngine.act``) and call ``spot_from_engine`` at the engine state just before the action of
+interest; a hand-history + action-index helper is ``spot_from_history``.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from poker_trainer.bots.base import postflop_order
+from poker_trainer.bots.range_tracker import get_tracker
+from poker_trainer.engine.hand import Action, HandEngine, replay
+from poker_trainer.ranges.range import Range, remove_cards, serialize
+
+MIN_W = 0.02
+
+
+def prune(r: Range, board: list[str]) -> Range:
+    return {c: w for c, w in remove_cards(r, board).items() if w >= MIN_W}
+
+
+def _path(actions: list, live: set[int], eng_stacks_ok: bool = True) -> list[str] | None:
+    path: list[str] = []
+    bet = False
+    for a in actions:
+        if a.seat not in live:
+            if a.kind in ("raise", "call"):
+                return None  # dead money we cannot model
+            continue
+        if a.kind == "check":
+            path.append("check")
+        elif a.kind == "call":
+            path.append("call")
+        elif a.kind == "fold":
+            path.append("fold")
+        elif a.kind == "raise":
+            path.append(("raise:" if bet else "bet:") + str(a.amount))
+            bet = True
+    return path
+
+
+def spot_from_engine(eng: HandEngine, hero_seat: int, iterations: int | None = None) -> dict[str, Any] | None:
+    """Request dict for the current node, or None if not a clean heads-up postflop spot."""
+    r = spot_with_meta(eng, hero_seat, iterations)
+    return None if r is None else r[0]
+
+
+def spot_with_meta(eng: HandEngine, hero_seat: int, iterations: int | None = None
+                   ) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    if eng.is_over or eng.street == "preflop":
+        return None
+    street = eng.street
+    live_seats = [s for s in range(eng.n) if s not in eng._folded]
+    if len(live_seats) != 2 or hero_seat not in live_seats:
+        return None
+    villain = next(s for s in live_seats if s != hero_seat)
+    board = eng.board
+    bets = [eng.bet(s) for s in range(eng.n)]
+    pot0 = eng.pot - sum(bets)  # pot at street start
+    stacks0 = {s: eng.stacks[s] + bets[s] for s in live_seats}
+    eff = min(stacks0.values())
+    if eff <= 0 or pot0 <= 0:
+        return None
+    pos = eng.positions
+    oop, ip = sorted(live_seats, key=lambda s: postflop_order(pos, s))
+    tr = get_tracker(eng)
+    tr.sync(eng)
+    rng = {s: prune(tr.range_at_street_start(s, street), board) for s in live_seats}
+    if not rng[oop] or not rng[ip]:
+        return None
+    path = _path(eng.action_log[street], set(live_seats))
+    if path is None:
+        return None
+    req: dict[str, Any] = {"board": "".join(board), "pot": pot0, "eff_stack": eff,
+                           "oop_range": serialize(rng[oop]), "ip_range": serialize(rng[ip]),
+                           "action_path": path}
+    if iterations:
+        req["max_iterations"] = iterations
+    meta = {"hero": hero_seat, "villain": villain, "oop": oop, "ip": ip, "street": street,
+            "hero_range": rng[hero_seat]}
+    return req, meta
+
+
+def spot_from_history(history: dict[str, Any], action_index: int) -> dict[str, Any] | None:
+    """Request for the node facing the ``action_index``-th ActionTaken event (0-based) of a history."""
+    eng = replay(_truncate(history, action_index))
+    if eng.is_over:
+        return None
+    seat = eng.to_act
+    return None if seat is None else spot_from_engine(eng, seat)
+
+
+def _truncate(history: dict[str, Any], action_index: int) -> dict[str, Any]:
+    n, ev = 0, []
+    for e in history["events"]:
+        if e["type"] == "ActionTaken":
+            if n == action_index:
+                break
+            n += 1
+        ev.append(e)
+    return {**history, "events": ev}

@@ -38,6 +38,12 @@ class RangeTracker:
         self._opener: int | None = None
         self._last_raiser: int | None = None
         self._pot_start: dict[str, int] = {}
+        self._street_start: dict[str, dict[int, Range]] = {}
+
+    def range_at_street_start(self, seat: int, street: str) -> Range:
+        """Range before any action on `street` (what the solver needs when it replays the street's path)."""
+        snap = self._street_start.get(street)
+        return snap[seat] if snap is not None else self.ranges[seat]
 
     def range_for(self, seat: int) -> Range:
         return self.ranges[seat]
@@ -45,6 +51,8 @@ class RangeTracker:
     def sync(self, eng: HandEngine) -> None:
         for street in ("preflop", "flop", "turn", "river"):
             log = eng.action_log[street]
+            if street != "preflop" and street not in self._street_start and len(eng.board) >= _BOARD_LEN[street]:
+                self._street_start[street] = dict(self.ranges)
             bets: dict[int, int] = {}
             for a in log[: self._done[street]]:
                 bets[a.seat] = a.amount if a.kind != "fold" else bets.get(a.seat, 0)
