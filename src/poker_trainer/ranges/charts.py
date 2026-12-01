@@ -1,0 +1,80 @@
+"""Preflop chart JSON loading and lookup with graceful fallback."""
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from pathlib import Path
+
+from .range import Range, parse
+
+CHART_DIR = Path(__file__).parent / "charts"
+POSITIONS = ["UTG", "HJ", "CO", "BTN", "SB", "BB"]
+DEFAULT_CHART = "6max_100bb"
+
+_ACTIONS = {"open": "open", "vs_open": "3bet", "vs_3bet": "4bet", "vs_4bet": "5bet"}
+_ALIASES = {"raise": None, "open": None}  # 'raise' resolves to the scenario's aggressive action
+
+
+@lru_cache(maxsize=8)
+def load_chart(name: str = DEFAULT_CHART) -> dict:
+    p = CHART_DIR / f"{name}.json"
+    if not p.exists():
+        return {}
+    return json.loads(p.read_text())
+
+
+@lru_cache(maxsize=4096)
+def _parse_cached(s: str) -> tuple[tuple[str, float], ...]:
+    return tuple(parse(s).items())
+
+
+def _order_dist(a: str, b: str) -> int:
+    return abs(POSITIONS.index(a) - POSITIONS.index(b)) if a in POSITIONS and b in POSITIONS else 99
+
+
+def _nearest(keys: list[str], target: str) -> str | None:
+    """Closest position to target among keys (tie -> earlier/tighter)."""
+    cands = [k for k in keys if k in POSITIONS]
+    if target not in POSITIONS or not cands:
+        return None
+    return min(cands, key=lambda k: (_order_dist(k, target), POSITIONS.index(k)))
+
+
+def preflop_range(position: str, scenario: str, opener: str | None = None, threebettor: str | None = None,
+                  action: str | None = None, chart: str = DEFAULT_CHART) -> Range:
+    """Look up a chart range.
+
+    scenario 'open': position opens (action 'open'/'raise').
+    'vs_open': hero=position facing opener; action '3bet' | 'call'.
+    'vs_3bet': hero=position (the opener) facing threebettor; action '4bet' | 'call'.
+    'vs_4bet': action '5bet' | 'call'.
+    Missing keys fall back to the nearest position, else an empty range.
+    """
+    data = load_chart(chart).get(scenario, {})
+    if action is None or action in ("raise", "open"):
+        action = _ACTIONS.get(scenario, "open")
+    if scenario == "open":
+        k = position if position in data else _nearest(list(data), position)
+        s = data.get(k) if k else None
+    elif scenario in ("vs_open", "vs_3bet"):
+        villain = opener if scenario == "vs_open" else threebettor
+        entry = data.get(f"{position}_vs_{villain}")
+        if entry is None and villain:
+            pairs = [(h, v) for h, v in (key.split("_vs_", 1) for key in data)]
+            same_hero = [v for h, v in pairs if h == position]
+            nv = _nearest(same_hero, villain)
+            if nv:
+                entry = data[f"{position}_vs_{nv}"]
+            else:
+                nh = _nearest([h for h, _ in pairs], position)
+                if nh:
+                    nv = _nearest([v for h, v in pairs if h == nh], villain)
+                    if nv:
+                        entry = data[f"{nh}_vs_{nv}"]
+        s = (entry or {}).get(action)
+    elif scenario == "vs_4bet":
+        entry = data.get("any") or next(iter(data.values()), None)
+        s = (entry or {}).get(action)
+    else:
+        s = None
+    return dict(_parse_cached(s)) if s else {}
