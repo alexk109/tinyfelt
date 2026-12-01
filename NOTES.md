@@ -2,4 +2,4 @@
 - MVP scope: PokerKit replaces hand-written engine; eval7 for eval/equity; light tests (scenarios + chip-conservation sim) instead of full hypothesis suite; no pre-commit/ruff; Phase 7 web UI deferred but core kept UI-agnostic.
 - Python 3.12 via uv (system has 3.10).
 - Solver solves from the root of the *current street* only (path = actions within this street) to keep trees small.
-- solver-cli: postflop-solver wrapper (rayon, stable); flop default reduced to one 50% size + 100 iters (~14s, ~1.1% expl) since 2 sizes took ~45s; EVs: use differences between actions only (absolute semantics unclear, see solver-cli/README.md). solver-cli is AGPL (postflop-solver); rest MIT.
+- solver-cli: postflop-solver wrapper (rayon, stable); flop default reduced to one 50% size + 100 iters (~14s, ~1.1% expl) since 2 sizes took ~45s; EVs: use differences between actions only (absolute semantics unclear, see solver-cli/README.md). Whole repo licensed AGPL-3.0 (private, personal use; matches postflop-solver).

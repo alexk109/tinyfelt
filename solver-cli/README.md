@@ -32,4 +32,4 @@ EVs come from `expected_values_detail(player)` after `cache_normalized_weights()
 Flop cost is dominated by runouts, not range width; two flop bet sizes took 45s for 150 iterations, hence the reduced default. Raise `max_iterations` for more accuracy.
 
 ## License
-This tool links postflop-solver (AGPL-3.0), so `solver-cli/` is AGPL-3.0. The rest of the repo is MIT and talks to it only via subprocess JSON.
+AGPL-3.0, like the whole repo (postflop-solver is AGPL).
