@@ -73,7 +73,7 @@ class HeuristicBot:
         lg = ctx.legal
         agg_adj = 0.05 * (p.aggression - 1.0)
         value_thr = min(0.85, 0.5 + 0.1 * (n - 1)) + p.value_threshold_shift - agg_adj
-        raise_thr = min(0.93, value_thr + 0.15)
+        raise_thr = min(0.97, value_thr + 0.15 / max(0.3, p.aggression))
         draw = has_draw(ctx.hole, ctx.board)
         if ctx.to_call > 0:
             required = ctx.to_call / (ctx.pot + ctx.to_call)
@@ -114,6 +114,7 @@ class HeuristicBot:
         fold_prob = 1.0
         for _ in ctx.opponents:
             fold_prob *= DEFAULT_FOLD_PROB
+        fold_prob = min(1.0, fold_prob)
         info = {"src": "heuristic", "equity": round(eq, 3), "thresholds": {"value": round(value_thr, 3)},
                 "draw": draw, "n_opp": n, "bluff_p": round(p.bluff_freq * fold_prob * p.aggression, 3)}
         if lg.min_raise_to is None:

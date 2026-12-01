@@ -1,0 +1,27 @@
+{
+  "TAG": {
+    "pfr_target": 0.2276,
+    "cold_call_widen": 1.9288,
+    "limp_freq": 0.0
+  },
+  "LAG": {
+    "pfr_target": 0.3044,
+    "cold_call_widen": 5.4587,
+    "limp_freq": 0.0
+  },
+  "NIT": {
+    "pfr_target": 0.1251,
+    "cold_call_widen": 1.2068,
+    "limp_freq": 0.0
+  },
+  "STATION": {
+    "pfr_target": 0.1069,
+    "cold_call_widen": 0.9767,
+    "limp_freq": 0.3067
+  },
+  "MANIAC": {
+    "pfr_target": 0.4623,
+    "cold_call_widen": 3.0645,
+    "limp_freq": 0.0
+  }
+}

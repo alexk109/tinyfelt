@@ -13,7 +13,7 @@ def show(eng: HandEngine) -> None:
     for s in v["seats"]:
         flags = ("FOLDED " if s["folded"] else "") + ("ALL-IN" if s["all_in"] else "")
         mark = ">" if s["seat"] == v["to_act"] else " "
-        print(f"{mark}{s['seat']} {s['position']:>3} {s['name']:<4} stack {s['stack']:>6} "
+        print(f"{mark}{s['seat']} {s['position']:>3} {s['name']:<8} stack {s['stack']:>6} "
               f"bet {s['bet']:>5} {' '.join(s['hole'] or [])} {flags}")
 
 
@@ -70,16 +70,35 @@ def fmt_event(e, names: list[str]) -> str | None:
     return None
 
 
-def play_vs_bots(n_bots: int, stack: int, seed: int) -> None:
-    from poker_trainer.bots.base import Profile
+DEFAULT_MIX = ["TAG", "LAG", "NIT", "STATION", "MANIAC"]
+
+
+def print_stats(g) -> None:
+    from poker_trainer.stats.player_stats import compute_stats
+    st = compute_stats(g.histories)
+    f = lambda v, m=100: "  -  " if v is None else f"{v * m:5.1f}"
+    print("seat name       hands  VPIP   PFR  3bet    AF  cbet  f2cb  bb/100")
+    for s, d in st.items():
+        print(f"{s:>4} {g.names[s]:<10} {d['hands']:>5} {f(d['vpip'])} {f(d['pfr'])} {f(d['3bet'])} "
+              f"{f(d['af'], 1)} {f(d['cbet'])} {f(d['fold_to_cbet'])} {f(d['bb_per_100'], 1)}")
+
+
+def play_vs_bots(n_bots: int, stack: int, seed: int, profiles: str = "", difficulty: str = "") -> None:
     from poker_trainer.bots.bot import Bot
+    from poker_trainer.bots.profiles import get_difficulty, get_profile
     from poker_trainer.game.game import Game
 
+    if difficulty:
+        profs = [get_difficulty(difficulty) for _ in range(n_bots)]
+    else:
+        wanted = [x for x in profiles.split(",") if x] or DEFAULT_MIX
+        profs = [get_profile(wanted[i % len(wanted)]) for i in range(n_bots)]
     n = n_bots + 1
-    bots = [None] + [Bot(Profile(name=f"Bot{i}")) for i in range(1, n)]
+    bots = [None] + [Bot(p) for p in profs]
     g = Game(n, bots, stack=stack, seed=seed)
     names = g.names
-    print(f"session {g.session_id}; you are seat 0")
+    print(f"session {g.session_id}; you are seat 0; at the prompt: s = session stats, q = quit")
+    print("  " + ", ".join(f"seat {i}: {nm}" for i, nm in enumerate(names) if i))
     while True:
         g.start_hand()
         eng = g.engine
@@ -99,6 +118,9 @@ def play_vs_bots(n_bots: int, stack: int, seed: int) -> None:
                 txt = input(f"[{opts.strip()}] (q quits): ").strip()
                 if txt == "q":
                     return
+                if txt == "s":
+                    print_stats(g)
+                    continue
                 evs = g.human_act(parse(txt))
             except (ValueError, IndexError) as e:
                 print("illegal:", e)
@@ -107,7 +129,9 @@ def play_vs_bots(n_bots: int, stack: int, seed: int) -> None:
                 if (s := fmt_event(ev, names)):
                     print(s)
         print("stacks:", g.stacks, " rebuys so far:", len(g.rebuys))
-        if input("next hand? [Enter/q] ").strip() == "q":
+        while (ans := input("next hand? [Enter/s/q] ").strip()) == "s":
+            print_stats(g)
+        if ans == "q":
             return
 
 
@@ -117,9 +141,12 @@ def main() -> None:
     ap.add_argument("--stack", type=int, default=10000)
     ap.add_argument("--seed", type=int, default=random.randrange(10**6))
     ap.add_argument("--bots", type=int, default=0, help="play vs N bots (you are seat 0)")
+    ap.add_argument("--profiles", default="", help="comma list for seats 1..N, e.g. TAG,LAG,NIT,STATION,MANIAC")
+    ap.add_argument("--difficulty", default="", help="fish|rec|reg|pro|gto for all bots")
     a = ap.parse_args()
-    if a.bots:
-        return play_vs_bots(a.bots, a.stack, a.seed)
+    if a.bots or a.profiles or a.difficulty:
+        n = a.bots or (len(a.profiles.split(",")) if a.profiles else 5)
+        return play_vs_bots(n, a.stack, a.seed, a.profiles, a.difficulty)
     play(a.players, a.stack, a.seed)
 
 
