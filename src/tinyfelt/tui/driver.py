@@ -136,6 +136,7 @@ def bot_step(game: Game) -> list[Event]:
     except ValueError as e:
         lg = ctx.legal
         new = eng.act(Action("check") if lg.can_check else Action("fold"), {"src": "fallback", "error": str(e)})
+    game.notify()
     if eng.is_over:
         game.finish_hand()
     return new
@@ -145,6 +146,7 @@ def human_step(game: Game, action: Action) -> list[Event]:
     eng = game.engine
     assert eng is not None and not eng.is_over and game.seats[eng.to_act] is None
     new = eng.act(action)
+    game.notify()
     if eng.is_over:
         game.finish_hand()
     return new

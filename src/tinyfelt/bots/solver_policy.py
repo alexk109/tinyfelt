@@ -71,20 +71,73 @@ class SolverPolicy:
             else:
                 self.flop_cap, self.flop_iters, self.flop_timeout = perf.flop_cap, perf.flop_iters, perf.flop_budget_s
 
+    def _build(self, eng: Any, seat: int, street: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
+        """The (request, meta) this policy would solve for `seat` right now (shared by decide and prefetch)."""
+        its = self.iterations or (None if self.perf is None else
+                                 self.perf.turn_iters if street == 'turn' else self.perf.river_iters)
+        sp = spot_with_meta(eng, seat, its)
+        if sp is not None and self.perf is not None and street != 'flop':
+            sp[0]['target_exploitability_pct'] = self.perf.expl_pct
+        return sp
+
+    def prefetch(self, eng: Any, seat: int, tag: Any = None) -> bool:
+        """Start the solve this bot will need on the current street in the background (think-time solving):
+        the flop's live tree (unless a presolved bundle answers) or the turn/river root. True if one was started.
+        Same request as ``decide`` builds, so its later ``solve`` just waits for / reuses the result."""
+        street = eng.street
+        if street not in self.streets or eng.is_over:
+            return False
+        sp = self._build(eng, seat, street)
+        if sp is None:
+            return False
+        req, meta = sp
+        if street != "flop":
+            self.client.prefetch(req, tag=tag)
+            return True
+        from tinyfelt.solver import flop as F
+        hole = norm_combo("".join(eng.hole(seat)))
+        nraise = sum(1 for a in eng.action_log["preflop"] if a.kind == "raise")
+        if self._presolved(eng.board, nraise, req, hole)[1] is not None:
+            return False
+        lreq = F.flop_request(req, meta["hero_range"], meta["villain_range"], meta["hero"] == meta["oop"], hole,
+                              cap=self.flop_cap, iters=self.flop_iters)
+        self.client.prefetch(lreq, timeout=self.flop_timeout, tag=tag)
+        return True
+
+    def _presolved(self, board: list[str], nraise: int, req: dict[str, Any], hole: str
+                   ) -> tuple[Any, Any, str, dict[str, Any], str]:
+        """(node, row, src, note, miss) from the presolved flop library; row None = a live solve is needed."""
+        from tinyfelt.solver import flop as F
+        m = F.match_spot(req["pot"], req["eff_stack"], nraise)
+        node = row = None
+        src, note, miss = "live", {}, "no_family"
+        if m is not None:
+            spot, scale = m
+            miss = "no_bundle"
+            hit = self.stores[spot].lookup(board, self.nearest)
+            if hit is not None:
+                bundle, perm, bflop, approx = hit
+                node = F.walk(bundle, req["action_path"], scale, req["eff_stack"])
+                miss = "walk"
+                row = node["hands"].get(F.map_combo(hole, perm)) if node else None
+                if node is not None and row is None:
+                    miss = "combo"
+                if row is not None:
+                    src = "presolved-approx" if approx else "presolved"
+                    note = {"flop_spot": spot, "approx": approx, "bundle_flop": bflop, "scale": round(scale, 3)}
+                    node = {**node, "actions": [F.scale_name(a, scale) for a in node["actions"]]}
+        return node, row, src, note, miss
+
     def decide(self, ctx: DecisionContext) -> tuple[Action, dict[str, Any]] | None:
         self.last_reason = None
         if ctx.street not in self.streets or ctx.engine is None:
             self.last_reason = "off"
             return None
-        its = self.iterations or (None if self.perf is None else
-                                 self.perf.turn_iters if ctx.street == 'turn' else self.perf.river_iters)
-        sp = spot_with_meta(ctx.engine, ctx.seat, its)
+        sp = self._build(ctx.engine, ctx.seat, ctx.street)
         if sp is None:
             self.last_reason = "no_spot." + (last_none_reason() or "unknown")
             return None
         req, meta = sp
-        if self.perf is not None and ctx.street != 'flop':
-            req['target_exploitability_pct'] = self.perf.expl_pct
         if ctx.street == "flop":
             return self._decide_flop(ctx, req, meta)
         t0 = time.perf_counter()
@@ -120,30 +173,10 @@ class SolverPolicy:
         from tinyfelt.solver import flop as F
         t0 = time.perf_counter()
         hole = norm_combo("".join(ctx.hole))
-        bundle, src, note = None, "live", {}
         nraise = sum(1 for a in ctx.engine.action_log["preflop"] if a.kind == "raise")
-        m = F.match_spot(req["pot"], req["eff_stack"], nraise)
-        row = node = None
-        miss = "no_family"
-        scale = 1.0
-        if m is not None:
-            spot, scale = m
-            miss = "no_bundle"
-            hit = self.stores[spot].lookup(ctx.board, self.nearest)
-            if hit is not None:
-                bundle, perm, bflop, approx = hit
-                node = F.walk(bundle, req["action_path"], scale, req["eff_stack"])
-                miss = "walk"
-                row = node["hands"].get(F.map_combo(hole, perm)) if node else None
-                if node is not None and row is None:
-                    miss = "combo"
-                if row is not None:
-                    src = "presolved-approx" if approx else "presolved"
-                    note = {"flop_spot": spot, "approx": approx, "bundle_flop": bflop, "scale": round(scale, 3)}
-        if row is not None:
-            node = {**node, "actions": [F.scale_name(a, scale) for a in node["actions"]]}
+        node, row, src, note, miss = self._presolved(ctx.board, nraise, req, hole)
         if row is None:
-            src, bundle, note = "live", None, {"flop_miss": miss}
+            src, note = "live", {"flop_miss": miss}
             hero_oop = meta["hero"] == meta["oop"]
             vr = meta["villain_range"]
             lreq = F.flop_request(req, meta["hero_range"], vr, hero_oop, hole,
