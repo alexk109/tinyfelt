@@ -1,5 +1,6 @@
 use postflop_solver::*;
 use serde_json::{json, Map, Value};
+use std::cell::RefCell;
 use std::io::Read;
 use std::time::Instant;
 
@@ -71,6 +72,12 @@ fn dump_nodes(game: &mut PostFlopGame, hist: &mut Vec<usize>, key: &str, depth: 
     Ok(())
 }
 
+// Last solved game, kept in --serve mode: a request that differs only in `action_path` re-walks it for free.
+type Warm = (String, PostFlopGame, u32, f32, u64);
+thread_local! {
+    static WARM: RefCell<Option<Warm>> = RefCell::new(None);
+}
+
 fn run(input: &str) -> Result<Value, String> {
     let v: Value = serde_json::from_str(input).map_err(|e| format!("invalid JSON: {e}"))?;
     let gs = |k: &str| v.get(k).and_then(|x| x.as_str()).ok_or(format!("missing string '{k}'"));
@@ -91,58 +98,73 @@ fn run(input: &str) -> Result<Value, String> {
     if !b.is_ascii() || ![6, 8, 10].contains(&b.len()) {
         return Err("board must be 3-5 cards like Td9d6h".into());
     }
-    let flop = flop_from_str(&b[..6])?;
-    let turn = if b.len() >= 8 { card_from_str(&b[6..8])? } else { NOT_DEALT };
-    let river = if b.len() == 10 { card_from_str(&b[8..10])? } else { NOT_DEALT };
-    let state = match b.len() {
-        6 => BoardState::Flop,
-        8 => BoardState::Turn,
-        _ => BoardState::River,
-    };
-    let card_config = CardConfig { range: [oop, ip], flop, turn, river };
-
-    let fs = street_sizes(&v, "flop", "50%", "3x")?;
-    let ts = street_sizes(&v, "turn", "66%", "3x")?;
-    let rs = street_sizes(&v, "river", "75%,a", "3x")?;
-    let tree_config = TreeConfig {
-        initial_state: state,
-        starting_pot: pot,
-        effective_stack: stack,
-        rake_rate,
-        rake_cap,
-        flop_bet_sizes: [fs.clone(), fs],
-        turn_bet_sizes: [ts.clone(), ts],
-        river_bet_sizes: [rs.clone(), rs],
-        turn_donk_sizes: None,
-        river_donk_sizes: None,
-        add_allin_threshold: 1.5,
-        force_allin_threshold: 0.15,
-        merging_threshold: 0.1,
-    };
-    let tree = ActionTree::new(tree_config)?;
-    let mut game = PostFlopGame::with_config(card_config, tree)?;
-    game.allocate_memory(compress);
-
-    let t0 = Instant::now();
-    let target = pot as f32 * tgt_pct as f32 / 100.0;
-    // solve() runs `finalize` at the end
-    let mut iters = 0u32;
-    for i in 0..max_it {
-        solve_step(&game, i);
-        iters = i + 1;
-        if iters % 10 == 0 && compute_exploitability(&game) <= target {
-            break;
-        }
+    let mut skey_v = v.clone();
+    if let Some(o) = skey_v.as_object_mut() {
+        o.remove("action_path");
     }
-    finalize(&mut game);
-    let expl = compute_exploitability(&game);
-    let solve_ms = t0.elapsed().as_millis() as u64;
+    let skey = skey_v.to_string();
+    let warm = WARM.with(|w| w.borrow_mut().take());
+    let (mut game, iters, expl, solve_ms, reused) = match warm {
+        Some((k, g, i, e, m)) if k == skey => (g, i, e, m, true),
+        _ => {
+        let flop = flop_from_str(&b[..6])?;
+        let turn = if b.len() >= 8 { card_from_str(&b[6..8])? } else { NOT_DEALT };
+        let river = if b.len() == 10 { card_from_str(&b[8..10])? } else { NOT_DEALT };
+        let state = match b.len() {
+            6 => BoardState::Flop,
+            8 => BoardState::Turn,
+            _ => BoardState::River,
+        };
+        let card_config = CardConfig { range: [oop, ip], flop, turn, river };
+
+        let fs = street_sizes(&v, "flop", "50%", "3x")?;
+        let ts = street_sizes(&v, "turn", "66%", "3x")?;
+        let rs = street_sizes(&v, "river", "75%,a", "3x")?;
+        let tree_config = TreeConfig {
+            initial_state: state,
+            starting_pot: pot,
+            effective_stack: stack,
+            rake_rate,
+            rake_cap,
+            flop_bet_sizes: [fs.clone(), fs],
+            turn_bet_sizes: [ts.clone(), ts],
+            river_bet_sizes: [rs.clone(), rs],
+            turn_donk_sizes: None,
+            river_donk_sizes: None,
+            add_allin_threshold: 1.5,
+            force_allin_threshold: 0.15,
+            merging_threshold: 0.1,
+        };
+        let tree = ActionTree::new(tree_config)?;
+        let mut game = PostFlopGame::with_config(card_config, tree)?;
+        game.allocate_memory(compress);
+
+        let t0 = Instant::now();
+        let target = pot as f32 * tgt_pct as f32 / 100.0;
+        // solve() runs `finalize` at the end
+        let mut iters = 0u32;
+        for i in 0..max_it {
+            solve_step(&game, i);
+            iters = i + 1;
+            if iters % 10 == 0 && compute_exploitability(&game) <= target {
+                break;
+            }
+        }
+        finalize(&mut game);
+        let expl = compute_exploitability(&game);
+        let solve_ms = t0.elapsed().as_millis() as u64;
+
+
+            (game, iters, expl, solve_ms, false)
+        }
+    };
 
     if v.get("dump_nodes").and_then(|x| x.as_bool()).unwrap_or(false) {
         let max_depth = v.get("dump_depth").and_then(|x| x.as_u64()).unwrap_or(4) as usize;
         let mut nodes = Map::new();
         game.back_to_root();
         dump_nodes(&mut game, &mut vec![], "", 0, max_depth, &mut nodes)?;
+        WARM.with(|w| *w.borrow_mut() = Some((skey, game, iters, expl, solve_ms)));
         return Ok(json!({
             "ok": true, "nodes": nodes, "exploitability": expl,
             "exploitability_pct": expl / pot as f32 * 100.0, "iterations": iters, "solve_ms": solve_ms,
@@ -221,8 +243,10 @@ fn run(input: &str) -> Result<Value, String> {
     for a in 0..na {
         range_action_ev[a] = compute_average(&evd[a * nh..(a + 1) * nh], &nw);
     }
+    WARM.with(|w| *w.borrow_mut() = Some((skey, game, iters, expl, solve_ms)));
     Ok(json!({
         "ok": true,
+        "reused": reused,
         "player": if player == 0 { "oop" } else { "ip" },
         "actions": actions,
         "hands": hands,
@@ -236,13 +260,37 @@ fn run(input: &str) -> Result<Value, String> {
     }))
 }
 
+fn run_guarded(input: &str) -> Result<Value, String> {
+    let input = input.to_string();
+    std::panic::catch_unwind(move || run(&input)).unwrap_or_else(|_| Err("internal solver panic".into()))
+}
+
 fn main() {
+    std::panic::set_hook(Box::new(|_| {}));
+    if std::env::args().any(|a| a == "--serve") {
+        // JSON lines: one request per line in, one response per line out; errors do not exit.
+        use std::io::{BufRead, Write};
+        let stdin = std::io::stdin();
+        let stdout = std::io::stdout();
+        for line in stdin.lock().lines() {
+            let Ok(line) = line else { break };
+            if line.trim().is_empty() {
+                continue;
+            }
+            let out = match run_guarded(&line) {
+                Ok(v) => v,
+                Err(e) => json!({"ok": false, "error": e}),
+            };
+            let mut h = stdout.lock();
+            if writeln!(h, "{out}").and_then(|_| h.flush()).is_err() {
+                break;
+            }
+        }
+        return;
+    }
     let mut input = String::new();
     let _ = std::io::stdin().read_to_string(&mut input);
-    std::panic::set_hook(Box::new(|_| {}));
-    let res = std::panic::catch_unwind(|| run(&input))
-        .unwrap_or_else(|_| Err("internal solver panic".into()));
-    match res {
+    match run_guarded(&input) {
         Ok(v) => println!("{v}"),
         Err(e) => {
             println!("{}", json!({"ok": false, "error": e}));

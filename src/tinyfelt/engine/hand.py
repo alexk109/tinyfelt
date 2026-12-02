@@ -6,8 +6,14 @@ from dataclasses import asdict, dataclass
 from functools import partial
 from typing import Any
 
-from pokerkit import Automation, Mode, NoLimitTexasHoldem, StandardHighHand
-from pokerkit.utilities import rake as pk_rake
+
+
+def load_pokerkit() -> None:
+    """Import pokerkit on first use (~0.2s): the TUI shows its splash first and preloads this in a thread."""
+    global Automation, Mode, NoLimitTexasHoldem, StandardHighHand, pk_rake
+    if "NoLimitTexasHoldem" not in globals():
+        from pokerkit import Automation, Mode, NoLimitTexasHoldem, StandardHighHand  # noqa: F401
+        from pokerkit.utilities import rake as pk_rake  # noqa: F401
 
 from .events import (ActionTaken, Event, HandEnded, HandStarted, HoleCardsDealt,
                      PotAwarded, RakeTaken, Showdown, StreetDealt)
@@ -42,6 +48,7 @@ class HandEngine:
         """rake_pct: percent of each pot (5.0 = 5%); rake_cap: max rake per pot in chips (0 = no cap);
         no_flop_no_drop: no rake if the hand ends preflop; ante: per-player ante (chips);
         straddle: UTG posts a 2bb straddle (3+ players only). Rake goes to the house (stacks + rake = constant)."""
+        load_pokerkit()
         n = len(stacks)
         if not 2 <= n <= 6:
             raise ValueError("2-6 players supported")

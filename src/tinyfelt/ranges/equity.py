@@ -39,53 +39,80 @@ def equity_vs_ranges(hero: list[str], board: list[str], villain_ranges: list[Ran
             return _fast_one(hero, board, rngs[0], samples)
         except Exception:
             pass
-    lists = []
+    if len(rngs) == 1 and len(board) == 5:
+        return _river_exact(hero, board, rngs[0])
+    return _mc_multi(hero, board, rngs, samples, time_cap_s, rng)
+
+
+def _river_exact(hero: list[str], board: list[str], v: Range) -> float:
+    """Heads-up river: no sampling needed, enumerate the villain range (weighted win/tie share)."""
+    b = [_card(c) for c in board]
+    h = eval7.evaluate([_card(c) for c in hero] + b)
+    win = tot = 0.0
+    for c, w in v.items():
+        s = eval7.evaluate([_card(c[:2]), _card(c[2:])] + b)
+        tot += w
+        win += w if h > s else (w / 2 if h == s else 0.0)
+    return win / tot if tot else 0.5
+
+
+_DECK = [r + s for r in "23456789TJQKA" for s in "shdc"]
+_IDX = {c: i for i, c in enumerate(_DECK)}
+
+
+def _mc_multi(hero: list[str], board: list[str], rngs: list[Range], samples: int, time_cap_s: float,
+              rng: random.Random) -> float:
+    """Monte Carlo vs several villains. Villain holdings are drawn in one batched ``choices`` call per villain
+    (card collisions by bitmask, rejected jointly), the run-out from the remaining deck."""
+    hero_c = [_card(c) for c in hero]
+    board_c = [_card(c) for c in board]
+    need = 5 - len(board_c)
+    dead = 0
+    for c in hero + board:
+        dead |= 1 << _IDX[c]
+    deck = [(1 << i, _card(c)) for i, c in enumerate(_DECK) if not dead >> i & 1]
+    nd = len(deck)
+    draws = []
+    n = int(samples * 1.25) + 8
     for v in rngs:
         combos = list(v)
         cw, tot = [], 0.0
         for c in combos:
             tot += v[c]
             cw.append(tot)
-        lists.append(([(_card(c[:2]), _card(c[2:])) for c in combos], cw))
-    hero_c = [_card(c) for c in hero]
-    board_c = [_card(c) for c in board]
-    need = 5 - len(board_c)
-    deck = [c for c in eval7.Deck().cards if c not in hero_c and c not in board_c]
-    n = len(lists)
+        info = [((1 << _IDX[c[:2]]) | (1 << _IDX[c[2:]]), _card(c[:2]), _card(c[2:])) for c in combos]
+        draws.append(rng.choices(info, cum_weights=cw, k=n))
+    evaluate = eval7.evaluate
     score = 0.0
     done = 0
     t0 = time.perf_counter()
-    for i in range(samples):
+    for i, picks in enumerate(zip(*draws)):
+        if done >= samples:
+            break
         if (i & 63) == 63 and time.perf_counter() - t0 > time_cap_s:
             break
-        used: set = set()
-        vh = []
-        ok = True
-        for combos, cw in lists:
-            for _ in range(8):
-                a, b = rng.choices(combos, cum_weights=cw)[0]
-                if a not in used and b not in used:
-                    used.add(a)
-                    used.add(b)
-                    vh.append((a, b))
-                    break
-            else:
-                ok = False
+        used = 0
+        for m, _, _ in picks:
+            if used & m:
+                used = -1
                 break
-        if not ok:
+            used |= m
+        if used < 0:
             continue
-        run = []
+        full = board_c
         if need:
+            run = []
             while len(run) < need:
-                c = deck[rng.randrange(52 - 2 - len(board_c))]
-                if c not in used and c not in run:
+                m, c = deck[rng.randrange(nd)]
+                if not used & m:
+                    used |= m
                     run.append(c)
-        full = board_c + run
-        hs = eval7.evaluate(hero_c + full)
+            full = board_c + run
+        hs = evaluate(hero_c + full)
         ties = 1
         lose = False
-        for a, b in vh:
-            vs = eval7.evaluate([a, b] + full)
+        for _, a, b in picks:
+            vs = evaluate([a, b] + full)
             if vs > hs:
                 lose = True
                 break

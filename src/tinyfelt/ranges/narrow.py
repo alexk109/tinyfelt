@@ -1,6 +1,7 @@
 """Range narrowing: Bayesian-style update with a per-combo likelihood, plus an equity-percentile proxy."""
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Callable
 
 import eval7
@@ -24,10 +25,24 @@ def narrow(r: Range, likelihood: Callable[[str], float], floor: float = FLOOR) -
     return out or dict(r)
 
 
+@lru_cache(maxsize=64)
+def _board_scores(board: tuple[str, ...]) -> dict[str, int]:
+    """combo -> eval7 score on this board (filled lazily; shared by every seat/action on the same board)."""
+    return {}
+
+
 def strength_percentiles(r: Range, board: list[str]) -> dict[str, float]:
     """Each combo's weighted percentile (0 weakest .. 1 strongest, ties mid-ranked) within r on this board."""
     b = [_card(c) for c in board]
-    scored = sorted((eval7.evaluate([_card(c[:2]), _card(c[2:])] + b), c) for c in r)
+    cache = _board_scores(tuple(board))
+    ev = eval7.evaluate
+    scored = []
+    for c in r:
+        sc = cache.get(c)
+        if sc is None:
+            sc = cache[c] = ev([_card(c[:2]), _card(c[2:])] + b)
+        scored.append((sc, c))
+    scored.sort()
     total = sum(r.values()) or 1.0
     out: dict[str, float] = {}
     cum = 0.0

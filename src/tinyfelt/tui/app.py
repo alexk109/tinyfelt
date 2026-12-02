@@ -552,6 +552,10 @@ class PokerApp(App[None]):
         self.reviewer: Any = None
 
     def on_mount(self) -> None:
+        import threading
+        from tinyfelt.engine.hand import load_pokerkit
+        threading.Thread(target=load_pokerkit, daemon=True).start()  # overlap the 0.2s import with the splash
+        getattr(self.controller, "set_hints", lambda on: None)(self.hints_on)
         self.push_screen(SplashScreen() if self.splash else (MenuScreen() if self.menu else TableScreen()))
         self._start_reviewer()
 
@@ -663,6 +667,7 @@ class PokerApp(App[None]):
         if not isinstance(self.screen, TableScreen):
             return
         self.hints_on = not self.hints_on
+        getattr(self.controller, "set_hints", lambda on: None)(self.hints_on)
         self.save_flag("hints", self.hints_on)
         self.screen.refresh_hint()
         self.notify(f"Hints {'on' if self.hints_on else 'off'}", timeout=1.5)

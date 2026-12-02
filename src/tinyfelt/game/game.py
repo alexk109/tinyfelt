@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from tinyfelt.bots.base import build_context
 from tinyfelt.bots.bot import Bot
@@ -53,6 +53,7 @@ class Game:
         self._hand_rebuys: dict[int, int] = {}
         self._queued_rebuys: dict[int, int] = {}
         self._recorded: HandEngine | None = None
+        self.on_step: Callable[[HandEngine | None], None] | None = None  # called after every action / hand start
         for i, b in enumerate(seats):
             if b is not None and b.seed is None:
                 b.reseed(seed * 1009 + i)
@@ -77,7 +78,13 @@ class Game:
         self.engine = HandEngine(list(self.stacks), self.button, self.seed * 100003 + self.hand_no,
                                  bb=self.bb, sb=self.bb // 2, names=self.names, **self.rules.engine_kwargs(self.bb))
         self.hand_no += 1
+        self.notify()
         return list(self.engine.events)
+
+    def notify(self) -> None:
+        """Tell the observer (think-time prefetcher) that the engine state changed."""
+        if self.on_step is not None:
+            self.on_step(self.engine)
 
     def _below(self, s: int) -> bool:
         pct = self.bot_rebuy_pct if self.seats[s] is not None else self.hero_rebuy_pct
@@ -117,6 +124,7 @@ class Game:
             try:
                 action, info = bot.decide(ctx)
                 new = eng.act(action, info)
+                self.notify()
             except ValueError as e:  # bot produced an illegal action: safest legal fallback
                 lg = ctx.legal
                 action = Action("check") if lg.can_check else Action("fold")
@@ -130,6 +138,7 @@ class Game:
         eng = self.engine
         assert eng is not None and not eng.is_over and self.seats[eng.to_act] is None
         new = eng.act(action)
+        self.notify()
         if eng.is_over:
             self.finish_hand()
             return new
