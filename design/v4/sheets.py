@@ -89,7 +89,7 @@ def card(g: Grid, x: int, y: int, w: int, h: int, c: str | None, k: Concept, bac
         col = t.get("slot", mix(t["felt"], t["text"], 0.07))
         g.pfunc(x, 2 * y + 1, w, 2 * h - 2, lambda xx, py: col)
         return
-    if k.card_mode in ("box", "neon", "block"):
+    if k.card_mode in ("box", "neon", "block", "heavy"):
         fill = paper
         for j in range(h):
             for i in range(w):
@@ -104,12 +104,12 @@ def card(g: Grid, x: int, y: int, w: int, h: int, c: str | None, k: Concept, bac
             e = edge
             if k.card_mode == "neon" and not back:
                 e = k.ink[c[1]]
-            box = "╭╮╰╯" if k.card_mode == "neon" else "┌┐└┘"
-            g.text(x, y, box[0] + "─" * (w - 2) + box[1], e, fill)
-            g.text(x, y + h - 1, box[2] + "─" * (w - 2) + box[3], e, fill)
+            box, hz, vt = {"neon": ("╭╮╰╯", "─", "│"), "heavy": ("┏┓┗┛", "━", "┃")}.get(k.card_mode, ("┌┐└┘", "─", "│"))
+            g.text(x, y, box[0] + hz * (w - 2) + box[1], e, fill)
+            g.text(x, y + h - 1, box[2] + hz * (w - 2) + box[3], e, fill)
             for j in range(1, h - 1):
-                g.ch(x, y + j, "│", e, fill)
-                g.ch(x + w - 1, y + j, "│", e, fill)
+                g.ch(x, y + j, vt, e, fill)
+                g.ch(x + w - 1, y + j, vt, e, fill)
         if back:
             return
         r, s = ("10" if c[0] == "T" else c[0]), c[1]
@@ -119,12 +119,10 @@ def card(g: Grid, x: int, y: int, w: int, h: int, c: str | None, k: Concept, bac
         if h >= 5:
             g.text(x + w - 1 - len(r), y + h - 2 + (k.card_mode == "block"), r, ink, fill, bold=True)
         return
-    # pixel: inset half a cell top and bottom, corner pixels knocked off (rounded)
+    # pixel: inset half a cell top and bottom, square corners (rounded read as cheap)
     p0, p1 = 2 * y + 1, 2 * (y + h) - 1
     for py in range(p0, p1):
         for xx in range(x, x + w):
-            if xx in (x, x + w - 1) and py in (p0, p1 - 1):
-                continue
             g.pset(xx, py, k.back(xx - x, py - p0, w, p1 - p0) if back else paper)
     if back:
         return
@@ -302,7 +300,7 @@ CONCEPTS.append(Concept(
     "arcade", "Arcade, softened", "Balatro, pinball back-glass, 80s arcade cabinets — with the pixels dialled down",
     [("Mood", "Toy-like, punchy, rewarding. Saturated chips on a deep, quiet felt."),
      ("Colour", "Actions are colour-coded and that code is the brand: red fold, blue call, gold raise. Everything else stays dark and calm."),
-     ("Cards", "Cream, rounded (½-cell inset), fat bold ranks. Back: red with a light lattice."),
+     ("Cards", "Cream rectangles (½-cell inset), fat bold ranks. Back: red with a light lattice."),
      ("Table", "Flat felt, no texture; a solid 2-px wood rim. No dithered background."),
      ("Type", "UPPERCASE labels, bold numbers."),
      ("Motion", "Where the 'juice' lives: number count-ups, the chosen button lifts, chips slide to the pot.")],
@@ -321,7 +319,7 @@ CONCEPTS.append(Concept(
     "deco", "Deco salon", "Chrysler Building, Cassandre posters, Erté, 1920s Monte Carlo",
     [("Mood", "Expensive, symmetrical, after-hours. Black lacquer, gold leaf, emerald cloth."),
      ("Colour", "Gold is the only accent and is used as line, never as a big fill except the active decision."),
-     ("Cards", "Ivory, rounded. Oxblood hearts, sapphire diamonds. Back: black with stepped gold chevrons."),
+     ("Cards", "Ivory rectangles. Oxblood hearts, sapphire diamonds. Back: black with stepped gold chevrons."),
      ("Table", "Triple rim — gold / black / dark gold — like a brass inlay. Emerald with a faint radial."),
      ("Type", "Letter-spaced capitals: T I N Y F E L T. Ornament ◆ ━ ◢◣."),
      ("Motion", "Slow and confident: gold line sweeps, fades. No bounce.")],
@@ -355,7 +353,7 @@ CONCEPTS.append(Concept(
     "ukiyoe", "Ukiyo-e nocturne", "Hiroshige's night prints (Saruwaka-machi by Night, 1856); Prussian blue",
     [("Mood", "Quiet, cool, deliberate. A lantern-lit room at night."),
      ("Colour", "Mostly Prussian blue in 3–4 steps (bokashi), washi white, one vermilion seal."),
-     ("Cards", "Washi cream, rounded; sumi ink. Back: indigo kanoko (tie-dye dots)."),
+     ("Cards", "Washi cream rectangles; sumi ink. Back: indigo kanoko (tie-dye dots)."),
      ("Table", "Single dark-indigo rim, cloth graded rim→centre like a hand-wiped print."),
      ("Type", "lower case, calm; the chosen action is stamped (vermilion block)."),
      ("Motion", "Ink-like: fades and wipes left→right, never bounces.")],
@@ -460,7 +458,7 @@ CONCEPTS.append(Concept(
     "lapis", "Lapis & tile", "Iznik tilework, Isfahan mosaics, Persian miniatures (lapis, turquoise, gold)",
     [("Mood", "Jewel-toned, intricate at the edges, calm in the middle."),
      ("Colour", "Lapis cloth, turquoise rim with a gold line, coral-red and cobalt ink on ivory."),
-     ("Cards", "Ivory, rounded. Back: 8-point-star tile in cobalt/turquoise."),
+     ("Cards", "Ivory rectangles. Back: 8-point-star tile in cobalt/turquoise."),
      ("Table", "Ornament lives on the rim and card backs only; the cloth stays plain lapis."),
      ("Type", "Sentence case; ✦ ⁘ as separators."),
      ("Motion", "Tiles 'fill in' outward from the centre on big wins.")],
@@ -570,6 +568,131 @@ CONCEPTS.append(Concept(
     lambda x, y, w, h: L_OX, solid(L_FELT), [(0, L_FELT)],
     card_mode="block", buttons="rect", lower=True, back_glyph="▚▞", custom=_ledger))
 
+# ================================================================== round 2: the rest of the list
+# 13 --------------------------------------------------------------- Urushi lacquer
+CONCEPTS.append(Concept(
+    "lacquer", "Urushi lacquer", "Japanese lacquerware: black urushi, shu cinnabar, maki-e gold sprinkle (Edo period)",
+    [("Mood", "Polished, silent, very high contrast. A lacquer box under a single lamp."),
+     ("Colour", "Three materials: black lacquer, cinnabar, gold. Two-colour deck (cinnabar / black)."),
+     ("Cards", "Ivory rectangles. Back: cinnabar with a scatter of gold flecks (maki-e)."),
+     ("Table", "Black lacquer cloth with rare gold specks; cinnabar rim with a gold inlay line."),
+     ("Type", "Sentence case, generous spacing; gold only for amounts that matter."),
+     ("Motion", "Slow gleam: a single highlight sweeps along the rim when it's your turn.")],
+    T(page="#0c0908", felt="#170e0b", felt_lo="#120b09", rim="#b5321f", plate="#1c1310", card="#efe6d2",
+      ink="#120c0a", text="#efe6d2", dim="#b4a68c", accent="#d9b45a", on_accent="#120c0a", chip="#d9b45a",
+      plate_dim="#b4a68c", log_s="#efe6d2", log_h="#f0664c", log_d="#f0664c", log_c="#efe6d2"),
+    {"s": "#120c0a", "h": "#a52a1a", "d": "#a52a1a", "c": "#120c0a"},
+    lambda x, y, w, h: "#d9b45a" if noise(x, y, 21) < 0.16 else "#a52a1a",
+    lambda x, y, d: "#6a5424" if d > 0.8 and noise(x, y, 5) < 0.04 else "#170e0b",
+    [(0, "#7a2214"), (1, "#b5321f"), (3, "#d9b45a"), (4, "#0c0908")],
+    buttons="rect", chip="●"))
+
+# 14 --------------------------------------------------------------- Googie
+CONCEPTS.append(Concept(
+    "googie", "Googie Vegas", "1950s Las Vegas signage (Stardust, Moulin Rouge), Googie diners, Eames-era colour",
+    [("Mood", "Optimistic, atomic-age, a little kitsch. Neon starbursts over a desert night."),
+     ("Colour", "Teal cloth, salmon rim, mustard accent on charcoal — the mid-century trio."),
+     ("Cards", "Cream rectangles; back: mustard with a starburst."),
+     ("Table", "Teal with a salmon rim and a thin mustard boomerang line."),
+     ("Type", "UPPERCASE, playful; ✦ as the chip and separator."),
+     ("Motion", "Sign-like chasing lights along the rim on a win.")],
+    T(page="#17191b", felt="#1a4e50", felt_lo="#154244", rim="#e8836b", plate="#202427", card="#f4ead6",
+      ink="#17191b", text="#f4ead6", dim="#c2cbc7", accent="#f0b545", on_accent="#17191b", chip="#f0b545",
+      plate_dim="#c2cbc7", log_s="#f4ead6", log_h="#ff8a74", log_d="#6fc6d8", log_c="#9ad08a"),
+    {"s": "#17191b", "h": "#b8392f", "d": "#1f6680", "c": "#2f6230"},
+    lambda x, y, w, h: "#fff0c0" if (abs(x - (w - 1) / 2) < 0.6 or abs(y - (h - 1) / 2) < 0.6 or
+                                     abs(abs(x - (w - 1) / 2) - abs(y - (h - 1) / 2) / 1.0) < 0.6) else "#e0a33a",
+    flat("#1d5658", "#1a4e50", "#164446"), [(0, "#e8836b"), (2, "#f0b545"), (3, "#0e2c2d")],
+    buttons="pill", upper=True, chip="✦", ornament="✦ · ✦"))
+
+# 15 --------------------------------------------------------------- Illuminated manuscript
+CONCEPTS.append(Concept(
+    "manuscript", "Illuminated", "Book of Kells, Très Riches Heures (1416): ultramarine, gold leaf, vermilion rubrics",
+    [("Mood", "Precious, scholarly — a book you study from. Suits a trainer."),
+     ("Colour", "Ultramarine cloth, gold leaf, vermilion rubric red, verdigris; vellum only on cards & plates."),
+     ("Cards", "Vellum rectangles with an ink outline. Back: ultramarine with a gold diaper (diamond grid)."),
+     ("Table", "Gold leaf rim with a vermilion hairline, like a page border."),
+     ("Type", "Rubrics: headings in vermilion, body in ink-cream. Ornament ❧ ✠."),
+     ("Motion", "Gold 'illuminates' — letters fill with gold one by one on the hand result.")],
+    T(page="#14110d", felt="#1c2c6e", felt_lo="#17245a", rim="#d4a640", plate="#efe3c6", card="#efe3c6",
+      plate_text="#1e1812", ink="#1e1812", text="#efe3c6", dim="#bfb08e", accent="#e8b84a", on_accent="#1e1812",
+      chip="#a82a18", plate_dim="#5e5038", card_edge="#1e1812",
+      log_s="#efe3c6", log_h="#f06a50", log_d="#8fa4f0", log_c="#7ccaa6"),
+    {"s": "#1e1812", "h": "#a82a18", "d": "#2a3f9a", "c": "#2a6248"},
+    lambda x, y, w, h: "#d4a640" if (x + y) % 3 == 0 and (x - y) % 3 == 0 else "#22357e",
+    flat("#1f3178", "#1c2c6e", "#182662"), [(0, "#d4a640"), (1, "#b8321f"), (2, "#d4a640"), (3, "#0e1638")],
+    card_mode="box", buttons="bracket", chip="●", ornament="❧ ✠ ❧"))
+
+# 16 --------------------------------------------------------------- Swiss
+CONCEPTS.append(Concept(
+    "swiss", "Swiss grid", "International Typographic Style: Müller-Brockmann, Neue Grafik (1958–65)",
+    [("Mood", "Objective, precise, confident. Today's UI, taken seriously."),
+     ("Colour", "Black, white, greys and one red. That's all."),
+     ("Cards", "White rectangles, no outline, black/red two-colour. Back: solid red with one white bar."),
+     ("Table", "No oval, no rim: a flat dark field on a strict column grid; alignment is the decoration."),
+     ("Type", "lowercase labels, huge numbers (pixel numerals for the pot only), flush-left everything."),
+     ("Motion", "Almost none: instant state changes, numbers tick.")],
+    T(page="#111111", felt="#1b1b1b", felt_lo="#171717", rim="#1b1b1b", plate="#222222", card="#f2f2f2",
+      ink="#111111", text="#f2f2f2", dim="#a8a8a8", accent="#ff4136", on_accent="#111111", chip="#ff4136",
+      plate_dim="#a8a8a8", log_s="#f2f2f2", log_h="#ff5a4e", log_d="#ff5a4e", log_c="#f2f2f2"),
+    {"s": "#111111", "h": "#d41f14", "d": "#d41f14", "c": "#111111"},
+    lambda x, y, w, h: "#f2f2f2" if y == h // 2 else "#d41f14",
+    solid("#1b1b1b"), [(0, "#1b1b1b")],
+    card_mode="block", buttons="rect", lower=True, chip="■"))
+
+# 17 --------------------------------------------------------------- Pocket handheld
+CONCEPTS.append(Concept(
+    "dmg", "Pocket handheld", "Nintendo Game Boy DMG-01 (1989): four shades of green, nothing else",
+    [("Mood", "Nostalgic, cosy, all-in on the limit. The strictest palette there is."),
+     ("Colour", "Exactly 4 shades. No red: suits are told apart by shape only (a real test of the 4-colour habit)."),
+     ("Cards", "Lightest shade, rectangles; ink in the darkest. Back: checker of the two middle shades."),
+     ("Table", "Text is only legible on the darkest/lightest shades, so the cloth is the darkest and the table is drawn by its rim. Everything is a pixel; it's the one place the pixel look is the point."),
+     ("Type", "UPPERCASE, pixel numerals."),
+     ("Motion", "Choppy 4-frame animations; screen 'flash' by inverting the palette on a big win.")],
+    T(page="#0f380f", felt="#0f380f", felt_lo="#0f380f", rim="#8bac0f", plate="#0f380f", card="#9bbc0f",
+      ink="#0f380f", text="#9bbc0f", dim="#8bac0f", accent="#9bbc0f", on_accent="#0f380f", chip="#9bbc0f",
+      plate_dim="#8bac0f", log_s="#9bbc0f", log_h="#9bbc0f", log_d="#9bbc0f", log_c="#9bbc0f"),
+    {"s": "#0f380f", "h": "#0f380f", "d": "#0f380f", "c": "#0f380f"},
+    lambda x, y, w, h: "#8bac0f" if (x + y) % 2 else "#306230",
+    solid("#0f380f"), [(0, "#306230"), (1, "#8bac0f"), (2, "#306230"), (3, "#0f380f")],
+    buttons="rect", upper=True, chip="●"))
+
+# 18 --------------------------------------------------------------- Rider-Waite
+CONCEPTS.append(Concept(
+    "rws", "Rider–Waite", "Pamela Colman Smith's tarot (1909): heavy black line, saturated yellow, art-nouveau frames",
+    [("Mood", "Storybook, symbolic, bold. Every card a little stage."),
+     ("Colour", "Cadmium yellow, sky-blue cloth, red, leaf green; heavy black line holds it together."),
+     ("Cards", "Cream with a HEAVY black outline (┏━┓). Back: yellow sun-rays."),
+     ("Table", "Deep blue cloth framed by a yellow band between black lines."),
+     ("Type", "Title Case, like card captions: 'The Pot', 'The Turn'."),
+     ("Motion", "Cards turn (2-frame flip) rather than appear.")],
+    T(page="#14110c", felt="#1f4c8a", felt_lo="#1a4176", rim="#f0c430", plate="#f2e8cf", card="#f2e8cf",
+      plate_text="#14110c", ink="#14110c", text="#f2e8cf", dim="#ddd0ac", accent="#f0c430", on_accent="#14110c",
+      chip="#b8261c", plate_dim="#5e5036", card_edge="#14110c",
+      log_s="#f2e8cf", log_h="#ff6a52", log_d="#7fb2ff", log_c="#8ed07c"),
+    {"s": "#14110c", "h": "#b8261c", "d": "#1f4c8a", "c": "#2f6424"},
+    lambda x, y, w, h: "#14110c" if int(math.degrees(math.atan2(y - h + 0.5, x - (w - 1) / 2)) / 24) % 2 else "#f0c430",
+    flat("#2153950", "#1f4c8a", "#1a4176") if False else flat("#22538f", "#1f4c8a", "#1a4176"),
+    [(0, "#14110c"), (1, "#f0c430"), (3, "#14110c")],
+    card_mode="heavy", buttons="bracket", chip="●"))
+
+# 19 --------------------------------------------------------------- Ledger x Constructivist
+CONCEPTS.append(Concept(
+    "redledger", "Red ledger", "The Back Room Ledger, with a constructivist red wedge for the decision",
+    [("Mood", "The ledger's procedure + a poster's urgency: calm everywhere except your choice."),
+     ("Colour", "Ledger felt/ivory/ink/pencil; brass replaced by poster red, used only as a FILL (red text on felt can't be read)."),
+     ("Cards", "Ivory blocks, oxblood-red suits; back: red ▚▞ tile on ink."),
+     ("Table", "No oval; felt page, one rule. Wedges ◢◣ only on the active decision."),
+     ("Type", "Bookkeeping numbers; uppercase only on the wedge."),
+     ("Motion", "The wedge slams in from the left when it's your turn; stamps at showdown.")],
+    T(page="#14251d", felt="#14251d", felt_lo="#1b3127", rim="#14251d", plate="#1b3127", card="#e9e1cc",
+      ink="#1c1a17", text="#e9e1cc", dim="#8f9c91", accent="#e9e1cc", on_accent="#1c1a17", chip="#e9e1cc",
+      plate_dim="#8f9c91", back_fg="#c8321f", back_bg="#1c1a17",
+      log_s="#e9e1cc", log_h="#e9e1cc", log_d="#e9e1cc", log_c="#e9e1cc"),
+    {"s": "#1c1a17", "h": "#a8281b", "d": "#a8281b", "c": "#1c1a17"},
+    lambda x, y, w, h: "#c8321f", solid("#14251d"), [(0, "#14251d")],
+    card_mode="block", buttons="wedge", upper=True, back_glyph="▚▞", chip="●"))
+
 
 # ------------------------------------------------------------------ page
 PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
@@ -592,7 +715,7 @@ code{{background:#1b1a18;padding:1px 6px;border-radius:4px}}
 ul.more li{{margin:4px 0}}
 </style></head><body><main>
 <h1>tinyfelt v4 — design languages</h1>
-<p class="lead">Twelve concepts, each as a compact sheet: palette tokens → cards (face + back, two sizes) → a slice of
+<p class="lead">Nineteen concepts, each as a compact sheet: palette tokens → cards (face + back, two sizes) → a slice of
 table → a log line. Dark only. Every text cell is checked against what it actually sits on; the number after
 each title is the worst text contrast in the sheet (≥ 4.5 is the readable-text bar). Real terminal preview:
 <code>cat design/v4/&lt;key&gt;.ans</code> (needs ~106 columns).</p>

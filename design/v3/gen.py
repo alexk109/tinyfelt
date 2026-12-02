@@ -268,9 +268,7 @@ def card(g: Grid, x: int, y: int, w: int, h: int, c: str | None, st: Style, back
         col = st.slot or mix(g.pget(x + w // 2, 2 * y + h), st.text, 0.08)
         for py in range(2 * y + 1, 2 * (y + h) - 1):
             for xx in range(x, x + w):
-                corner = (xx in (x, x + w - 1)) and py in (2 * y + 1, 2 * (y + h) - 2)
-                if not corner:
-                    g.pset(xx, py, col)
+                g.pset(xx, py, col)
         return
     if st.card_mode == "box":
         e = st.card_edge
@@ -293,13 +291,10 @@ def card(g: Grid, x: int, y: int, w: int, h: int, c: str | None, st: Style, back
         if h >= 5:
             g.text(x + w - 1 - len(r), y + h - 2, r, ink, fill, bold=True)
         return
-    # pixel mode: inset by half a cell top and bottom, corners knocked off
+    # pixel mode: inset by half a cell top and bottom; square corners
     p0, p1 = 2 * y + 1, 2 * (y + h) - 1
     for py in range(p0, p1):
         for xx in range(x, x + w):
-            corner = (xx in (x, x + w - 1)) and py in (p0, p1 - 1)
-            if corner:
-                continue
             col = st.back(xx - x, py - p0, w, p1 - p0) if back else st.paper
             g.pset(xx, py, col)
     if back:
