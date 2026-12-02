@@ -244,25 +244,38 @@ class TableScreen(Screen):
         from tinyfelt.stats.hud import MIN_ALL_TIME
         t = Table(box=None, padding=(0, 1), pad_edge=False, show_edge=False, expand=False,
                   header_style=th.DIM)
-        t.add_column("", style=th.TEXT, no_wrap=True, max_width=8)
+        t.add_column("", style=th.TEXT, no_wrap=True, max_width=6, overflow="crop")
+        t.add_column("", no_wrap=True, min_width=3)             # position: tells two "rec"s apart
         for col in ("vpip", "pfr", "3b", "af", "hands"):
-            t.add_column(col, justify="right", no_wrap=True)
+            t.add_column(col, justify="right", no_wrap=True, min_width=len(col))
         pct = lambda x: "-" if x is None else f"{x * 100:.0f}"  # noqa: E731
         any_session = False
+        st = table_state(self.events, hero=HERO) if self.events else None
+        seats = {s.seat: s for s in st.seats} if st else {}
+        acting = self.thinking if self.thinking is not None else (HERO if self.hero_turn else None)
         for seat in sorted(self.hud_data, key=int):
             e = self.hud_data[seat]
+            i = int(seat)
             d, mark = (e["all"], "") if e["all"]["hands"] >= MIN_ALL_TIME else (e["session"], "~")
             any_session |= bool(mark)
-            name = "you" if int(seat) == HERO else e["name"]
-            style = th.ACCENT if int(seat) == HERO else th.TEXT
-            if not d["hands"]:
-                t.add_row(Text(name, style=style), "-", "-", "-", "-", "0")
-                continue
-            af = "-" if d.get("af") is None else f"{d['af']:.1f}"
-            t.add_row(Text(name, style=style), pct(d.get("vpip")), pct(d.get("pfr")), pct(d.get("3bet")), af,
-                      f"{mark}{d['hands']}")
-        foot = Text("all-time · ~ this session only · w for more", style=th.DIM) if any_session else \
-            Text("all-time · w for more", style=th.DIM)
+            ss = seats.get(i)
+            pos = ss.position if ss else ""
+            folded = bool(ss and ss.folded)
+            if i == acting:                                     # the player deciding: their row lights up
+                row_style = f"bold {th.ACCENT}"
+            elif folded:
+                row_style = th.FAINT
+            else:
+                row_style = th.ACCENT if i == HERO else th.TEXT
+            name = "you" if i == HERO else e["name"]
+            cells = ([pct(d.get("vpip")), pct(d.get("pfr")), pct(d.get("3bet")),
+                      "-" if d.get("af") is None else f"{d['af']:.1f}", f"{mark}{d['hands']}"]
+                     if d["hands"] else ["-", "-", "-", "-", "0"])
+            t.add_row(Text(name, style=row_style), Text(pos, style=th.FAINT if folded else th.DIM),
+                      *[Text(c, style=row_style if i == acting else (th.FAINT if folded else th.TEXT))
+                        for c in cells])
+        foot = Text("all-time · ~ this session only", style=th.DIM) if any_session else \
+            Text("all-time", style=th.DIM)
         from rich.console import Group
         self.query_one("#stats", Static).update(Group(t, foot, Text("")))
         from rich.console import Console
@@ -286,6 +299,11 @@ class TableScreen(Screen):
         st = table_state(self.events, hero=HERO, to_act=HERO if self.hero_turn else None)
         self.query_one("#table", TableView).show(st, message, self.thinking, st.to_act)
         self._header()
+        if self.hud_data:
+            self._stats_table()                                 # acting row + folds follow the hand
+
+    def restyle(self) -> None:
+        self._redraw()
 
     def _header(self) -> None:
         net = sum(hero_result(h) for h in self.ctl.histories())
@@ -503,7 +521,7 @@ Screen { background: $t-bg; color: $t-text; }
 #header { height: 1; width: 1fr; margin-top: 0; }
 #main { padding: 1 2 0 2; }
 #left { width: 1fr; }
-#sidebar { width: 36; margin-left: 2; padding-left: 2; border-left: solid $t-rule; }
+#sidebar { width: 40; margin-left: 2; padding-left: 2; border-left: solid $t-rule; }
 TableView { height: 1fr; }
 #actions { height: 5; padding: 1 0 0 2; }
 #custom { margin: 0 2; border: none; border-bottom: solid $t-line; background: $t-bg; padding: 0; height: 2; }
