@@ -78,13 +78,14 @@ def test_evict_lru_oldest_first(tmp_path):
         os.utime(f, (now - 1000 + i, now - 1000 + i))
     os.utime(tmp_path / "presolved" / "x" / "f0.json")  # read -> most recent
     assert evict_lru(tmp_path, 0) == 0                  # 0 = unlimited
-    removed = evict_lru(tmp_path, 0.25)                 # keep <= ~262 kB -> 2 files
+    assert evict_lru(tmp_path, 0.25) == 0               # library is protected by default
+    removed = evict_lru(tmp_path, 0.25, include_library=True)  # keep <= ~262 kB -> 2 files
     left = sorted(p.name for p in tmp_path.rglob("*.json"))
     assert removed == 3 and left == ["f0.json", "f4.json"]
 
 
 def test_flop_store_enforces_max_mb(tmp_path):
-    st = F.FlopStore(tmp_path, F.SPOT, max_mb=0.05)
+    st = F.FlopStore(tmp_path, F.SPOT, max_mb=0.05, evict_library=True)
     blob = {"nodes": {"": {"junk": "y" * 30_000}}}
     for c in ("AcKd7h", "AcKd6h", "AcKd5h", "AcKd4h"):
         st.put(c, blob)
@@ -164,3 +165,13 @@ def test_thread_budget_and_contamination():
     assert ok["flop_fallback_pct"] == 3.0 and not ok["contaminated"]
     bad = summarize_tally({"flop.solver": 90, "flop.fallback": 10, "flop.heur": 40})
     assert bad["contaminated"] and bad["streets"]["flop"]["heur_pct"] == pytest.approx(28.6, abs=0.1)
+
+
+def test_eviction_never_touches_presolved_library(tmp_path):
+    from tinyfelt.solver.cache import evict_lru
+    lib = tmp_path / "presolved" / "srp_hu"
+    lib.mkdir(parents=True)
+    (lib / "a.json").write_text("x" * 4096, encoding="utf-8")
+    (tmp_path / "live.json").write_text("y" * 4096, encoding="utf-8")
+    assert evict_lru(tmp_path, 0.001) == 1
+    assert (lib / "a.json").exists() and not (tmp_path / "live.json").exists()

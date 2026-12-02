@@ -83,7 +83,7 @@ def main(argv: list[str] | None = None) -> None:
     binary = a.solver_path or load_config().solver_path or None
     client = SolverClient(binary=binary, cache_dir=None, threads=a.threads)  # bundles go to the flop store only
     spots = [s for s in a.spots.split(",") if s]
-    stores = {s: F.FlopStore(a.cache_dir, s, a.max_mb) for s in spots}
+    stores = {s: F.FlopStore(a.cache_dir, s, a.max_mb, evict_library=True) for s in spots}
     order = F.priority_order()
     flops = order[:a.count] if a.count else order
     n = 0

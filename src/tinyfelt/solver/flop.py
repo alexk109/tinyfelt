@@ -208,9 +208,12 @@ class FlopStore:
     """Pre-solved flop bundles on disk: ``<cache>/presolved/<spot>/<canon>.json``. Reads touch the file's mtime
     (LRU for ``cache_max_mb`` eviction, see solver/cache.py)."""
 
-    def __init__(self, cache_dir: str | Path | None = ".solver_cache", spot: str = SPOT, max_mb: float = 0) -> None:
+    def __init__(self, cache_dir: str | Path | None = ".solver_cache", spot: str = SPOT, max_mb: float = 0,
+                 evict_library: bool = False) -> None:
+        """evict_library: let max_mb trim the presolved library itself (only `tinyfelt presolve --max-mb`)."""
         self.spot = spot
         self.max_mb = max_mb
+        self.evict_library = evict_library
         self.root = Path(cache_dir) if cache_dir else None
         self.dir = self.root / "presolved" / spot if self.root else None
         self._mem: dict[str, dict[str, Any]] = {}
@@ -273,7 +276,7 @@ class FlopStore:
             self._avail.add(canon)
         if self.max_mb > 0:
             from .cache import evict_lru
-            if evict_lru(self.root, self.max_mb):
+            if evict_lru(self.root, self.max_mb, include_library=self.evict_library):
                 self._mem.clear()
                 self._avail = None
 
