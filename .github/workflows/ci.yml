@@ -16,7 +16,9 @@ jobs:
           python-version: "3.12"
           enable-cache: true
       - run: uv sync
-      - run: uv run pytest -q
+      - run: uv run pytest -q -W error::EncodingWarning
+        env:
+          PYTHONWARNDEFAULTENCODING: "1"  # any text I/O without an explicit encoding fails (Windows cp1252)
   solver:
     strategy:
       fail-fast: false
