@@ -97,3 +97,11 @@ def test_card_back_setting():
         assert get_card_back() == "harlequin"
     finally:
         set_card_back("harlequin")
+
+
+def test_bot_only_game_does_not_open_default_store():
+    from tinyfelt.bots.bot import Bot
+    from tinyfelt.bots.profiles import get_profile
+    from tinyfelt.game.game import Game
+    g = Game(3, [Bot(get_profile("TAG"), seed=i) for i in range(3)], seed=1)
+    assert g.store is None

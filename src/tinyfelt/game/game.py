@@ -29,6 +29,8 @@ class Game:
         self.session_id = session_id or time.strftime("%Y%m%d-%H%M%S") + f"-{seed}"
         self.save_dir = Path(save_dir) if save_dir else None
         self.keep_history = keep_history
+        if store == DEFAULT_STORE and all(b is not None for b in seats):
+            store = None  # bot-only games (sims, benchmarks, smoke tests) never pollute the player's history
         if store == DEFAULT_STORE:
             from tinyfelt.config import load_config
             from tinyfelt.store import Store
