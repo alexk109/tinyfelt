@@ -257,6 +257,8 @@ class Style:
     on_accent: Color = "#000000"     # text on an accent fill
     plate_folded: Color | None = None
     plate_dim: Color | None = None   # secondary text on a live plate (defaults to dim)
+    big_pot: bool = True             # pixel numerals for the pot (else one bold text line)
+    pot_color: Color | None = None   # defaults to accent
     log_ink: dict[str, Color] = field(default_factory=dict)  # suit colours on the dark page
     swatches: list[Color] = field(default_factory=list)
 
@@ -390,8 +392,11 @@ def scene(st: Style) -> Grid:
             card(g, bx + i * 8, by, 7, 5, BOARD[i], st)
         else:
             card(g, bx + i * 8, by, 7, 5, None, st, slot=True)
-    big_number(g, int(TX + cx) + 1, by + 5, POT, st.accent)
-    g.ctext(int(TX + cx), by + 9, lab(st, f"{st.pot_label} · {STREET}"), st.dim)
+    if st.big_pot:
+        big_number(g, int(TX + cx) + 1, by + 5, POT, st.accent)
+    else:
+        g.ctext(int(TX + cx), by + 6, f"{POT} bb", st.pot_color or st.accent, bold=True)
+    g.ctext(int(TX + cx), by + (9 if st.big_pot else 7), lab(st, f"{st.pot_label} · {STREET}"), st.dim)
     # seats
     for i, s in enumerate(SEATS):
         sw, sh = sizes[i]
@@ -615,7 +620,7 @@ MARSEILLE = Style(
 def c_bg(x: int, py: int) -> Color:
     t = py / (2 * H)
     sky = ramp(["#1b2a45", "#121d33", "#0c1424"], min(1.0, t * 3.0), x, py)  # bokashi: night band at top
-    star = noise(x, py, 9) < 0.006 and t < 0.25
+    star = noise(x, py, 9) < 0.006 and t < 0.25 and 4 < py and 30 < x < 84  # never behind text
     return "#c9d2e0" if star else sky
 
 
