@@ -26,7 +26,9 @@ def fmt_dec(d) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("path")
+    ap.add_argument("path", nargs="?", default=None, help="jsonl file (omit to review from --db)")
+    ap.add_argument("--db", default=None, help="sqlite store path (default from config)")
+    ap.add_argument("--session", type=int, default=None, help="db session id")
     ap.add_argument("--no-flop", action="store_true")
     ap.add_argument("--hero", type=int, default=None)
     ap.add_argument("--json", default=None)
@@ -36,7 +38,13 @@ def main() -> None:
     def prog(i: int, n: int, t: float) -> None:
         print(f"\r  reviewed {i}/{n} hands ({t:.0f}s)", end="", file=sys.stderr, flush=True)
 
-    r = review_session(a.path, a.hero, solve_flop=not a.no_flop, timeout_s=a.timeout, progress=prog)
+    store = None
+    if a.db or not a.path:
+        from poker_trainer.config import load_config
+        from poker_trainer.store import Store
+        store = Store.open(a.db or load_config().resolved_db_path)
+    r = review_session(a.path, a.hero, solve_flop=not a.no_flop, timeout_s=a.timeout, progress=prog,
+                       store=store, session_id=a.session)
     print(file=sys.stderr)
     print(f"{r.hands} hands, {r.decisions} hero decisions, total EV loss {r.total_ev_loss_bb:.1f}bb "
           f"({r.elapsed_s:.0f}s)")

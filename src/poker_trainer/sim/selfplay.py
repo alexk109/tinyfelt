@@ -13,7 +13,7 @@ from poker_trainer.stats.player_stats import StatsAccumulator
 def run(hands: int, players: int, seed: int = 1, profiles: list[Profile] | None = None,
         verbose: bool = True) -> tuple[dict, float]:
     profiles = profiles or [Profile(name=f"TAG{i}") for i in range(players)]
-    game = Game(players, [Bot(p) for p in profiles], seed=seed, save_dir=None, keep_history=False)
+    game = Game(players, [Bot(p) for p in profiles], seed=seed, save_dir=None, keep_history=False, store=None)
     acc = StatsAccumulator()
     t0 = time.perf_counter()
     for _ in range(hands):

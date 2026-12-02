@@ -9,13 +9,18 @@ from typing import Any
 from poker_trainer.bots.base import build_context
 from poker_trainer.bots.bot import Bot
 from poker_trainer.engine.events import Event
+from poker_trainer.store import Store
 from poker_trainer.engine.hand import Action, HandEngine
+
+DEFAULT_STORE = "default"  # sentinel: open the store at the configured db path
 
 
 class Game:
     def __init__(self, n_seats: int, seats: list[Bot | None], stack: int = 10000, seed: int = 0,
-                 save_dir: str | Path | None = "hands", session_id: str | None = None,
-                 keep_history: bool = True, bb: int = 100) -> None:
+                 save_dir: str | Path | None = None, session_id: str | None = None,
+                 keep_history: bool = True, bb: int = 100,
+                 store: "Store | None | str" = DEFAULT_STORE) -> None:
+        """store: a Store, None (no persistence) or DEFAULT_STORE (db from config). save_dir: optional jsonl export."""
         assert len(seats) == n_seats
         self.n, self.seats, self.start_stack, self.seed, self.bb = n_seats, seats, stack, seed, bb
         self.stacks = [stack] * n_seats
@@ -24,6 +29,12 @@ class Game:
         self.session_id = session_id or time.strftime("%Y%m%d-%H%M%S") + f"-{seed}"
         self.save_dir = Path(save_dir) if save_dir else None
         self.keep_history = keep_history
+        if store == DEFAULT_STORE:
+            from poker_trainer.config import load_config
+            from poker_trainer.store import Store
+            store = Store.open(load_config().resolved_db_path)
+        self.store: Store | None = store  # type: ignore[assignment]
+        self.db_session_id: int | None = None
         self.histories: list[dict[str, Any]] = []
         self.last_history: dict[str, Any] | None = None
         self.rebuys: list[dict[str, int]] = []
@@ -106,7 +117,19 @@ class Game:
         self.last_history = h
         if self.keep_history:
             self.histories.append(h)
+        if self.store is not None:
+            if self.db_session_id is None:
+                human = [i for i, b in enumerate(self.seats) if b is None]
+                self.db_session_id = self.store.start_session(
+                    {"n_seats": self.n, "stack": self.start_stack, "bb": self.bb, "seed": self.seed,
+                     "profiles": h["profiles"]}, human[0] if human else None, self.session_id)
+            self.store.save_hand(self.db_session_id, h)
         if self.save_dir:
             self.save_dir.mkdir(parents=True, exist_ok=True)
             with open(self.save_dir / f"{self.session_id}.jsonl", "a") as f:
                 f.write(json.dumps(h) + "\n")
+
+    def close(self) -> None:
+        """End the db session (if any). Safe to call twice."""
+        if self.store is not None and self.db_session_id is not None:
+            self.store.end_session(self.db_session_id)

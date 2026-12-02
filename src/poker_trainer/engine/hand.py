@@ -244,7 +244,7 @@ class HandEngine:
                                "sb": self.sb, "bb": self.bb, "names": self.names}
         if self._custom_deck:
             cfg["deck"] = self._custom_deck
-        return {"seed": self.seed, "config": cfg, "events": [asdict(e) for e in self.events]}
+        return {"history_version": 1, "seed": self.seed, "config": cfg, "events": [asdict(e) for e in self.events]}
 
 
 def replay(history: dict[str, Any]) -> HandEngine:

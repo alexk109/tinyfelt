@@ -17,6 +17,7 @@ from poker_trainer.ranges.equity import equity_vs_ranges
 from poker_trainer.ranges.range import norm_combo, parse, serialize
 from poker_trainer.solver.client import SolverClient
 from poker_trainer.solver.spot import spot_with_meta
+from poker_trainer.store import Store
 
 OFF_TREE_FRAC = 0.25
 DEVIATION_FREQ = 0.15
@@ -267,10 +268,25 @@ def load_histories(path: str | Path) -> list[dict[str, Any]]:
     return [json.loads(l) for l in Path(path).read_text().splitlines() if l.strip()]
 
 
-def review_session(source: str | Path | Iterable[dict[str, Any]], hero_seat: int | None = None,
+REVIEWER_VERSION = "1"
+
+
+def _hand_review_from_dict(d: dict[str, Any]) -> HandReview:
+    return HandReview(d["hand_no"], d["seat"], [DecisionReview(**x) for x in d["decisions"]])
+
+
+def review_session(source: str | Path | Iterable[dict[str, Any]] | None = None, hero_seat: int | None = None,
                    client: SolverClient | None = None, solve_flop: bool = True, timeout_s: float = 60,
-                   progress: Callable[[int, int, float], None] | None = None) -> SessionReview:
-    hists = load_histories(source) if isinstance(source, (str, Path)) else list(source)
+                   progress: Callable[[int, int, float], None] | None = None,
+                   store: "Store | None" = None, session_id: int | None = None) -> SessionReview:
+    """Review hero decisions. With ``store`` (and optionally ``session_id``) hands come from the db when
+    ``source`` is None, and per-hand reviews are cached/loaded there (keyed by reviewer version + solve_flop)."""
+    if source is None:
+        assert store is not None, "need a source or a store"
+        hists = list(store.iter_hands(session_id))
+    else:
+        hists = load_histories(source) if isinstance(source, (str, Path)) else list(source)
+    ver = f"{REVIEWER_VERSION}:{'f' if solve_flop else 'nf'}"
     from poker_trainer.stats.player_stats import compute_stats
     t0 = time.perf_counter()
     client = client or SolverClient(timeout_s=timeout_s)
@@ -280,7 +296,17 @@ def review_session(source: str | Path | Iterable[dict[str, Any]], hero_seat: int
         seats = [hero_seat] if hero_seat is not None else h.get("human_seats", [])
         for s in seats:
             heroes.add(s)
-            reviews.append(review_hand(h, s, client, solve_flop, timeout_s, hand_index=i))
+            hid = h.get("db_id")
+            cached = store.get_review(hid, ver, s) if store is not None and hid else None
+            if cached is not None:
+                r = _hand_review_from_dict(cached)
+                for d in r.decisions:
+                    d.hand_index = i
+            else:
+                r = review_hand(h, s, client, solve_flop, timeout_s, hand_index=i)
+                if store is not None and hid:
+                    store.save_review(hid, r.to_dict(), r.ev_loss_bb, ver, s)
+            reviews.append(r)
         if progress:
             progress(i + 1, len(hists), time.perf_counter() - t0)
     decs = [d for r in reviews for d in r.decisions]
