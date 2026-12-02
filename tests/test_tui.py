@@ -206,7 +206,7 @@ def test_table_layout_geometry_and_scene():
     for w, h in [(78, 22), (120, 30), (60, 17)]:
         rows = render_scene(st, w, h, thinking=2, acting=0).text_rows()
         assert len(rows) == h and all(len(r) == w for r in rows)
-        assert "You" in "".join(rows) and "pot" in "".join(rows)
+        assert "you" in "".join(rows).lower() and "pot" in "".join(rows).lower()  # arcade shouts
 
 
 def test_themes_switch_and_render():

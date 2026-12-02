@@ -38,7 +38,7 @@ class Settings:
     stack: int = 10000
     bb: int = 100
     solver_path: str = ""
-    theme: str = "ukiyo"             # look: arcade | ukiyo | ledger
+    theme: str = "arcade"            # look: arcade | ukiyo | ledger
     perf: str = "auto"
     mode: str = "6max"  # 6max | hu
     rake_pct: float = 0.0

@@ -53,7 +53,7 @@ def test_home_env_precedence(monkeypatch, tmp_path):
 def test_config_defaults_and_save_keeps_comments(tmp_path):
     p = tmp_path / "c.toml"
     c = load_config(p)
-    assert c.theme == "ukiyo" and c.four_color and len(c.styles) == 5
+    assert c.theme == "arcade" and c.four_color and len(c.styles) == 5
     p.write_text(p.read_text(encoding="utf-8") + 'card_back = "checker"\n', encoding="utf-8")            # retired key from older configs: ignored
     save_config_values({"mix": ["fish"] * 5, "speed": "fast", "difficulty": "mixed",
                         "theme": "ledger"}, p)

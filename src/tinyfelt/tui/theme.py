@@ -138,7 +138,7 @@ def resolve(choice: str) -> str:
         import random
         return random.choice(THEME_NAMES)
     return choice if choice in THEMES else DEFAULT_THEME
-DEFAULT_THEME = "ukiyo"
+DEFAULT_THEME = "arcade"
 
 # --------------------------------------------------------------------------- active theme (rebound by set_theme)
 TOKENS: dict[str, str] = dict(THEMES[DEFAULT_THEME])

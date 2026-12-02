@@ -32,7 +32,7 @@ DEFAULT_TOML = """\
 # flop_nearest = false   # HU flop: nearest presolved texture if the exact flop is not stored (approximate)
 # solver_path = ""        # path to solver-cli binary ("" = auto: <home>/bin, dev build, PATH; `tinyfelt setup` sets it)
 # four_color = true       # 4-colour deck (false = 2-colour)
-# theme = "ukiyo"        # look: arcade|ukiyo|ledger|minimal|random
+# theme = "arcade"       # look: arcade|ukiyo|ledger|minimal|random
 # hints = false           # in-hand hints panel (toggle with i)
 # sidebar = true          # hand log + session line on the right (toggle with t)
 # db_path = ""            # sqlite db ("" = <home>/trainer.db)
@@ -86,7 +86,7 @@ class Config:
     flop_nearest: bool = False   # HU flops: use the nearest presolved texture when the exact flop is missing
     mode: str = "6max"
     four_color: bool = True
-    theme: str = "ukiyo"
+    theme: str = "arcade"
     hints: bool = False
     sidebar: bool = True
     db_path: str = ""

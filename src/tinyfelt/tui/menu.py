@@ -24,7 +24,7 @@ TABLE_ACTIONS = {"history": "history", "who": "who", "progress": "progress", "qu
 ITEMS = [("play", "Play", ""), ("progress", "Progress", ""), ("analysis", "Analysis", "study any spot"),
          ("settings", "Settings", ""), ("quit", "Quit", "")]
 MENU_W = 64                 # label column + description
-BODY_ROWS = 8               # tallest page (home with every row) so steps don't change the height
+BODY_ROWS = 9               # tallest page (home with every row) so steps don't change the height
 PLAY = [("6max", "6-max", ""), ("hu", "Heads-up", ""), ("host", "Host LAN game", "friends join on your network"),
         ("join", "Join LAN game", "")]
 
