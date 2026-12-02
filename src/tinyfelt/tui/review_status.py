@@ -4,7 +4,7 @@ from __future__ import annotations
 from rich.text import Text
 from textual.widgets import Static
 
-from .theme import DIM
+from . import theme as th
 
 
 class ReviewStatus(Static):
@@ -17,5 +17,5 @@ class ReviewStatus(Static):
     def _poll(self) -> None:
         rv = getattr(self.app, "reviewer", None)
         st = rv.status() if rv is not None else None
-        self.update(Text(f"reviewing {st[0]}/{st[1]}", style=DIM) if st else "")
+        self.update(Text(f"reviewing {st[0]}/{st[1]}", style=th.DIM) if st else "")
         self.display = bool(st)

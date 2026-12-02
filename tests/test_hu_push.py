@@ -64,13 +64,14 @@ def test_menu_navigation_pilot():
     async def run():
         app = PokerApp(Settings(speed="instant", solver=False), seed=3, save_dir=None, use_solver=False, menu=True)
         async with app.run_test(size=(120, 40)) as pilot:
-            assert isinstance(app.screen, MenuScreen)
-            await pilot.press("down")
-            assert app.screen.current == "hu"
-            await pilot.press("up", "up")  # wraps to quit
+            assert isinstance(app.screen, MenuScreen) and app.screen.current == "play"
+            await pilot.press("up")        # wraps to quit
             assert app.screen.current == "quit"
-            await pilot.press("down")      # back to 6max
-            await pilot.press("down", "enter")
+            await pilot.press("down", "enter")        # Play -> a second step, same screen
+            assert app.screen.page == "play" and app.screen.current == "6max"
+            await pilot.press("escape")               # esc steps back, cursor on Play
+            assert app.screen.page == "home" and app.screen.current == "play"
+            await pilot.press("enter", "down", "enter")
             await pilot.pause(0.5)
             assert isinstance(app.screen, TableScreen)
             assert app.controller.game.n == 2

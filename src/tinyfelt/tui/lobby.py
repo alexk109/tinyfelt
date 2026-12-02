@@ -16,12 +16,12 @@ from textual.widgets import Input, Static
 
 from .app import PokerApp, TableScreen
 from .driver import STYLES
-from .theme import ACCENT, ACCENT2, BAD, DIM, FAINT, GOOD, TEXT, css_vars
+from . import theme as th
 
 
 class LanForm(ModalScreen["dict[str, str] | None"]):
     """Small form: one Input per field (label, key, default). Enter on the last field submits, Esc cancels."""
-    DEFAULT_CSS = css_vars() + """
+    DEFAULT_CSS = """  # $t-* variables come from the app (live style switching)
     LanForm { align: center middle; background: $t-bg 70%; }
     #lan-form { width: 56; height: auto; background: $t-panel; padding: 1 3; }
     #lan-form Input { background: $t-panel; border: none; border-bottom: solid $t-line; padding: 0; height: 2; }
@@ -36,12 +36,12 @@ class LanForm(ModalScreen["dict[str, str] | None"]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="lan-form"):
-            yield Static(Text(self.title_, style=f"bold {TEXT}"))
+            yield Static(Text(self.title_, style=f"bold {th.TEXT}"))
             for label, key, default in self.fields:
-                yield Static(Text(label, style=DIM))
+                yield Static(Text(label, style=th.DIM))
                 yield Input(value=default, id=f"f-{key}", classes="lan-in")
             yield Static(Text(self.error), id="lan-err")
-            yield Static(Text("tab next field   enter confirm   esc cancel", style=DIM))
+            yield Static(Text("tab next field   enter confirm   esc cancel", style=th.DIM))
 
     def on_mount(self) -> None:
         self.query(Input).first().focus()
@@ -59,7 +59,7 @@ class LanForm(ModalScreen["dict[str, str] | None"]):
 
 
 class ChatPrompt(ModalScreen["str | None"]):
-    DEFAULT_CSS = css_vars() + """
+    DEFAULT_CSS = """  # $t-* variables come from the app (live style switching)
     ChatPrompt { align: center bottom; background: $t-bg 40%; }
     #chat-in { width: 70; margin-bottom: 2; background: $t-panel; border: none; border-bottom: solid $t-accent; }
     """
@@ -107,7 +107,7 @@ class LobbyScreen(Screen):
     def compose(self) -> ComposeResult:
         from textual.widgets import Footer
         with Vertical(id="lobby"):
-            yield Static(Text("t i n y f e l t   ·   LAN table", style=f"bold {TEXT}"))
+            yield Static(Text("t i n y f e l t   ·   LAN table", style=f"bold {th.TEXT}"))
             yield Static(id="lobby-join")
             yield Static(id="lobby-seats")
             yield Static(id="lobby-chat")
@@ -134,7 +134,7 @@ class LobbyScreen(Screen):
             return
         if t == "chat":
             self.chat_lines = (self.chat_lines + [Text(f"{m['name']}: {m['text']}" if m["name"] else m["text"],
-                                                       style=DIM)])[-6:]
+                                                       style=th.DIM)])[-6:]
         elif t in ("bye", "disconnected"):
             self.status = f"disconnected: {m.get('reason', '')}"
         self._draw()
@@ -142,36 +142,36 @@ class LobbyScreen(Screen):
     def _draw(self) -> None:
         c = self.ctl
         info = getattr(c, "join_info", "") or f"{c.host}:{c.port}"
-        self.query_one("#lobby-join", Static).update(Text(f"\njoin:  {info}\n", style=ACCENT))
+        self.query_one("#lobby-join", Static).update(Text(f"\njoin:  {info}\n", style=th.ACCENT))
         out = Text()
         seats = c.lobby.get("seats", [])
         for s in seats:
             i = s["seat"]
             cur = i == self.cursor
-            out.append("❯ " if cur else "  ", style=ACCENT)
-            out.append(f"seat {i + 1}  ", style=DIM)
+            out.append("❯ " if cur else "  ", style=th.ACCENT)
+            out.append(f"seat {i + 1}  ", style=th.DIM)
             if s["kind"] == "human":
                 you = i == c.me
-                style = f"bold {ACCENT}" if you else TEXT
+                style = f"bold {th.ACCENT}" if you else th.TEXT
                 out.append(s["name"] + ("  (you)" if you else ""), style=style)
                 if s.get("host"):
-                    out.append("  host", style=ACCENT2)
+                    out.append("  host", style=th.ACCENT2)
                 if not s.get("connected", True):
-                    out.append("  disconnected", style=BAD)
+                    out.append("  disconnected", style=th.BAD)
                 elif s.get("sitting_out"):
-                    out.append("  sitting out", style=DIM)
+                    out.append("  sitting out", style=th.DIM)
                 else:
-                    out.append("  ready", style=GOOD)
+                    out.append("  ready", style=th.GOOD)
             else:
-                out.append(f"bot · {s.get('style', s.get('name', ''))}", style=FAINT)
+                out.append(f"bot · {s.get('style', s.get('name', ''))}", style=th.FAINT)
             out.append("\n")
         out.append("\n")
         out.append("↑↓ move   enter sit   " + ("s start   b bot style   " if c.is_host else "") + "/ chat   esc leave",
-                   style=DIM)
+                   style=th.DIM)
         if not c.is_host:
-            out.append("\nwaiting for the host to start", style=DIM)
+            out.append("\nwaiting for the host to start", style=th.DIM)
         if self.status:
-            out.append(f"\n{self.status}", style=BAD)
+            out.append(f"\n{self.status}", style=th.BAD)
         self.query_one("#lobby-seats", Static).update(out)
         chat = Text()
         for ln in self.chat_lines:

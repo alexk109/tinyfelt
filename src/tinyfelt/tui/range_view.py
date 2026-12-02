@@ -18,9 +18,11 @@ from textual.widgets import Footer, Static
 from tinyfelt.coach.rangeview import StrategyGrid, cell_label
 from tinyfelt.ranges.range import Range, combos_count, to_grid
 
-from .theme import ACCENT, ACCENT2, BAD, BG, DIM, FAINT, GHOST, GOOD, TEXT
+from . import theme as th
 
-FOLD, PASSIVE, AGGR = ACCENT2, GOOD, BAD  # fold / check-call / bet-raise
+def _action_cols() -> tuple[str, str, str]:
+    """fold / check-call / bet-raise colours (read at draw time: the theme can change)."""
+    return th.ACCENT2, th.GOOD, th.BAD
 
 
 def _rgb(h: str) -> tuple[float, float, float]:
@@ -36,7 +38,7 @@ def blend(colors: list[str], weights: list[float]) -> str:
 
 def _fg(bg: str) -> str:
     r, g, b = _rgb(bg)
-    return BG if 0.3 * r + 0.59 * g + 0.11 * b > 120 else TEXT
+    return th.BG if 0.3 * r + 0.59 * g + 0.11 * b > 120 else th.TEXT
 
 
 @dataclass
@@ -50,14 +52,16 @@ class GridView:
 def range_view(title: str, r: Range, note: str = "") -> GridView:
     """Range membership: cell background goes from empty to the accent with the class weight."""
     g = to_grid(r)
-    cells = [[(cell_label(i, j), blend([BG, ACCENT], [1 - min(1.0, g[i][j]), min(1.0, g[i][j])])
+    # weight as a shade, capped well short of the solid accent so a wide range doesn't become a wall of colour
+    cap = 0.55
+    cells = [[(cell_label(i, j), blend([th.BG, th.ACCENT], [1 - cap * min(1.0, g[i][j]), cap * min(1.0, g[i][j])])
                if g[i][j] > 0.005 else "") for j in range(13)] for i in range(13)]
     lg = Text()
-    lg.append("weight  ", style=DIM)
+    lg.append("weight  ", style=th.DIM)
     for k in range(5):
         w = (k + 1) / 5
-        lg.append("  ", style=f"on {blend([BG, ACCENT], [1 - w, w])}")
-    lg.append(f"   {combos_count(r):.0f} combos ({combos_count(r) / 13.26:.0f}%)", style=DIM)
+        lg.append("  ", style=f"on {blend([th.BG, th.ACCENT], [1 - 0.55 * w, 0.55 * w])}")
+    lg.append(f"   {combos_count(r):.0f} combos ({combos_count(r) / 13.26:.0f}%)", style=th.DIM)
     return GridView(title, cells, lg, note)
 
 
@@ -71,30 +75,30 @@ def strategy_view(title: str, sg: StrategyGrid, note: str = "") -> GridView:
             if w <= 0.005 or sum(mix) <= 0:
                 row.append((cell_label(i, j), ""))
                 continue
-            col = blend([FOLD, PASSIVE, AGGR], mix)
+            col = blend(list(_action_cols()), mix)
             f = 0.35 + 0.65 * min(1.0, w)
-            row.append((cell_label(i, j), blend([BG, col], [1 - f, f])))
+            row.append((cell_label(i, j), blend([th.BG, col], [1 - f, f])))
         cells.append(row)
     lg = Text()
-    for name, c in (("fold", FOLD), ("check/call", PASSIVE), ("bet/raise", AGGR)):
+    for name, c in zip(("fold", "check/call", "bet/raise"), _action_cols()):
         lg.append("  ", style=f"on {c}")
-        lg.append(f" {name}   ", style=DIM)
-    lg.append("(mixes blend)" + ("  cached" if sg.cached else ""), style=FAINT)
+        lg.append(f" {name}   ", style=th.DIM)
+    lg.append("(mixes blend)" + ("  cached" if sg.cached else ""), style=th.FAINT)
     return GridView(title, cells, lg, note)
 
 
 def render_grid(v: GridView) -> Text:
     t = Text()
-    t.append(v.title + "\n", style=f"bold {ACCENT}")
+    t.append(v.title + "\n", style=f"bold {th.ACCENT}")
     if v.note:
-        t.append(v.note + "\n", style=DIM)
+        t.append(v.note + "\n", style=th.DIM)
     t.append("\n")
     for row in v.cells:
         for label, bg in row:
             if bg:
                 t.append(f"{label:<3} ", style=f"{_fg(bg)} on {bg}")
             else:
-                t.append(f"{label:<3} ", style=f"{FAINT} on {GHOST}")
+                t.append(f"{label:<3} ", style=f"{th.FAINT} on {th.GHOST}")
         t.append("\n")
     t.append("\n")
     t.append_text(v.legend)
@@ -108,8 +112,8 @@ class RangeScreen(Screen):
     """loader(emit) runs in a worker thread and calls emit(views) one or more times."""
 
     DEFAULT_CSS = "RangeScreen #rv-body { padding: 1 2; height: 1fr; }"
-    BINDINGS = [Binding("escape", "app.pop_screen", "Back"), Binding("g", "app.pop_screen", "Back", show=False),
-                Binding("q", "app.pop_screen", "Back", show=False),
+    BINDINGS = [Binding("escape", "app.pop_screen", "back"), Binding("g", "app.pop_screen", "back", show=False),
+                Binding("q", "app.pop_screen", "back", show=False),
                 Binding("left", "cycle(-1)", "prev"), Binding("right", "cycle(1)", "next"),
                 Binding("tab", "cycle(1)", show=False)]
 
@@ -157,16 +161,16 @@ class RangeScreen(Screen):
 
     def _draw(self) -> None:
         t = Text()
-        t.append(self.heading, style=f"bold {ACCENT}")
+        t.append(self.heading, style=f"bold {th.ACCENT}")
         if self.views:
-            t.append(f"   {self.cur + 1}/{len(self.views)}   ← → switch   g/esc back\n\n", style=DIM)
+            t.append(f"   {self.cur + 1} of {len(self.views)}\n\n", style=th.DIM)
             t.append_text(render_grid(self.views[self.cur]))
         elif self.done:
-            t.append("\n\nNothing to show here.", style=DIM)
+            t.append("\n\nNothing to show here.", style=th.DIM)
         else:
-            t.append("\n\ncomputing…", style=DIM)
+            t.append("\n\ncomputing…", style=th.DIM)
         if self.views and not self.done:
-            t.append("\n\nsolver…", style=FAINT)
+            t.append("\n\nsolver…", style=th.FAINT)
         self.query_one("#rv-body", Static).update(t)
 
 

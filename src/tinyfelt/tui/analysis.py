@@ -24,7 +24,7 @@ from tinyfelt.coach.rangeview import cell_label
 
 from .range_view import GridView, blend, range_view, render_grid, strategy_view
 from .render import cards_plain
-from .theme import ACCENT, BAD, BG, DIM, FAINT, GHOST, GOOD, TEXT
+from . import theme as th
 
 BARS = "▁▂▃▄▅▆▇█"
 # (chart line, pot bb, stack bb behind each player, players) for the "pick a line" list
@@ -54,64 +54,64 @@ def equity_view(title: str, class_eq: list[float], note: str = "") -> GridView:
         row = []
         for j in range(13):
             e = class_eq[i * 13 + j]
-            row.append((cell_label(i, j), "" if e < 0 else blend([BAD, DIM, GOOD], [max(0.0, 1 - 2 * e), 1 - abs(2 * e - 1),
+            row.append((cell_label(i, j), "" if e < 0 else blend([th.BAD, th.DIM, th.GOOD], [max(0.0, 1 - 2 * e), 1 - abs(2 * e - 1),
                                                                                        max(0.0, 2 * e - 1)])))
         cells.append(row)
     lg = Text()
-    lg.append("equity  ", style=DIM)
+    lg.append("equity  ", style=th.DIM)
     for k in range(5):
         e = k / 4
-        c = blend([BAD, DIM, GOOD], [max(0.0, 1 - 2 * e), 1 - abs(2 * e - 1), max(0.0, 2 * e - 1)])
-        lg.append(f" {k * 25:>3}% ", style=f"{BG} on {c}")
+        c = blend([th.BAD, th.DIM, th.GOOD], [max(0.0, 1 - 2 * e), 1 - abs(2 * e - 1), max(0.0, 2 * e - 1)])
+        lg.append(f" {k * 25:>3}% ", style=f"{th.BG} on {c}")
     return GridView(title, cells, lg, note)
 
 
 def render_analysis(a: Analysis, sel: str) -> Text:
     t = Text()
     to_act = a.to_act or "none"
-    t.append(f"{a.street.upper()}", style=f"bold {ACCENT}")
-    t.append(f"  hero {a.hero}  to act {to_act}  pot {fmt_bb(a.pot_now)}bb", style=TEXT)
+    t.append(f"{a.street.upper()}", style=f"bold {th.ACCENT}")
+    t.append(f"  hero {a.hero}  to act {to_act}  pot {fmt_bb(a.pot_now)}bb", style=th.TEXT)
     if a.to_call:
-        t.append(f"  call {fmt_bb(a.to_call)}bb needs {a.required_equity * 100:.0f}%", style=DIM)
+        t.append(f"  call {fmt_bb(a.to_call)}bb needs {a.required_equity * 100:.0f}%", style=th.DIM)
     t.append("\n\n")
     eq = a.equity
-    t.append(f"Equity  ({eq.method}, {eq.samples} {'boards' if eq.exact else 'samples'})\n", style=DIM)
+    t.append(f"Equity  ({eq.method}, {eq.samples} {'boards' if eq.exact else 'samples'})\n", style=th.DIM)
     for p, e in eq.players.items():
-        t.append(f"  {p:<4}", style=f"bold {ACCENT}" if p == sel else TEXT)
-        t.append(bar(e.equity), style=GOOD if p == a.hero else DIM)
-        t.append(f" {e.equity * 100:5.1f}%" + (f" ±{e.ci * 100:.1f}" if e.ci else ""), style=TEXT)
-        t.append("  hero\n" if p == a.hero else "\n", style=DIM)
+        t.append(f"  {p:<4}", style=f"bold {th.ACCENT}" if p == sel else th.TEXT)
+        t.append(bar(e.equity), style=th.GOOD if p == a.hero else th.DIM)
+        t.append(f" {e.equity * 100:5.1f}%" + (f" ±{e.ci * 100:.1f}" if e.ci else ""), style=th.TEXT)
+        t.append("  hero\n" if p == a.hero else "\n", style=th.DIM)
     pr = a.profiles.get(sel)
     if pr is not None and pr.classes:
-        t.append(f"\n{sel} hands  (share · equity)", style=DIM)
-        t.append(f"   avg {pr.mean_equity * 100:.0f}%{'  ~sampled' if pr.approx else ''}\n", style=FAINT)
+        t.append(f"\n{sel} hands  (share · equity)", style=th.DIM)
+        t.append(f"   avg {pr.mean_equity * 100:.0f}%{'  ~sampled' if pr.approx else ''}\n", style=th.FAINT)
         for k, v in list(pr.classes.items())[:7]:
-            t.append(f"  {k:<14}{v['share'] * 100:4.0f}%  {v['equity'] * 100:3.0f}%\n", style=TEXT)
+            t.append(f"  {k:<14}{v['share'] * 100:4.0f}%  {v['equity'] * 100:3.0f}%\n", style=th.TEXT)
         for k, v in list(pr.draws.items())[:3]:
-            t.append(f"  {k:<14}{v['share'] * 100:4.0f}%  {v['equity'] * 100:3.0f}%\n", style=ACCENT)
-        t.append("  equity distribution  " + spark(pr.distribution) + "\n", style=DIM)
+            t.append(f"  {k:<14}{v['share'] * 100:4.0f}%  {v['equity'] * 100:3.0f}%\n", style=th.ACCENT)
+        t.append("  equity distribution  " + spark(pr.distribution) + "\n", style=th.DIM)
     s = a.strategy
     if s is not None:
         best = max(s.ev) if s.ev else 0.0
         t.append(f"\nSolver · {s.actor} to act  (expl {s.exploitability_pct:.1f}%{', cached' if s.cached else ''})\n",
-                 style=f"bold {ACCENT}")
+                 style=f"bold {th.ACCENT}")
         for n, f, e in zip(s.actions, s.freq, s.ev):
-            t.append(f"  {n:<12}", style=TEXT)
-            t.append(bar(f, 12), style=ACCENT)
-            t.append(f" {f * 100:4.0f}%  {(e - best) / 100:+.2f}bb\n", style=TEXT)
+            t.append(f"  {n:<12}", style=th.TEXT)
+            t.append(bar(f, 12), style=th.ACCENT)
+            t.append(f" {f * 100:4.0f}%  {(e - best) / 100:+.2f}bb\n", style=th.TEXT)
         if s.hand:
             h = s.hand
-            t.append(f"\n{h.hand} mix  ", style=DIM)
-            t.append(" ".join(f"{n} {m * 100:.0f}%" for n, m in zip(h.actions, h.mix) if m >= 0.005) + "\n", style=TEXT)
+            t.append(f"\n{h.hand} mix  ", style=th.DIM)
+            t.append(" ".join(f"{n} {m * 100:.0f}%" for n, m in zip(h.actions, h.mix) if m >= 0.005) + "\n", style=th.TEXT)
             t.append("  EV loss  " + "  ".join(f"{n} {l / 100:.2f}bb" for n, l in zip(h.actions, h.loss)) + "\n",
-                     style=DIM)
-            t.append(f"  best: {h.best}\n", style=GOOD)
-        t.append("  (EVs are differences between actions)\n", style=FAINT)
+                     style=th.DIM)
+            t.append(f"  best: {h.best}\n", style=th.GOOD)
+        t.append("  (EVs are differences between actions)\n", style=th.FAINT)
     if a.suggestion:
-        t.append(f"\n{a.suggestion}\n", style=TEXT)
-        t.append("  approximate heuristic, not a solver result\n", style=FAINT)
+        t.append(f"\n{a.suggestion}\n", style=th.TEXT)
+        t.append("  approximate heuristic, not a solver result\n", style=th.FAINT)
     for n in a.notes:
-        t.append(f"\n· {n}", style=DIM)
+        t.append(f"\n· {n}", style=th.DIM)
     return t
 
 
@@ -119,7 +119,7 @@ class LinePicker(Screen[str]):
     BINDINGS = [Binding("escape", "dismiss_none", "Back")]
 
     def compose(self) -> ComposeResult:
-        yield Static(Text("Pick a preflop line (ranges come from the charts)", style=f"bold {ACCENT}"), classes="title")
+        yield Static(Text("Pick a preflop line (ranges come from the charts)", style=f"bold {th.ACCENT}"), classes="title")
         yield OptionList(*[Option(l.replace("-", " ").replace(",", ", "), id=str(i)) for i, (l, _, _) in enumerate(LINES)])
         yield Footer()
 
@@ -139,7 +139,7 @@ class LibraryScreen(Screen[Spot | None]):
         self.rows: list[dict[str, Any]] = []
 
     def compose(self) -> ComposeResult:
-        yield Static(Text("Saved spots   enter load · x delete · esc back", style=f"bold {ACCENT}"), classes="title")
+        yield Static(Text("Saved spots   enter load · x delete · esc back", style=f"bold {th.ACCENT}"), classes="title")
         yield OptionList(id="lib")
         yield Footer()
 
@@ -190,7 +190,7 @@ class RunoutScreen(Screen[str]):
     def on_mount(self) -> None:
         hero = self.spot.hero_pos
         self.query_one("#ro-title", Static).update(Text.assemble(
-            ("Next card", f"bold {ACCENT}"), (f"   {hero} equity, best first · enter solve · u use · esc back", DIM)))
+            ("Next card", f"bold {th.ACCENT}"), (f"   {hero} equity, best first · enter solve · u use · esc back", th.DIM)))
         t = self.query_one(DataTable)
         t.add_columns("card", f"{hero} eq", "Δ", "strategy")
         t.focus()
@@ -207,16 +207,16 @@ class RunoutScreen(Screen[str]):
         t = self.query_one(DataTable)
         for r in rows:
             t.add_row(cards_plain([r.card]), f"{r.equity.get(hero, 0) * 100:.1f}%",
-                      Text(f"{r.delta * 100:+.1f}", style=GOOD if r.delta > 0.005 else BAD if r.delta < -0.005 else DIM),
+                      Text(f"{r.delta * 100:+.1f}", style=th.GOOD if r.delta > 0.005 else th.BAD if r.delta < -0.005 else th.DIM),
                       "", key=r.card)
 
     def action_solve(self) -> None:
         t = self.query_one(DataTable)
         if not self.rows or self.client is None:
-            self.query_one("#ro-detail", Static).update(Text("no solver available", style=DIM))
+            self.query_one("#ro-detail", Static).update(Text("no solver available", style=th.DIM))
             return
         row = self.rows[t.cursor_row]
-        self.query_one("#ro-detail", Static).update(Text(f"solving {row.card}…", style=ACCENT))
+        self.query_one("#ro-detail", Static).update(Text(f"solving {row.card}…", style=th.ACCENT))
         self._solve(row.card)
 
     @work(thread=True, exclusive=True, group="ro-solve")
@@ -232,7 +232,7 @@ class RunoutScreen(Screen[str]):
 
     def _solved(self, card: str, txt: str) -> None:
         self.query_one(DataTable).update_cell(card, "strategy", txt)
-        self.query_one("#ro-detail", Static).update(Text(f"{card}: {txt}", style=TEXT))
+        self.query_one("#ro-detail", Static).update(Text(f"{card}: {txt}", style=th.TEXT))
 
     def action_use(self) -> None:
         if self.rows:
@@ -269,7 +269,7 @@ class AnalysisScreen(Screen):
         self._tok = 0
 
     def compose(self) -> ComposeResult:
-        yield Static(Text("Analysis board", style=f"bold {ACCENT}"), classes="title")
+        yield Static(Text("Analysis board", style=f"bold {th.ACCENT}"), classes="title")
         with Horizontal(id="an-main"):
             with Vertical(id="an-left"):
                 yield Static(id="an-spot")
@@ -286,35 +286,35 @@ class AnalysisScreen(Screen):
 
     def on_mount(self) -> None:
         inp = self.query_one("#an-input", Input)
-        inp.styles.background = BG
-        inp.styles.color = TEXT
+        inp.styles.background = th.BG
+        inp.styles.color = th.TEXT
         inp.display = False
         self._summary()
         self.action_run()
 
     # ---------------------------------------------------------------- state
     def _msg(self, text: str, bad: bool = False) -> None:
-        self.query_one("#an-msg", Static).update(Text(text, style=BAD if bad else DIM))
+        self.query_one("#an-msg", Static).update(Text(text, style=th.BAD if bad else th.DIM))
 
     def _summary(self) -> None:
         s = self.spot
         t = Text()
-        t.append("board  ", style=DIM)
-        t.append_text(cards_plain(s.board_cards) if s.board_cards else Text("(preflop)", style=DIM))
-        t.append(f"   pot {fmt_bb(s.pot)}bb\n", style=TEXT)
+        t.append("board  ", style=th.DIM)
+        t.append_text(cards_plain(s.board_cards) if s.board_cards else Text("(preflop)", style=th.DIM))
+        t.append(f"   pot {fmt_bb(s.pot)}bb\n", style=th.TEXT)
         for p in s.ordered():
-            t.append(f"{p.position:<4}", style=f"bold {ACCENT}" if p.position == self.sel else TEXT)
-            t.append_text(cards_plain(p.hole_cards()) if p.hole else Text("  --  ", style=FAINT))
-            t.append(f"  {fmt_bb(p.stack)}bb", style=DIM)
+            t.append(f"{p.position:<4}", style=f"bold {th.ACCENT}" if p.position == self.sel else th.TEXT)
+            t.append_text(cards_plain(p.hole_cards()) if p.hole else Text("  --  ", style=th.FAINT))
+            t.append(f"  {fmt_bb(p.stack)}bb", style=th.DIM)
             if p.range:
-                t.append("  " + (p.range if len(p.range) < 26 else p.range[:25] + "…"), style=DIM)
-            t.append("  hero" if p.position == s.hero_pos else "", style=GOOD)
+                t.append("  " + (p.range if len(p.range) < 26 else p.range[:25] + "…"), style=th.DIM)
+            t.append("  hero" if p.position == s.hero_pos else "", style=th.GOOD)
             t.append("\n")
         if s.history:
             t.append("action  " + " ".join(f"{a.position}:{a.kind}" + (f" {fmt_bb(a.amount)}" if a.kind == "raise" else "")
-                                            for a in s.history) + "\n", style=DIM)
+                                            for a in s.history) + "\n", style=th.DIM)
         else:
-            t.append("action  start of street\n", style=DIM)
+            t.append("action  start of street\n", style=th.DIM)
         self.query_one("#an-spot", Static).update(t)
 
     def set_spot(self, spot: Spot) -> None:
@@ -375,7 +375,7 @@ class AnalysisScreen(Screen):
                 view = None
         t = Text()
         if view is not None:
-            t.append(f"grid: {mode}   (g to switch, tab = player)\n", style=FAINT)
+            t.append(f"grid: {mode}   (g to switch, tab = player)\n", style=th.FAINT)
             t.append_text(render_grid(view))
         self.query_one("#an-grid", Static).update(t)
 
@@ -429,7 +429,7 @@ class AnalysisScreen(Screen):
     def _what_if(self, spot: Spot, ch: dict[str, str]) -> None:
         try:
             w = what_if(spot, ch, self.client, samples=15000, profile=False)
-            txt = Text(format_what_if(w), style=TEXT)
+            txt = Text(format_what_if(w), style=th.TEXT)
         except (SpotError, KeyError, ValueError) as e:
             self.app.call_from_thread(self._msg, f"what-if: {e}", True)
             return

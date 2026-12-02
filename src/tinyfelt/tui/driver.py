@@ -35,10 +35,10 @@ class Settings:
     solver: bool = True
     speed: str = "normal"
     four_color: bool = True
-    card_back: str = "harlequin"
     stack: int = 10000
     bb: int = 100
     solver_path: str = ""
+    theme: str = "ukiyo"             # look: arcade | ukiyo | ledger
     perf: str = "auto"
     mode: str = "6max"  # 6max | hu
     rake_pct: float = 0.0
@@ -53,9 +53,10 @@ class Settings:
     @classmethod
     def from_config(cls, cfg: Any) -> "Settings":
         return cls(cfg.styles, cfg.solver, cfg.speed if cfg.speed in SPEEDS else "normal", cfg.four_color,
-                   cfg.card_back, cfg.stack, cfg.bb, cfg.solver_path, cfg.perf, cfg.mode,
-                   cfg.rake_pct, cfg.rake_cap_bb, cfg.no_flop_no_drop, cfg.ante_bb, cfg.straddle,
-                   cfg.bot_rebuy_pct, cfg.hero_rebuy_pct, cfg.hero_rebuy)
+                   stack=cfg.stack, bb=cfg.bb, solver_path=cfg.solver_path, theme=cfg.theme, perf=cfg.perf, mode=cfg.mode,
+                   rake_pct=cfg.rake_pct, rake_cap_bb=cfg.rake_cap_bb, no_flop_no_drop=cfg.no_flop_no_drop,
+                   ante_bb=cfg.ante_bb, straddle=cfg.straddle, bot_rebuy_pct=cfg.bot_rebuy_pct,
+                   hero_rebuy_pct=cfg.hero_rebuy_pct, hero_rebuy=cfg.hero_rebuy)
 
     @property
     def rules(self) -> TableRules:

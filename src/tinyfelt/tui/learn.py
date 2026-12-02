@@ -11,16 +11,16 @@ from textual.widgets import Static
 
 from tinyfelt.coach.hints import action_label
 
-from .theme import ACCENT, DIM, FAINT, GOOD, TEXT
+from . import theme as th
 
 
 def render_hint(h: dict[str, Any] | None, bb: int = 100, pending: bool = False) -> Text:
     """Compact hint text (2-3 lines) for a Hint dict."""
     t = Text()
     if h is None:
-        t.append("hint  thinking…" if pending else "hint  n/a", style=DIM)
+        t.append("hint  thinking…" if pending else "hint  n/a", style=th.DIM)
         return t
-    t.append("hint  ", style=ACCENT)
+    t.append("hint  ", style=th.ACCENT)
     eq, req = h.get("equity"), h.get("required_equity")
     parts = []
     if eq is not None:
@@ -28,12 +28,12 @@ def render_hint(h: dict[str, Any] | None, bb: int = 100, pending: bool = False) 
     parts.append(f"need {req * 100:.0f}%" if req is not None else "free")
     if h.get("spr") is not None:
         parts.append(f"SPR {h['spr']:.1f}")
-    t.append("  ·  ".join(parts), style=TEXT)
+    t.append("  ·  ".join(parts), style=th.TEXT)
     sv = h.get("solver")
     if sv:
         evs = sv.get("ev")
         best = max(evs) if evs else None
-        t.append("\n      solver ", style=DIM)
+        t.append("\n      solver ", style=th.DIM)
         segs = []
         for i, (a, m) in enumerate(zip(sv["actions"], sv["mix"])):
             if m < 0.005:
@@ -42,14 +42,14 @@ def render_hint(h: dict[str, Any] | None, bb: int = 100, pending: bool = False) 
             if evs and best is not None and len(evs) > i:
                 s += f" ({(evs[i] - best) / bb:+.2f})"
             segs.append(s)
-        t.append("  ".join(segs), style=GOOD)
+        t.append("  ".join(segs), style=th.GOOD)
         if pending:
-            t.append("\n", style=DIM)
+            t.append("\n", style=th.DIM)
     elif h.get("suggested"):
-        t.append(f"\n      suggest {h['suggested']} ", style=TEXT)
-        t.append("(approximate)", style=DIM)
+        t.append(f"\n      suggest {h['suggested']} ", style=th.TEXT)
+        t.append("(approximate)", style=th.DIM)
         if pending:
-            t.append("  · solver…", style=FAINT)
+            t.append("  · solver…", style=th.FAINT)
     return t
 
 

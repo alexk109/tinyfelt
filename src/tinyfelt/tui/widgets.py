@@ -4,15 +4,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from rich.style import Style
 from rich.text import Text
 from rich.segment import Segment
 from textual.strip import Strip
 from textual.widget import Widget
 from textual.widgets import RichLog, Static
 
-from .theme import ACCENT, ACCENT2, BAD, DIM, FAINT, GOOD, SHIMMER, TEXT, WIN
-from .table_layout import Canvas, render_scene
-from .render import (SeatState, TableState, card_lines, cards_lines, fmt_bb, hjoin)
+from . import theme as th
+from .table_layout import FONT35, Canvas, _mix, render_scene
+from .render import TableState, amt, pixel_lines, unit
 
 
 
@@ -93,27 +94,50 @@ class ActionBar(Static):
     def render(self) -> Text:
         out = Text()
         if not self.row1:
-            out.append(self.message, style=DIM)
+            out.append(self.message, style=th.DIM)
             return out
+        t = th.TOKENS
+        kind = th.LOOK.buttons
         for i, (k, label) in enumerate(self.row1):
+            if kind == "plain":              # minimal: a ❯ and the accent mark the choice, nothing else
+                sel = i == self.sel1 and self.row == 0
+                out.append("❯ " if sel else "  ", style=th.ACCENT)
+                out.append(label, style=f"bold {th.ACCENT}" if sel else (th.TEXT if i == self.sel1 else th.DIM))
+                out.append("     ")
+                continue
             sel = i == self.sel1 and self.row == 0
-            out.append("❯ " if sel else "  ", style=ACCENT)
-            out.append(label, style=f"bold {ACCENT}" if sel else (TEXT if i == self.sel1 else DIM))
-            out.append("     ")
+            chosen = i == self.sel1
+            colour = t["btn_fold"] if k == "fold" else (t["btn_raise"] if k == "raise" else t["btn_call"])
+            word = f" {label.upper() if th.LOOK.upper else label.lower()} "
+            if chosen:                       # the highlighted action is a solid block in every style
+                out.append(("▶" if sel else " ") if kind == "pill" else " ", style=colour if kind == "pill" else "")
+                out.append(word, style=Style(color=t["btn_ink"], bgcolor=colour, bold=True))
+            elif kind == "pill":             # arcade: coloured words, each action its own colour
+                out.append(" ")
+                out.append(word, style=Style(color=colour, bold=True))
+            elif kind == "seal":             # ukiyo: quiet underlined words
+                out.append(" ")
+                out.append(word, style=Style(color=t["text"], underline=True))
+            else:                            # ledger: plain words
+                out.append(" ")
+                out.append(word, style=Style(color=t["text"]))
+            out.append("    ")
         out.append("\n\n")
         if self.raise_selected:
             out.append("  ")
             for i, p in enumerate(self.presets):
                 sel = self.row == 1 and i == self.sel2
-                out.append(f"{p.key} ", style=DIM)
-                out.append(p.text, style=f"bold {ACCENT} underline" if sel else TEXT)
+                out.append(f"{p.key} ", style=th.DIM)
+                out.append(p.text, style=f"bold {th.ACCENT} underline" if sel else th.TEXT)
                 out.append("   ")
             sel = self.row == 1 and self.sel2 >= len(self.presets)
-            out.append("custom", style=f"bold {ACCENT} underline" if sel else TEXT)
+            out.append("custom", style=f"bold {th.ACCENT} underline" if sel else th.TEXT)
         return out
 
 
 class LogPanel(RichLog):
+    can_focus = False          # read-only: never steals the screen's arrow keys (replay prev/next)
+
     def __init__(self, **kw: Any) -> None:
         super().__init__(wrap=True, markup=False, highlight=False, **kw)
 
@@ -179,21 +203,74 @@ class TableView(Widget):
 
 
 class WinBanner(Static):
-    """Hook for a big-win moment: ``flash("+12.2bb")`` shows large text for ~1s, then fades out.
-    Deliberately plain; a later design will style it."""
+    """Big-win moment: "+122" in pixel digits counts up (ease-out), nudges 1px as it lands, holds, then
+    fades into the table. A drop shadow keeps it readable on any felt. Colours/number format follow the style."""
 
     DEFAULT_CSS = """
-    WinBanner { layer: overlay; width: 100%; height: 5; margin-top: 10; display: none;
+    WinBanner { layer: overlay; width: 100%; height: 6; margin-top: 10; display: none;
                 content-align: center middle; text-align: center; background: transparent; }
     """
+    FPS = 30
+    COUNT = 18                       # frames of count-up
 
-    def flash(self, text: str, hold: float = 0.7, fade: float = 0.3) -> None:
-        big = "  ".join(text)
-        self.update(Text(big, style="bold " + WIN, justify="center"))
-        self.styles.animate("opacity", 1.0, duration=0)  # reset
-        self.styles.opacity = 1.0
+    def flash(self, chips: int, bb: int = 100, hold: float = 0.7, fade: float = 0.3) -> None:
+        if getattr(self, "_timer", None) is not None:
+            self._timer.stop()
+        self.chips, self.bb = chips, bb
+        self.n_hold = max(1, round(hold * self.FPS))
+        self.n_fade = max(1, round(fade * self.FPS))
+        self.frame = 0
         self.display = True
-        self.set_timer(hold, lambda: self.styles.animate("opacity", 0.0, duration=fade, on_complete=self._hide))
+        self._draw()
+        self._timer = self.set_interval(1 / self.FPS, self._tick)
+
+    def _tick(self) -> None:
+        self.frame += 1
+        if self.frame >= self.COUNT + self.n_hold + self.n_fade:
+            self._timer.stop()
+            self._timer = None
+            self._hide()
+            return
+        self._draw()
+
+    def _draw(self) -> None:
+        self.update(Text("\n").join(win_frame(self.chips, self.bb, self.frame, self.COUNT, self.n_hold, self.n_fade)))
 
     def _hide(self) -> None:
         self.display = False
+
+
+def win_frame(chips: int, bb: int, f: int, count: int, hold: int, fade: int) -> list[Text]:
+    """One frame of the win count-up (pure, for tests and previews)."""
+    t = min(1.0, f / count)
+    val = round(chips * (1 - (1 - t) ** 3))                    # ease-out cubic
+    short = lambda v: (amt(v, bb, signed=True) or "+0").removesuffix(".0")  # noqa: E731  "+122", not "+122.0"
+    final = short(chips)
+    text = short(val) if val else "+0"
+    k = 0.0 if f < count + hold else min(1.0, (f - count - hold + 1) / fade)
+    col = _mix(th.WIN, th.BG, k)
+    shadow = _mix(th.TOKENS["rim_outer"] if th.LOOK.rim else th.TOKENS["panel"], th.BG, k)
+    lift = 1 if count <= f < count + 3 else 0                  # the 1px pop when it lands
+    chars = [c for c in text if c in FONT35]
+    cols: list[str] = []
+    for i, ch in enumerate(chars):
+        if i:
+            cols.append("00000")
+        g = FONT35[ch]
+        cols += ["".join(r[x] for r in g) for x in range(len(g[0]))]
+    sx = 2
+    w_final = (sum(len(FONT35[c][0]) + 1 for c in final if c in FONT35) - 1) * sx + sx
+    on = lambda x, y: 0 <= x // sx < len(cols) and 0 <= y < 5 and cols[x // sx][y] == "1"  # noqa: E731
+
+    def px(x: int, y: int) -> str | None:
+        y0 = y - 2 + lift                                      # 2px headroom for the pop
+        if on(x, y0):
+            return col
+        if on(x - sx, y0 - 1):
+            return shadow
+        return None
+    rows = pixel_lines(len(cols) * sx + sx, 5, px)
+    pad = max(0, (w_final - rows[0].cell_len) // 2)
+    u = unit().strip()
+    unit_line = Text(" " * max(0, (w_final - len(u)) // 2) + u, style=Style(color=_mix(th.DIM, th.BG, k)))
+    return [Text(" " * pad) + r for r in rows] + [unit_line]

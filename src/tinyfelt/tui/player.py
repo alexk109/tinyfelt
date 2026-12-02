@@ -9,7 +9,8 @@ from textual.binding import Binding
 from textual.screen import ModalScreen, Screen
 from textual.widgets import Footer, OptionList, Static
 
-from .theme import ACCENT, DIM, TEXT
+from . import theme as th
+from .ui import glossary, style_label
 
 ROWS: list[tuple[str, str, str]] = [   # (label, stats key, kind)
     ("VPIP", "vpip", "pct"), ("PFR", "pfr", "pct"), ("3bet", "3bet", "pct"), ("AF", "af", "num"),
@@ -26,20 +27,20 @@ def fmt_stat(v: float | None, kind: str) -> str:
 
 def render_player(entry: dict[str, Any], hero: bool) -> Text:
     t = Text()
-    t.append("You" if hero else entry["name"], style=f"bold {ACCENT}")
+    t.append("You" if hero else entry["name"], style=f"bold {th.ACCENT}")
     prof = entry.get("profile")
     if prof and not hero:
-        t.append(f"   style {prof['name']}", style=TEXT)
+        t.append(f"   {style_label(prof['name'])}", style=th.TEXT)
         t.append(f"   target VPIP/PFR {prof['vpip_target'] * 100:.0f}/{prof['pfr_target'] * 100:.0f}"
-                 f" · aggression {prof['aggression']:.1f} · c-bet {prof['cbet_freq'] * 100:.0f}%", style=DIM)
+                 f" · aggression {prof['aggression']:.1f} · c-bet {prof['cbet_freq'] * 100:.0f}%", style=th.DIM)
     t.append("\n\n")
-    t.append(f"{'':<16}{'session':>10}{'all-time':>10}\n", style=DIM)
+    t.append(f"{'':<16}{'session':>10}{'all-time':>10}\n", style=th.DIM)
     for label, key, kind in ROWS:
-        t.append(f"{label:<16}", style=DIM)
-        t.append(f"{fmt_stat(entry['session'].get(key), kind):>10}", style=TEXT)
-        t.append(f"{fmt_stat(entry['all'].get(key), kind):>10}\n", style=TEXT)
-    if hero:
-        t.append("\np  open the progress screen (results over time, leaks, drills)", style=DIM)
+        t.append(f"{label:<16}", style=th.DIM)
+        t.append(f"{fmt_stat(entry['session'].get(key), kind):>10}", style=th.TEXT)
+        t.append(f"{fmt_stat(entry['all'].get(key), kind):>10}\n", style=th.TEXT)
+    t.append("\n")
+    t.append_text(glossary(["VPIP", "PFR", "3-bet", "AF", "c-bet", "WTSD", "W$SD", "bb/100"]))
     return t
 
 
@@ -52,7 +53,7 @@ class SeatPicker(ModalScreen[int | None]):
         self.hero = hero
 
     def compose(self) -> ComposeResult:
-        yield Static(Text("Who?", style=DIM), classes="modal")
+        yield Static(Text("Who?", style=th.DIM), classes="modal")
         yield OptionList(*[("You" if s == self.hero else n) for s, n in enumerate(self.names)], id="seat-list")
 
     def on_mount(self) -> None:

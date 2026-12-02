@@ -198,7 +198,7 @@ def test_pilot_sidebar_and_player_detail():
             await pilot.pause(0.1)
             assert isinstance(app.screen, PlayerScreen) and not app.screen.is_hero
             txt = str(app.screen.query_one("#player-body").render())
-            assert "VPIP" in txt and "W$SD" in txt and "all-time" in txt and "style" in txt
+            assert "VPIP" in txt and "W$SD" in txt and "all-time" in txt and "target VPIP" in txt
             vill = ["".join(app.controller.game.engine.hole(s)) for s in range(1, 6)]
             assert not any(hc in txt for hc in vill)
             await pilot.press("escape")

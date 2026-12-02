@@ -5,9 +5,26 @@ import argparse
 import sys
 
 from tinyfelt import __version__
-from tinyfelt.config import CARD_BACKS, load_config
+from tinyfelt.config import THEMES, load_config
 
 from .driver import SPEEDS, STYLES, Settings
+
+
+TRUECOLOR_TERMS = {"vscode", "iTerm.app", "WezTerm", "ghostty", "Tabby", "Hyper"}
+
+
+def ensure_truecolor(env: dict[str, str] | None = None) -> bool:
+    """Turn on 24-bit colour for terminals that support it but don't advertise it (e.g. Windows Terminal under
+    WSL leaves COLORTERM empty, so Textual falls back to 16 colours and every style turns into ANSI teal/maroon).
+    Respects an explicit TEXTUAL_COLOR_SYSTEM or COLORTERM. Returns True if it changed anything."""
+    import os
+    env = os.environ if env is None else env
+    if env.get("TEXTUAL_COLOR_SYSTEM") or env.get("COLORTERM"):
+        return False
+    if env.get("WT_SESSION") or env.get("TERM_PROGRAM") in TRUECOLOR_TERMS:
+        env["COLORTERM"] = "truecolor"
+        return True
+    return False
 
 
 def cmd_import(argv: list[str]) -> None:
@@ -78,7 +95,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--stack-bb", type=int, default=None, help="starting stack in big blinds")
     ap.add_argument("--rake-pct", type=float, default=None, help="rake percent of each pot")
     ap.add_argument("--rake-cap-bb", type=float, default=None, help="rake cap per pot in bb (0 = none)")
-    ap.add_argument("--card-back", choices=CARD_BACKS, default=None)
+    ap.add_argument("--theme", choices=THEMES, default=None, help="look: arcade | ukiyo | ledger")
     ap.add_argument("--export-jsonl", metavar="DIR", default=None, help="also export each session as jsonl into DIR")
     a = ap.parse_args(argv)
     s = Settings.from_config(cfg)
@@ -100,12 +117,13 @@ def main(argv: list[str] | None = None) -> None:
         s.rake_pct = max(0.0, min(100.0, a.rake_pct))
     if a.rake_cap_bb is not None:
         s.rake_cap_bb = max(0.0, a.rake_cap_bb)
-    if a.card_back:
-        s.card_back = a.card_back
+    if a.theme:
+        s.theme = a.theme
     if a.perf:
         s.perf = a.perf
     if a.mode:
         s.mode = a.mode
+    ensure_truecolor()
     PokerApp(s, a.seed, a.export_jsonl, s.solver, splash=True, hints=cfg.hints, sidebar=cfg.sidebar, menu=a.mode is None).run()
 
 

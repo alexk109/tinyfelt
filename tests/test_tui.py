@@ -24,7 +24,8 @@ def test_parse_bb():
 def test_card_text():
     a, t = card_text("As").plain, card_text("Th").plain
     assert "A" in a and "♠" in a and "10" in t and "♥" in t and len(a.split("\n")) == 4
-    assert "◆" in card_text(None, back=True).plain
+    back = card_text(None, back=True)
+    assert len(back.plain.split("\n")) == 4 and "A" not in back.plain
 
 
 def _hist():
@@ -138,21 +139,14 @@ def test_splash_and_logo(tmp_path):
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
             assert isinstance(app.screen, SplashScreen)
+            from tinyfelt.tui.logos import logo
+            art = logo()
+            logo = app.screen.query_one("#splash-logo")
+            assert logo.size.width == art[0].cell_len and logo.size.height == len(art)   # art never wraps
             await pilot.press("enter")
             await pilot.pause()
             assert isinstance(app.screen, TableScreen)
     asyncio.run(run())
-
-
-def test_load_logo(tmp_path, monkeypatch):
-    import json
-    from tinyfelt.tui import logo
-    monkeypatch.setattr(logo, "ASSETS", tmp_path)
-    assert logo.load_logo("small") is None
-    (tmp_path / "logo_small.json").write_text(json.dumps(
-        {"name": "x", "width": 2, "height": 1, "cells": [[["a", "#ffffff", "#000000"], ["b", "#fff", None]]]}), encoding="utf-8")
-    lines = logo.load_logo("small")
-    assert lines and lines[0].plain == "ab"
 
 
 def test_theme_tokens_and_win_banner():
@@ -166,11 +160,31 @@ def test_theme_tokens_and_win_banner():
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
             w = app.screen.query_one("#win", WinBanner)
-            w.flash("+12.2bb", hold=0.05, fade=0.05)
+            w.flash(1220, 100, hold=0.05, fade=0.05)
             assert w.display
-            await pilot.pause(0.6)
+            for _ in range(40):                                  # ~0.8s of frames; allow a slow machine
+                await pilot.pause(0.1)
+                if not w.display:
+                    break
             assert not w.display
     asyncio.run(run())
+
+
+def test_win_count_up_frames():
+    from tinyfelt.tui import theme
+    from tinyfelt.tui.widgets import win_frame
+    try:
+        for name in theme.THEME_NAMES:
+            theme.set_theme(name)
+            first, landed = win_frame(12200, 100, 0, 18, 20, 9), win_frame(12200, 100, 18, 18, 20, 9)
+            last = win_frame(12200, 100, 18 + 20 + 8, 18, 20, 9)
+            assert len(first) == len(landed) == 6
+            assert first[0].cell_len <= landed[0].cell_len                # grows as it counts up
+            assert landed != last                                          # fades
+        theme.set_theme("ledger")
+        assert win_frame(12200, 100, 18, 18, 20, 9)[-1].plain.strip() == ""  # chip counts: no 'bb' unit
+    finally:
+        theme.set_theme(theme.DEFAULT_THEME)
 
 
 def test_table_layout_geometry_and_scene():
@@ -186,13 +200,130 @@ def test_table_layout_geometry_and_scene():
         assert c[1][1] > c[2][1] > c[3][1] and c[5][1] > c[4][1]       # clockwise from bottom-left upward
     assert braille_ellipse(40, 12, 19.5, 5.5, 15, 4)
     face = [t.plain for t in big_card("Ts", 7, 5)]
-    assert len(face) == 5 and all(len(r) == 7 for r in face) and face[1].startswith("│10") and "♠" in face[2]
+    assert len(face) == 5 and all(len(r) == 7 for r in face) and face[1].startswith(" 10") and "♠" in face[2]
     assert all(len(t.plain) == 6 for t in big_card(None, 6, 5, back=True))
     st = table_state(_hist()["events"], 0, hero=0)
     for w, h in [(78, 22), (120, 30), (60, 17)]:
         rows = render_scene(st, w, h, thinking=2, acting=0).text_rows()
         assert len(rows) == h and all(len(r) == w for r in rows)
         assert "You" in "".join(rows) and "pot" in "".join(rows)
+
+
+def test_themes_switch_and_render():
+    from rich.style import Style
+    from tinyfelt.tui import theme
+    from tinyfelt.tui.render import card_face
+    from tinyfelt.tui.table_layout import render_scene
+    keys = set(theme.THEMES["ukiyo"])
+    assert all(set(t) == keys for t in theme.THEMES.values())          # every look defines every token
+    assert set(theme.LOOKS) == set(theme.THEMES) and theme.DEFAULT_THEME in theme.THEMES
+    st = table_state(_hist()["events"], hero=0)
+    try:
+        for name in theme.THEME_NAMES:
+            assert theme.set_theme(name) == name
+            assert theme.ACCENT == theme.TOKENS["accent"] == theme.THEMES[name]["accent"]
+            assert theme.css_variables()["t-bg"] == theme.THEMES[name]["bg"]
+            for args in [("As", 7, 5), ("Th", 5, 4), (None, 7, 5, True), (None, 5, 4, False, True)]:
+                lines = card_face(*args)
+                assert len(lines) == args[2] and all(l.cell_len == args[1] for l in lines)
+            cv = render_scene(st, 100, 28, acting=0)
+            bgs = {c[1].bgcolor.name for row in cv.rows for c in row if isinstance(c[1], Style) and c[1].bgcolor}
+            rims = {theme.TOKENS[tok] for _, tok in theme.LOOK.rim}
+            assert rims <= bgs and (theme.TOKENS["felt"] in bgs)             # ledger: no rim, felt is the page
+            if theme.LOOK.card != "outline":
+                assert theme.TOKENS["slot"] in bgs                           # filled (empty) board slots
+            else:
+                assert "╌" in "".join(cv.text_rows())                        # minimal: dashed empty slots
+        assert theme.set_theme("nope") == theme.DEFAULT_THEME
+    finally:
+        theme.set_theme(theme.DEFAULT_THEME)
+
+
+def test_live_theme_switch_and_settings_row():
+    from tinyfelt.tui import theme
+
+    async def run():
+        app = PokerApp(Settings(speed="instant", solver=False, theme="arcade"), seed=2, save_dir=None,
+                       use_solver=False, persist=False)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            assert app.look == "arcade" and app.get_css_variables()["t-bg"] == theme.THEMES["arcade"]["bg"]
+            assert app.screen.styles.background.hex.lower() == theme.THEMES["arcade"]["bg"]   # applied, not just set
+            app.set_look("ledger")
+            await pilot.pause()
+            assert theme.NAME == "ledger" and app.get_css_variables()["t-bg"] == theme.THEMES["ledger"]["bg"]
+            assert app.screen.styles.background.hex.lower() == theme.THEMES["ledger"]["bg"]
+            got = []
+            sc = SettingsScreen(Settings(solver=False, theme="ledger"), False)
+            await app.push_screen(sc, got.append)
+            await pilot.press(*["down"] * 9, "right", "enter")            # Style row: ledger -> minimal
+            await pilot.pause()
+        assert got[0].theme == "minimal"
+    try:
+        asyncio.run(run())
+    finally:
+        theme.set_theme(theme.DEFAULT_THEME)
+
+
+def test_settings_from_menu_keeps_and_switches_style():
+    from tinyfelt.tui import theme
+    from tinyfelt.tui.menu import MenuScreen
+
+    async def run():
+        app = PokerApp(Settings(speed="instant", solver=False, theme="ledger"), seed=2, save_dir=None,
+                       use_solver=False, persist=False, menu=True)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            assert isinstance(app.screen, MenuScreen)
+            app.open_settings()
+            await pilot.pause()
+            assert isinstance(app.screen, SettingsScreen) and app.screen.s.theme == "ledger"
+            await pilot.press(*["down"] * 9, "right", "enter")            # Style: ledger -> minimal
+            await pilot.pause()
+            assert app.look == "minimal" and theme.NAME == "minimal"
+    try:
+        asyncio.run(run())
+    finally:
+        theme.set_theme(theme.DEFAULT_THEME)
+
+
+def test_ensure_truecolor():
+    from tinyfelt.tui.__main__ import ensure_truecolor
+    wt = {"WT_SESSION": "x", "TERM": "xterm-256color"}
+    assert ensure_truecolor(wt) and wt["COLORTERM"] == "truecolor"        # Windows Terminal under WSL
+    assert not ensure_truecolor({"WT_SESSION": "x", "COLORTERM": "8bit"})  # explicit setting wins
+    assert not ensure_truecolor({"WT_SESSION": "x", "TEXTUAL_COLOR_SYSTEM": "256"})
+    plain = {"TERM": "xterm"}
+    assert not ensure_truecolor(plain) and "COLORTERM" not in plain        # unknown terminal: leave it
+
+
+def test_style_details_per_look():
+    from tinyfelt.tui import theme
+    from tinyfelt.tui.app import header_text
+    from tinyfelt.tui.render import amt, table_state, unit
+    from tinyfelt.tui.table_layout import big_digits, big_card, pot_lines, render_scene
+    st = table_state(_hist()["events"], hero=0)
+    try:
+        theme.set_theme("ledger")                                     # bookkeeping numbers, leader-dot pot
+        assert amt(125000) == "125,000" and amt(-400) == "(400)" and amt(250, signed=True) == "+250" and unit() == ""
+        assert "·····" in pot_lines(st, 40)[0].plain and "the back room" in header_text(3, -200).plain
+        assert "(200)" in header_text(3, -200).plain
+        assert big_card("Qd", 9, 7)[0].plain.startswith(" Q♦")      # big cards carry suits in the corners
+        theme.set_theme("arcade")                                     # pixel pot, shouting labels
+        assert amt(1250) == "12.5" and unit() == " bb"
+        assert big_digits("12.5", "#ffffff") and len(big_digits("12.5", "#ffffff")) == 3
+        assert big_digits("x", "#ffffff") is None
+        assert len(pot_lines(st, 40)) == 4 and "POT" in pot_lines(st, 40)[-1].plain
+        assert "TINY FELT" in header_text(1, 0).plain
+        theme.set_theme("ukiyo")
+        assert [l.plain for l in pot_lines(st, 40)][1].startswith("pot ·")
+        for name in theme.THEME_NAMES:                                # whole scene renders at small and large sizes
+            theme.set_theme(name)
+            for w, h in ((80, 24), (140, 42)):
+                cv = render_scene(st, w, h, acting=0)
+                assert len(cv.rows) == h and all(len(r) == w for r in cv.rows)
+    finally:
+        theme.set_theme(theme.DEFAULT_THEME)
 
 
 def test_pause_menu_resume_and_switch_mode():
@@ -216,7 +347,7 @@ def test_pause_menu_resume_and_switch_mode():
             await pilot.press("m")
             await pilot.pause(0.1)
             menu = app.screen
-            menu.cursor = [k for k, _ in menu.items].index("hu")
+            menu.cursor = [k for k, *_ in menu.items].index("hu")
             await pilot.press("enter")
             await pilot.pause(0.5)
             assert isinstance(app.screen, TableScreen) and app.screen is not table
@@ -238,11 +369,141 @@ def test_pause_menu_opens_table_views_and_footer_is_short():
         async with app.run_test(size=(120, 36)) as pilot:
             await pilot.pause(0.5)
             shown = [b for b in app.screen.active_bindings.values() if b.binding.show]
-            assert len(shown) <= 7, [b.binding.description for b in shown]
+            shown_keys = {b.binding.key for b in shown}
+            assert {"f", "c", "r", "i", "g", "t", "m"} <= shown_keys and "question_mark" not in shown_keys
             await pilot.press("m")
             await pilot.pause(0.1)
-            app.screen.cursor = [k for k, _ in app.screen.items].index("history")
+            app.screen.cursor = [k for k, *_ in app.screen.items].index("history")
             await pilot.press("enter")
             await pilot.pause(0.2)
             assert isinstance(app.screen, HistoryScreen)
     asyncio.run(run())
+
+
+def test_random_style_and_minimal_look():
+    from tinyfelt.tui import theme
+    from tinyfelt.tui.render import card_face
+    assert {theme.resolve("random") for _ in range(60)} <= set(theme.THEME_NAMES)
+    assert theme.resolve("nope") == theme.DEFAULT_THEME and theme.resolve("ledger") == "ledger"
+    try:
+        theme.set_theme("minimal")
+        back = [l.plain for l in card_face(None, 5, 4, back=True)]
+        assert back[0] == "╭───╮" and "◆" in back[1]                        # Quiet Hours back, ◆ up top
+        assert card_face("Th", 7, 5)[1].plain.startswith("│10")
+
+        async def run():
+            app = PokerApp(Settings(speed="instant", solver=False, theme="random"), seed=2, save_dir=None,
+                           use_solver=False, persist=False)
+            async with app.run_test(size=(120, 40)) as pilot:
+                await pilot.pause()
+                assert app.theme_choice == "random" and app.look in theme.THEME_NAMES
+        asyncio.run(run())
+    finally:
+        theme.set_theme(theme.DEFAULT_THEME)
+
+
+def test_logo_per_style():
+    from tinyfelt.tui import theme
+    from tinyfelt.tui.logos import LOGOS, logo, logo_mark
+    assert set(LOGOS) == set(theme.THEME_NAMES)
+    try:
+        for name in theme.THEME_NAMES:
+            theme.set_theme(name)
+            rows = logo()
+            assert rows and len({r.cell_len for r in rows}) == 1             # one width: never wraps
+            assert logo_mark().plain.strip()
+        theme.set_theme("ledger")
+        assert any("tinyfelt" in r.plain for r in logo()) and any("════" in r.plain for r in logo())
+        theme.set_theme("ukiyo")
+        assert "".join(r.plain for r in logo()).count("ti") >= 1 and any(" lt " in r.plain for r in logo())
+    finally:
+        theme.set_theme(theme.DEFAULT_THEME)
+
+
+def test_plain_language_helpers():
+    from tinyfelt.tui.ui import result_line, spot_name, spot_question
+    assert spot_name("river|SRP|OOP|facing_bet") == "River, out of position, facing a bet"
+    assert spot_name("flop|3BP|IP|facing_check|MW") == "Flop, in position, checked to you, 3-bet pot, 3+ players"
+    assert spot_question("turn|SRP|IP|facing_bet").startswith("Turn, in position: you face a bet")
+    assert result_line(25, -376.5) == "-376.5 bb · 25 hands"                  # early: plain net, no bb/100
+    assert result_line(400, 20.0) == "+5.0 bb/100 · 400 hands"
+
+
+def test_home_menu_shows_last_session_and_leak(tmp_path):
+    from tinyfelt.tui.menu import MenuScreen
+
+    async def run():
+        app = PokerApp(Settings(speed="instant", solver=False), seed=3, save_dir=None, use_solver=False, menu=True)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            m = app.screen
+            assert isinstance(m, MenuScreen)
+            m._got_info({"last": {"hands": 25, "net_bb": -12.0}, "leak": "river|SRP|OOP|facing_bet"})
+            keys = [k for k, *_ in m.items]
+            assert keys[:3] == ["play", "drill", "review"] and keys[-1] == "quit"
+            assert "River, out of position" in dict((k, d) for k, _, d in m.items)["drill"]
+    asyncio.run(run())
+
+
+def test_bet_chips_never_cover_the_board():
+    from tinyfelt.tui import theme
+    from tinyfelt.tui.render import SeatState, TableState
+    from tinyfelt.tui.table_layout import render_scene
+    seats = [SeatState(i, f"p{i}", "BTN", 9000, bet=3090 if i == 3 else 0, hole=["5h", "5c"] if i == 0 else None,
+                       revealed=i == 0) for i in range(6)]
+    st = TableState(seats, board=["6c", "3h", "8d", "7s", "Qc"], pot=7220, street="river", hero=0)
+    for w, h in ((120, 30), (100, 26)):
+        rows = render_scene(st, w, h, acting=0).text_rows()
+        board_rows = [r for r in rows if "♣" in r and "♥" in r and "♦" in r]
+        assert board_rows and not any("30.9" in r for r in board_rows)
+        assert any("30.9" in r for r in rows)                             # still shown, beside the seat
+    theme.set_theme(theme.DEFAULT_THEME)
+
+
+def test_replay_arrows_step_and_show_in_footer():
+    from tinyfelt.tui.replay import ReplayScreen
+
+    async def run():
+        app = PokerApp(Settings(speed="instant", solver=False), seed=2, save_dir=None, use_solver=False, persist=False)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            app.push_screen(ReplayScreen(_hist()))
+            await pilot.pause(0.2)
+            sc = app.screen
+            shown = {k for k, b in sc.active_bindings.items() if b.binding.show}
+            assert {"left", "right", "v", "escape"} <= shown
+            i = sc.idx
+            await pilot.press("right")
+            assert sc.idx == i + 1
+    asyncio.run(run())
+
+
+def test_sidebar_steps_aside_on_small_terminals():
+    async def run():
+        app = PokerApp(Settings(speed="instant", solver=False), seed=2, save_dir=None, use_solver=False, persist=False)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause(0.3)
+            assert app.sidebar_on and not app.screen.query_one("#sidebar").display
+        app2 = PokerApp(Settings(speed="instant", solver=False), seed=2, save_dir=None, use_solver=False, persist=False)
+        async with app2.run_test(size=(140, 40)) as pilot:
+            await pilot.pause(0.3)
+            assert app2.screen.query_one("#sidebar").display
+    asyncio.run(run())
+
+
+def test_small_terminal_keeps_your_cards_and_clear_chips():
+    from tinyfelt.tui import theme
+    from tinyfelt.tui.render import SeatState, TableState
+    from tinyfelt.tui.table_layout import render_scene
+    seats = [SeatState(i, f"p{i}", "BTN", 9000, bet=(50 if i == 1 else 100 if i == 2 else 0),
+                       hole=["3d", "8s"] if i == 0 else None, revealed=i == 0, style="" if i == 0 else "rec")
+             for i in range(6)]
+    st = TableState(seats, pot=150, street="preflop", hero=0)
+    try:
+        for name in theme.THEME_NAMES:
+            theme.set_theme(name)
+            text = "\n".join(render_scene(st, 78, 15, acting=0).text_rows()).lower()
+            assert "3♦" in text and "8♠" in text                 # your hand always shows (arcade: caps)
+            assert "p1" in text and "p2" in text                 # no chip painted over a name
+    finally:
+        theme.set_theme(theme.DEFAULT_THEME)

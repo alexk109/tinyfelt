@@ -1,0 +1,13 @@
+# Design decisions (newest last, one line each)
+- Dark themes only; light themes rejected (2026-12-01).
+- Text contrast >= 4.5:1 on every surface it touches; faint = decoration only; no texture behind text.
+- Card corners square (rounded half-block corners read as cheap).
+- Deco salon retired: card backs had no contrast, didn't land.
+- Ukiyo-e card back = "moon" (graded night sky + washi moon).
+- Live directions: Arcade (softened), Ukiyo-e nocturne, Back Room Ledger.
+- Ledger v2: 9x7 board/hole cards; folded seats keep their cards as stripe-coloured ghosts (no holes in the layout).
+- Current jester logo to be replaced (reads as Balatro); candidates: card mark / tiny felt / per-style marks.
+- Win moment: simple +N count-up with drop shadow (no marquee); PAID stamp kept as an option. Googie is the only newer concept still of interest.
+- Style is a setting (arcade | ukiyo | ledger; default ukiyo): theme.py holds all palettes + a small Look (card shape, back, rim); switch is live via Textual CSS variables. Ledger uses its palette/cards/backs inside the current layout — its own layout is a later decision.
+- Styles finished in-app: per-look felt texture/sky, plates (light when betting, accent for you), chip tokens, pot (arcade pixel digits, ukiyo stacked, ledger leader dots + comma chips), styled buttons + header; folded cards stay and darken; the theme's own back always (old pixel backs + Card back row retired).
+- Ledger keeps the shared oval layout (its own layout was tried and dropped). Logos: arcade 7-2 offsuit + marquee (liked), minimal card mark (liked), ukiyo = small night print signed with a ti/ny/fe/lt seal, ledger = ▚▞ back + name over a brass double rule (stamp dropped). Minimal style + random Style choice; win = +N pixel count-up.

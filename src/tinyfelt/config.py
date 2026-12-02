@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_MIX = ["rec", "fish", "reg", "rec", "pro"]
 MIN_STACK_BB, MAX_STACK_BB = 20, 200
-CARD_BACKS = ["harlequin", "checker", "monogram", "plain"]
+THEMES = ["arcade", "ukiyo", "ledger", "minimal", "random"]   # random = a different one each launch
 
 DEFAULT_TOML = """\
 # tinyfelt config. Uncomment and edit values; CLI flags override these.
@@ -32,7 +32,7 @@ DEFAULT_TOML = """\
 # flop_nearest = false   # HU flop: nearest presolved texture if the exact flop is not stored (approximate)
 # solver_path = ""        # path to solver-cli binary ("" = auto: <home>/bin, dev build, PATH; `tinyfelt setup` sets it)
 # four_color = true       # 4-colour deck (false = 2-colour)
-# card_back = "harlequin" # harlequin|checker|monogram|plain
+# theme = "ukiyo"        # look: arcade|ukiyo|ledger|minimal|random
 # hints = false           # in-hand hints panel (toggle with i)
 # sidebar = true          # hand log + session line on the right (toggle with t)
 # db_path = ""            # sqlite db ("" = <home>/trainer.db)
@@ -86,7 +86,7 @@ class Config:
     flop_nearest: bool = False   # HU flops: use the nearest presolved texture when the exact flop is missing
     mode: str = "6max"
     four_color: bool = True
-    card_back: str = "harlequin"
+    theme: str = "ukiyo"
     hints: bool = False
     sidebar: bool = True
     db_path: str = ""

@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
+from rich.style import Style
 from rich.text import Text
 from types import SimpleNamespace
 from textual.app import App, ComposeResult
@@ -15,56 +16,42 @@ from textual.widgets import Footer, Input, Static
 from tinyfelt.engine.hand import Action
 from tinyfelt.solver.client import SolverClient
 
+from . import theme as th
 from .controller import LocalController
 from .driver import HERO, Settings
-from .theme import ACCENT, ACCENT2, BAD, DIM, TEXT, css_vars
 from .learn import HintPanel
 from .player import PlayerScreen, SeatPicker
-from .logo import set_card_back
 from .range_view import RangeScreen, live_loader, replay_loader
 from .menu import MenuScreen
-from .render import (set_deck, cards_plain, describe_event, fmt_bb, hero_result, parse_bb, preset_sizes, table_state)
+from .render import (amt, unit, set_deck, cards_plain, describe_event, fmt_bb, hero_result, parse_bb, preset_sizes, table_state)
 from .replay import HistoryScreen, ReplayScreen
 from .progress import ProgressScreen
 from .review_status import ReviewStatus
 from .session_review import SessionReviewScreen
 from .settings import SettingsScreen
+from .logos import logo_mark
+from .ui import display_name, display_names
 from .splash import SplashScreen
 from .widgets import ActionBar, LogPanel, Preset, TableView, WinBanner
 
 BIG_WIN_BB = 10  # hero net win (bb) that triggers the WinBanner
 
-HELP = f"""\
-[b {ACCENT}]tinyfelt[/]
-
-[{DIM}]acting[/]
-  ← → ↑ ↓   move highlight        Enter   confirm
-  f fold    c / x check or call   r raise (r again: custom amount)
-  1-5       bet presets (⅓ ½ ¾ pot all-in; preflop 2.5x 3x 4x pot all-in)
-  Enter / Space   next hand
-
-[{DIM}]screens[/]
-  h  hand history → Enter to replay (← → step, v review hand)
-  v  session review (EV loss, leaks)
-  p  progress, leaks and drills
-  m  menu: pause to the start menu (resume, switch 6-max / heads-up, review, settings)
-  s  settings (bot styles, solver, speed)
-  w  who: pick a seat for full stats (session vs all-time, style); for you, p opens progress
-  t  toggle sidebar (session line, stats table, hand log)      ?  this help
-  i  hints (equity, pot odds, solver mix)   g  range viewer      ctrl+q  quit
-
-  stats table (sidebar): vpip = % of hands played · pfr = % raised preflop · 3b = % 3-bet
-    af = aggression (bets+raises per call) · hands = sample size, all-time (~ = this session, < 20 all-time)
-
-Amounts are in big blinds.  esc closes this screen."""
-
-
-class HelpScreen(ModalScreen[None]):
-    BINDINGS = [Binding("escape", "app.pop_screen", "Close"), Binding("question_mark", "app.pop_screen", "Close"),
-                Binding("enter", "app.pop_screen", "Close")]
-
-    def compose(self) -> ComposeResult:
-        yield Static(HELP, id="help-box", classes="modal")
+def header_text(hand_no: int, net: int) -> Text:
+    """Top line: the style's logo mark, then hand number and session result in its own voice."""
+    won = amt(net, 100, signed=True) + unit()
+    t = logo_mark()
+    if th.NAME == "arcade":
+        t.append_text(Text.assemble(("  ", ""), (f" HAND {hand_no} ", Style(color=th.TOKENS["btn_ink"],
+                                    bgcolor=th.TOKENS["btn_call"], bold=True)), ("   SESSION ", th.DIM),
+                                    (won, f"bold {th.ACCENT}")))
+    elif th.NAME == "ledger":
+        t.append_text(Text.assemble((f"   the back room · hand {hand_no}", th.DIM), ("      session ", th.DIM),
+                                    (won, f"bold {th.TEXT}")))
+    elif th.NAME == "ukiyo":
+        t.append_text(Text.assemble((f"    hand {hand_no}  ·  ", th.DIM), (won, f"bold {th.TEXT}")))
+    else:
+        t.append_text(Text(f"    hand {hand_no}  ·  you {won}", style=th.DIM))
+    return t
 
 
 class RebuyScreen(ModalScreen[bool]):
@@ -82,6 +69,9 @@ class RebuyScreen(ModalScreen[bool]):
         self.dismiss(ok)
 
 
+SIDEBAR_MIN_WIDTH = 112   # below this the 40-col sidebar would squeeze the table under its smallest layout
+
+
 class TableScreen(Screen):
     AUTO_FOCUS = ""
     DEFAULT_CSS = "TableScreen { layers: base overlay; }"
@@ -96,9 +86,12 @@ class TableScreen(Screen):
         Binding("escape", "close_input", show=False),
         # shortcuts stay live but out of the footer; the pause menu (m) and help (?) list them
         Binding("h", "history", "history", show=False), Binding("v", "session_review", "review", show=False),
-        Binding("s", "settings", "settings", show=False), Binding("t", "toggle_sidebar", "sidebar", show=False),
+        Binding("s", "settings", "settings", show=False),
         Binding("w", "who", "who", show=False), Binding("p", "progress", "progress", show=False),
-        Binding("m", "menu", "menu"), Binding("question_mark", "help", "keys"),
+        # on-table toggles live in the footer; screens (history, players, progress, settings) live in the menu
+        Binding("i", "app.toggle_hints", "hints"),
+        Binding("g", "app.range_view", "ranges"), Binding("t", "toggle_sidebar", "log"),
+        Binding("m", "menu", "menu"),
         Binding("slash", "chat", show=False), Binding("z", "sit_out", show=False),  # LAN tables only
     ]
 
@@ -131,7 +124,7 @@ class TableScreen(Screen):
 
     def on_mount(self) -> None:
         self.query_one("#custom").display = False
-        self.query_one("#sidebar").display = self.app.sidebar_on
+        self.show_sidebar()
         self.names: list[str] = []
         self.hud_data: dict[str, dict[str, Any]] = {}
         self.stats_plain = ""
@@ -178,15 +171,15 @@ class TableScreen(Screen):
 
     def _hand_started(self, m: dict[str, Any]) -> None:
         self.events = list(m["events"])
-        self.names = m["names"]
+        self.names = display_names(m["names"])
         self.hand_no = m["hand_no"]
         self.thinking = None
         log = self.query_one("#log", LogPanel)
         log.clear()
-        log.line(Text(f"Hand {self.hand_no}", style=f"bold {ACCENT}"))
+        log.line(Text(f"Hand {self.hand_no}", style=f"bold {th.ACCENT}"))
         hole = next(e["cards"] for e in self.events if e["type"] == "HoleCardsDealt" and e["seat"] == HERO)
         pos = self.events[0]["seats"][HERO]["position"]
-        log.line(Text.assemble("You hold ", cards_plain(hole), (f"  ({pos})", DIM)))
+        log.line(Text.assemble("You hold ", cards_plain(hole), (f"  ({pos})", th.DIM)))
         self.query_one("#actions", ActionBar).reset()
         self.query_one("#custom").display = False
         self.query_one("#hint", HintPanel).clear()
@@ -217,27 +210,40 @@ class TableScreen(Screen):
         """Sidebar table: one row per player, aligned columns. All-time numbers; '~' = session only (< 20 hands)."""
         from rich.table import Table
         from tinyfelt.stats.hud import MIN_ALL_TIME
-        t = Table(box=None, padding=(0, 1), pad_edge=False, show_edge=False, expand=False,
-                  header_style=DIM)
-        t.add_column("", style=TEXT, no_wrap=True, max_width=8)
+        t = Table(box=None, padding=(0, 1, 0, 0), pad_edge=False, show_edge=False, expand=False,
+                  header_style=th.DIM)
+        t.add_column("", style=th.TEXT, no_wrap=True, max_width=8, overflow="crop")
+        t.add_column("", no_wrap=True, min_width=3)             # position: tells two "rec"s apart
         for col in ("vpip", "pfr", "3b", "af", "hands"):
-            t.add_column(col, justify="right", no_wrap=True)
+            t.add_column(col, justify="right", no_wrap=True, min_width=len(col))
         pct = lambda x: "-" if x is None else f"{x * 100:.0f}"  # noqa: E731
         any_session = False
+        st = table_state(self.events, hero=HERO) if self.events else None
+        seats = {s.seat: s for s in st.seats} if st else {}
+        acting = self.thinking if self.thinking is not None else (HERO if self.hero_turn else None)
         for seat in sorted(self.hud_data, key=int):
             e = self.hud_data[seat]
+            i = int(seat)
             d, mark = (e["all"], "") if e["all"]["hands"] >= MIN_ALL_TIME else (e["session"], "~")
             any_session |= bool(mark)
-            name = "you" if int(seat) == HERO else e["name"]
-            style = ACCENT if int(seat) == HERO else TEXT
-            if not d["hands"]:
-                t.add_row(Text(name, style=style), "-", "-", "-", "-", "0")
-                continue
-            af = "-" if d.get("af") is None else f"{d['af']:.1f}"
-            t.add_row(Text(name, style=style), pct(d.get("vpip")), pct(d.get("pfr")), pct(d.get("3bet")), af,
-                      f"{mark}{d['hands']}")
-        foot = Text("all-time · ~ this session only · w for more", style=DIM) if any_session else \
-            Text("all-time · w for more", style=DIM)
+            ss = seats.get(i)
+            pos = ss.position if ss else ""
+            folded = bool(ss and ss.folded)
+            if i == acting:                                     # the player deciding: their row lights up
+                row_style = f"bold {th.ACCENT}"
+            elif folded:
+                row_style = th.FAINT
+            else:
+                row_style = th.ACCENT if i == HERO else th.TEXT
+            name = "you" if i == HERO else display_name(e["name"], i)
+            cells = ([pct(d.get("vpip")), pct(d.get("pfr")), pct(d.get("3bet")),
+                      "-" if d.get("af") is None else f"{d['af']:.1f}", f"{mark}{d['hands']}"]
+                     if d["hands"] else ["-", "-", "-", "-", "0"])
+            t.add_row(Text(name, style=row_style), Text(pos, style=th.FAINT if folded else th.DIM),
+                      *[Text(c, style=row_style if i == acting else (th.FAINT if folded else th.TEXT))
+                        for c in cells])
+        foot = Text("all-time · ~ this session only", style=th.DIM) if any_session else \
+            Text("all-time", style=th.DIM)
         from rich.console import Group
         self.query_one("#stats", Static).update(Group(t, foot, Text("")))
         from rich.console import Console
@@ -250,8 +256,8 @@ class TableScreen(Screen):
         hs = self.ctl.histories()
         net = sum(hero_result(h) for h in hs)
         amt = f"{fmt_bb(net, 100, signed=True)} bb"
-        t = Text.assemble(("session ", DIM), (amt, f"bold {TEXT}"), (f" · {len(hs)} hands", DIM),
-                          (f" · {net / len(hs):+.1f} bb/100" if hs else "", DIM))
+        t = Text.assemble(("session ", th.DIM), (amt, f"bold {th.TEXT}"), (f" · {len(hs)} hands", th.DIM),
+                          (f" · {net / len(hs):+.1f} bb/100" if hs else "", th.DIM))
         self.query_one("#hero", Static).update(t)
 
     def refresh_hint(self) -> None:
@@ -261,11 +267,15 @@ class TableScreen(Screen):
         st = table_state(self.events, hero=HERO, to_act=HERO if self.hero_turn else None)
         self.query_one("#table", TableView).show(st, message, self.thinking, st.to_act)
         self._header()
+        if self.hud_data:
+            self._stats_table()                                 # acting row + folds follow the hand
+
+    def restyle(self) -> None:
+        self._redraw()
 
     def _header(self) -> None:
         net = sum(hero_result(h) for h in self.ctl.histories())
-        t = Text.assemble(("◆ ", ACCENT), ("tinyfelt", f"bold {TEXT}"),
-                          (f"    hand {self.hand_no}  ·  you {fmt_bb(net, 100, signed=True)} bb", DIM))
+        t = header_text(self.hand_no, net)
         self.query_one("#header", Static).update(t)
 
     def _apply(self, e: dict[str, Any]) -> None:
@@ -292,9 +302,9 @@ class TableScreen(Screen):
         r = m["net"][str(HERO)]
         self.query_one("#log", LogPanel).line(
             Text(f"You {fmt_bb(r, 100, signed=True)}bb",
-                 style="bold " + (ACCENT2 if r > 0 else BAD if r < 0 else DIM)), gap=True)
+                 style="bold " + (th.ACCENT2 if r > 0 else th.BAD if r < 0 else th.DIM)), gap=True)
         if r >= BIG_WIN_BB * 100:
-            self.query_one("#win", WinBanner).flash(f"{fmt_bb(r, 100, signed=True)}bb")
+            self.query_one("#win", WinBanner).flash(r, 100)
         self._hero_line()
         self.query_one("#hint", HintPanel).clear()
         self.refresh_hud()
@@ -317,21 +327,21 @@ class TableScreen(Screen):
         if lg.can_check:
             row1.append(("check", "Check"))
         else:
-            row1.append(("call", f"Call {fmt_bb(min(lg.call_amount, me.stack), 100)}bb"))
+            row1.append(("call", f"Call {amt(min(lg.call_amount, me.stack), 100)}{unit().strip()}"))
         presets: list[Preset] = []
         self.presets_all = []
         if lg.min_raise_to is not None:
             row1.append(("raise", "Bet" if lg.call_amount == 0 else "Raise"))
             n_raises = sum(1 for e in self.events if e["type"] == "ActionTaken" and e["street"] == "preflop"
                            and e["kind"] == "raise")
-            for i, (lab, amt) in enumerate(preset_sizes(st, HERO, lg.call_amount, lg.min_raise_to,
-                                                        lg.max_raise_to, n_raises), 1):
-                p = Preset(str(i), lab, amt, f"{lab} {fmt_bb(amt, 100)}")
+            for i, (lab, size) in enumerate(preset_sizes(st, HERO, lg.call_amount, lg.min_raise_to,
+                                                         lg.max_raise_to, n_raises), 1):
+                p = Preset(str(i), lab, size, f"{lab} {amt(size, 100)}")
                 self.presets_all.append(p)
                 if lab == "All-in":
-                    presets = [q for q in presets if q.amount != amt]
+                    presets = [q for q in presets if q.amount != size]
                     presets.append(p)
-                elif all(q.amount != amt for q in presets):
+                elif all(q.amount != size for q in presets):
                     presets.append(p)
         bar.set_options(row1, presets)
         self._redraw()
@@ -432,9 +442,9 @@ class TableScreen(Screen):
                                        **res.table_values})
                 self.app.settings = res
                 set_deck(res.four_color)
-                set_card_back(res.card_back)
+                if res.theme != self.app.theme_choice:
+                    self.app.set_look(res.theme)
                 self.app.four_color = res.four_color
-                self.app.card_back = res.card_back
                 self.app.perf = res.perf
                 self.app.persist_settings(res)
                 self._redraw()
@@ -444,9 +454,6 @@ class TableScreen(Screen):
     def action_menu(self) -> None:
         """Pause to the top-level menu; the hand stays where it is until resumed."""
         self.app.push_screen(MenuScreen(paused=True))
-
-    def action_help(self) -> None:
-        self.app.push_screen(HelpScreen())
 
     def action_chat(self) -> None:
         if hasattr(self.ctl, "chat"):
@@ -465,7 +472,16 @@ class TableScreen(Screen):
     def action_toggle_sidebar(self) -> None:
         self.app.sidebar_on = not self.app.sidebar_on
         self.app.save_flag("sidebar", self.app.sidebar_on)
-        self.query_one("#sidebar").display = self.app.sidebar_on
+        self.show_sidebar()
+        if self.app.sidebar_on and not self.query_one("#sidebar").display:
+            self.notify("Not enough room for the log at this window size", timeout=2)
+
+    def show_sidebar(self) -> None:
+        """The log/stats sidebar, when it's switched on and the window leaves the table enough room."""
+        self.query_one("#sidebar").display = self.app.sidebar_on and self.app.size.width >= SIDEBAR_MIN_WIDTH
+
+    def on_resize(self, _ev: Any) -> None:
+        self.show_sidebar()
 
     def action_who(self) -> None:
         if not self.names:
@@ -478,17 +494,21 @@ class TableScreen(Screen):
             if e is None:
                 self.notify("Stats still loading", timeout=1.5)
             else:
-                self.app.push_screen(PlayerScreen(e, seat == HERO))
+                self.app.push_screen(PlayerScreen({**e, "name": self.names[seat]}, seat == HERO))
         self.app.push_screen(SeatPicker(self.names, HERO), picked)
 
 
-CSS = css_vars() + """
+CSS = """
 Screen { background: $t-bg; color: $t-text; }
+* { scrollbar-color: $t-line; scrollbar-color-hover: $t-dim; scrollbar-color-active: $t-accent;
+    scrollbar-background: $t-bg; scrollbar-background-hover: $t-bg; scrollbar-background-active: $t-bg;
+    scrollbar-corner-color: $t-bg; }
+RichLog { background: $t-bg; }
 #head { height: auto; padding: 1 2 0 2; }
 #header { height: 1; width: 1fr; margin-top: 0; }
 #main { padding: 1 2 0 2; }
 #left { width: 1fr; }
-#sidebar { width: 36; margin-left: 2; padding-left: 2; border-left: solid $t-rule; }
+#sidebar { width: 40; margin-left: 2; padding-left: 2; border-left: solid $t-rule; }
 TableView { height: 1fr; }
 #actions { height: 5; padding: 1 0 0 2; }
 #custom { margin: 0 2; border: none; border-bottom: solid $t-line; background: $t-bg; padding: 0; height: 2; }
@@ -500,20 +520,27 @@ DataTable { background: $t-bg; color: $t-text; scrollbar-size-vertical: 1; }
 DataTable > .datatable--header { background: $t-bg; color: $t-dim; text-style: none; }
 DataTable > .datatable--cursor { background: $t-panel; color: $t-accent; text-style: bold; }
 DataTable > .datatable--hover { background: $t-bg; }
+DataTable:focus { background-tint: $t-bg 0%; }
+DataTable > .datatable--even-row, DataTable > .datatable--odd-row { background: $t-bg; }
+OptionList { background: $t-bg; color: $t-text; border: none; padding: 0 2; }
+OptionList:focus { border: none; background-tint: $t-bg 0%; }
+OptionList > .option-list--option-highlighted { background: $t-panel; color: $t-accent; text-style: bold; }
+OptionList > .option-list--option-hover { background: $t-bg; }
 Footer { background: $t-bg; }
 Footer FooterKey { background: $t-bg; }
 Footer .footer-key--key { color: $t-dim; background: $t-bg; text-style: none; }
 Footer .footer-key--description { color: $t-dim; background: $t-bg; }
 .title { padding: 1 2 0 2; height: 3; }
+#pg-body { padding: 0 2; }
 .hint { padding: 0 2; color: $t-dim; }
 .sec { padding: 1 0 0 0; color: $t-dim; }
 .modal { background: $t-panel; border: none; padding: 1 3; }
-HelpScreen, SettingsScreen, RebuyScreen { align: center middle; background: $t-bg 70%; }
-#help-box { width: 80; height: auto; }
+SettingsScreen, RebuyScreen { align: center middle; background: $t-bg 70%; }
 #settings-box { width: 56; height: auto; }
 #menu { align: center middle; width: 100%; height: 100%; }
 #menu > Static { width: auto; height: auto; }
 #menu-title { margin-bottom: 2; }
+#menu-keys { margin-top: 1; }
 #splash { align: center middle; width: 100%; height: 100%; }
 #splash > Static { width: auto; height: auto; content-align: center middle; }
 #splash-art { width: auto; height: auto; align: center middle; }
@@ -537,24 +564,25 @@ class PokerApp(App[None]):
     TITLE = "tinyfelt"
     ENABLE_COMMAND_PALETTE = False
     CSS = CSS
-    BINDINGS = [Binding("ctrl+q", "quit", "quit", show=False), Binding("i", "toggle_hints", "hints"),
+    BINDINGS = [Binding("ctrl+q", "quit", "quit", show=False), Binding("i", "toggle_hints", "hints", show=False),
                 Binding("g", "range_view", "ranges", show=False)]
 
     def __init__(self, settings: Settings | None = None, seed: int | None = None, save_dir: str | None = None,
                  use_solver: bool = True, controller: Any = None, splash: bool = False,
                  persist: bool = True, hints: bool = False, sidebar: bool = True, menu: bool = False) -> None:
         """seed None = random. save_dir = optional jsonl export. persist: write settings-screen changes to config.toml."""
+        settings = settings or Settings()
+        look = th.set_theme(th.resolve(settings.theme))   # before super().__init__: Textual reads CSS vars there
         super().__init__()
+        self.look = look                   # the theme on screen
+        self.theme_choice = settings.theme  # what the Style setting says (may be "random")
         self.splash = splash
         self.menu = menu
         self.persist = persist
         self.hints_on = hints
         self.sidebar_on = sidebar
-        settings = settings or Settings()
         self.four_color = settings.four_color
-        self.card_back = settings.card_back
         set_deck(self.four_color)
-        set_card_back(self.card_back)
         self.settings = settings
         self.perf = settings.perf
         self._ctl_args = (seed, save_dir, use_solver)
@@ -565,6 +593,22 @@ class PokerApp(App[None]):
         self.review_cache: dict[int, Any] = {}
         self.reviewer: Any = None
 
+    def get_css_variables(self) -> dict[str, str]:
+        return {**super().get_css_variables(), **th.css_variables()}
+
+    def set_look(self, name: str) -> None:
+        """Switch theme live: tokens for Rich rendering + CSS variables, then repaint."""
+        self.theme_choice = name
+        self.look = th.set_theme(th.resolve(name))
+        self.refresh_css(animate=False)
+        for scr in self.screen_stack:          # screens that bake colours into their text redraw it
+            restyle = getattr(scr, "restyle", None)
+            if callable(restyle):
+                restyle()
+        self.screen.refresh(layout=True)
+        for w in self.screen.query("*"):
+            w.refresh()
+
     def on_mount(self) -> None:
         import threading
         from tinyfelt.engine.hand import load_pokerkit
@@ -574,7 +618,8 @@ class PokerApp(App[None]):
         self._start_reviewer()
 
     def first_screen(self) -> Screen:
-        return SplashScreen() if self.splash else (MenuScreen() if self.menu else TableScreen())
+        """The home menu is the start screen (logo on top); the splash only fronts a direct-to-table start."""
+        return MenuScreen() if self.menu else (SplashScreen() if self.splash else TableScreen())
 
     def _start_reviewer(self) -> None:
         """Review earlier sessions' hands in a low-priority thread (never the live session)."""
@@ -647,8 +692,9 @@ class PokerApp(App[None]):
                                               **res.table_values})
                 self.settings = res
                 set_deck(res.four_color)
-                set_card_back(res.card_back)
-                self.four_color, self.card_back, self.perf = res.four_color, res.card_back, res.perf
+                self.four_color, self.perf = res.four_color, res.perf
+                if res.theme != self.theme_choice:
+                    self.set_look(res.theme)
                 self.persist_settings(res)
         self.push_screen(SettingsScreen(self.current_settings(d), self.controller.capabilities()["solver"]), done)
 
@@ -658,7 +704,7 @@ class PokerApp(App[None]):
         keys = ("rake_pct", "rake_cap_bb", "no_flop_no_drop", "ante_bb", "straddle", "bot_rebuy_pct",
                 "hero_rebuy_pct", "hero_rebuy")
         return replace(self.settings, styles=list(d["styles"]), solver=d["solver"], speed=d["speed"],
-                       four_color=self.four_color, card_back=self.card_back, perf=self.perf,
+                       four_color=self.four_color, perf=self.perf, theme=self.theme_choice,
                        **{k: d[k] for k in keys if k in d})
 
     def on_unmount(self) -> None:
@@ -675,8 +721,8 @@ class PokerApp(App[None]):
             return
         from tinyfelt.config import save_config_values
         save_config_values({"difficulty": "mixed", "mix": list(s.styles), "solver": s.solver, "speed": s.speed,
-                            "four_color": s.four_color, "card_back": s.card_back, "perf": s.perf,
-                            **s.table_values})
+                            "four_color": s.four_color, "perf": s.perf,
+                            "theme": s.theme, **s.table_values})
 
     # ---- learning aids (keys i / u / g)
     def save_flag(self, key: str, val: bool) -> None:
