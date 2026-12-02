@@ -47,6 +47,7 @@ HELP = f"""\
   h  hand history → Enter to replay (← → step, v review hand)
   v  session review (EV loss, leaks)
   p  progress, leaks and drills
+  m  menu: pause to the start menu (resume, switch 6-max / heads-up, review, settings)
   s  settings (bot styles, solver, speed)
   w  who: pick a seat for full stats (session vs all-time, style); for you, p opens progress
   t  toggle sidebar (hand log + session line)      ?  this help
@@ -93,7 +94,7 @@ class TableScreen(Screen):
         Binding("escape", "close_input", show=False),
         Binding("h", "history", "history"), Binding("v", "session_review", "review"),
         Binding("s", "settings", "settings"), Binding("t", "toggle_sidebar", "sidebar"), Binding("w", "who", "who"),
-        Binding("p", "progress", "progress"),
+        Binding("p", "progress", "progress"), Binding("m", "menu", "menu"),
         Binding("question_mark", "help", "help"),
     ]
 
@@ -404,6 +405,10 @@ class TableScreen(Screen):
                 self.notify("Settings apply from the next hand")
         self.app.push_screen(SettingsScreen(self.app.current_settings(d), self.ctl.capabilities()["solver"]), done)
 
+    def action_menu(self) -> None:
+        """Pause to the top-level menu; the hand stays where it is until resumed."""
+        self.app.push_screen(MenuScreen(paused=True))
+
     def action_help(self) -> None:
         self.app.push_screen(HelpScreen())
 
@@ -541,7 +546,16 @@ class PokerApp(App[None]):
         self.switch_screen(MenuScreen() if self.menu else TableScreen())
 
     def start_mode(self, mode: str) -> None:
-        """Start a table in `mode` ("6max" | "hu"), rebuilding the controller if the mode changed."""
+        """Start a table in `mode` ("6max" | "hu"), rebuilding the controller if the mode changed.
+        From the pause menu, the same mode just resumes the live table."""
+        live = any(isinstance(sc, TableScreen) for sc in self.screen_stack)
+        if live and mode == self.settings.mode:
+            while not isinstance(self.screen, TableScreen):
+                self.pop_screen()
+            return
+        if live:  # leaving a live table for another mode: drop it (and its subscription) entirely
+            while len(self.screen_stack) > 2:
+                self.pop_screen()
         if self._own_ctl and mode != self.settings.mode:
             self.controller.close()
             self.settings = replace(self.settings, mode=mode)

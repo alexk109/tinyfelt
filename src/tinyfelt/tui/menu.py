@@ -18,10 +18,14 @@ class MenuScreen(Screen):
         Binding("up", "move(-1)", show=False), Binding("down", "move(1)", show=False),
         Binding("k", "move(-1)", show=False), Binding("j", "move(1)", show=False),
         Binding("enter", "choose", "select"), Binding("q", "choose_quit", show=False),
+        Binding("escape", "resume", show=False), Binding("m", "resume", show=False),
     ]
 
-    def __init__(self) -> None:
+    def __init__(self, paused: bool = False) -> None:
+        """paused: opened from a live table (adds "resume"; Esc/m return to the table)."""
         super().__init__()
+        self.paused = paused
+        self.items = ([("resume", "resume")] if paused else []) + ITEMS
         self.cursor = 0
 
     def compose(self) -> ComposeResult:
@@ -34,28 +38,34 @@ class MenuScreen(Screen):
 
     def _draw(self) -> None:
         out = Text()
-        for i, (_, label) in enumerate(ITEMS):
+        for i, (_, label) in enumerate(self.items):
             cur = i == self.cursor
             out.append("❯ " if cur else "  ", style=ACCENT)
             out.append(label, style=f"bold {ACCENT}" if cur else TEXT)
             out.append("\n")
-        out.append("\n↑↓ move   enter select", style=DIM)
+        out.append("\n↑↓ move   enter select" + ("   esc resume" if self.paused else ""), style=DIM)
         self.query_one("#menu-items", Static).update(out)
 
     @property
     def current(self) -> str:
-        return ITEMS[self.cursor][0]
+        return self.items[self.cursor][0]
 
     def action_move(self, d: int) -> None:
-        self.cursor = (self.cursor + d) % len(ITEMS)
+        self.cursor = (self.cursor + d) % len(self.items)
         self._draw()
 
     def action_choose_quit(self) -> None:
         self.app.exit()
 
+    def action_resume(self) -> None:
+        if self.paused:
+            self.app.pop_screen()
+
     def action_choose(self) -> None:
         k = self.current
-        if k in ("6max", "hu"):
+        if k == "resume":
+            self.action_resume()
+        elif k in ("6max", "hu"):
             self.app.start_mode(k)
         elif k == "review":
             self.app.open_last_review()
