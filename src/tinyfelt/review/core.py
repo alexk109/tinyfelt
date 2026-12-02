@@ -14,14 +14,13 @@ from tinyfelt.bots.range_tracker import get_tracker
 from tinyfelt.engine.hand import Action, HandEngine
 from tinyfelt.ranges.charts import preflop_range
 from tinyfelt.ranges.equity import equity_vs_ranges
-from tinyfelt.ranges.range import norm_combo, parse, serialize
+from tinyfelt.ranges.range import norm_combo
 from tinyfelt.solver.client import SolverClient
-from tinyfelt.solver.spot import spot_with_meta
+from tinyfelt.solver.spot import HERO_EXTRA_W, spot_with_meta  # noqa: F401
 from tinyfelt.store import Store
 
 OFF_TREE_FRAC = 0.25
 DEVIATION_FREQ = 0.15
-HERO_EXTRA_W = 0.05
 _ACT = re.compile(r"^(\w+?)(?:\((\d+)\))?$")
 
 
@@ -225,13 +224,7 @@ def _review_postflop(eng: HandEngine, seat: int, act: Action, base: dict[str, An
         return _equity_review(eng, seat, act, d, "no_spot")
     req, meta = sp
     combo = norm_combo("".join(eng.hole(seat)))
-    hero_key = "oop_range" if meta["oop"] == seat else "ip_range"
-    added = False
-    rng = parse(req[hero_key])
-    if combo not in rng and not set(eng.hole(seat)) & set(eng.board):
-        rng[combo] = HERO_EXTRA_W
-        req[hero_key] = serialize(rng)
-        added = True
+    added = bool(meta.get("hero_added"))
     out = client.solve(req)
     if out is None:
         return _equity_review(eng, seat, act, d, "solve_failed")

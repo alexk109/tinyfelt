@@ -10,7 +10,7 @@ from typing import Any
 from tinyfelt.engine.hand import Action
 from tinyfelt.ranges.range import norm_combo
 from tinyfelt.solver.client import SolverClient
-from tinyfelt.solver.spot import spot_with_meta
+from tinyfelt.solver.spot import last_none_reason, spot_with_meta
 
 from .base import DecisionContext, Profile, clamp_raise
 from .bot import Bot
@@ -80,7 +80,7 @@ class SolverPolicy:
                                  self.perf.turn_iters if ctx.street == 'turn' else self.perf.river_iters)
         sp = spot_with_meta(ctx.engine, ctx.seat, its)
         if sp is None:
-            self.last_reason = "no_spot"
+            self.last_reason = "no_spot." + (last_none_reason() or "unknown")
             return None
         req, meta = sp
         if self.perf is not None and ctx.street != 'flop':
@@ -91,14 +91,14 @@ class SolverPolicy:
         out = self.client.solve(req)
         ms = int((time.perf_counter() - t0) * 1000)
         if out is None:
-            self.last_reason = "timeout"
+            self.last_reason = self.client.last_fail if self.client.last_fail.startswith("error") else "timeout"
             return None
         cached = self.client.last_cached
         hands = out.get("hands", {})
         combo = norm_combo("".join(ctx.hole))
         row = hands.get(combo) or next((v for k, v in hands.items() if norm_combo(k) == combo), None)
         if row is None:
-            self.last_reason = "no_spot"
+            self.last_reason = "no_spot.hero_combo_missing"
             return None
         names = out["actions"]
         parsed = [parse_action(n) for n in names]
@@ -121,31 +121,41 @@ class SolverPolicy:
         t0 = time.perf_counter()
         hole = norm_combo("".join(ctx.hole))
         bundle, src, note = None, "live", {}
-        spot = F.spot_for_pot(req["pot"], req["eff_stack"])
+        nraise = sum(1 for a in ctx.engine.action_log["preflop"] if a.kind == "raise")
+        m = F.match_spot(req["pot"], req["eff_stack"], nraise)
         row = node = None
-        if spot is not None:
+        miss = "no_family"
+        scale = 1.0
+        if m is not None:
+            spot, scale = m
+            miss = "no_bundle"
             hit = self.stores[spot].lookup(ctx.board, self.nearest)
             if hit is not None:
                 bundle, perm, bflop, approx = hit
-                node = F.walk(bundle, req["action_path"])
+                node = F.walk(bundle, req["action_path"], scale, req["eff_stack"])
+                miss = "walk"
                 row = node["hands"].get(F.map_combo(hole, perm)) if node else None
+                if node is not None and row is None:
+                    miss = "combo"
                 if row is not None:
                     src = "presolved-approx" if approx else "presolved"
-                    note = {"flop_spot": spot, "approx": approx, "bundle_flop": bflop}
+                    note = {"flop_spot": spot, "approx": approx, "bundle_flop": bflop, "scale": round(scale, 3)}
+        if row is not None:
+            node = {**node, "actions": [F.scale_name(a, scale) for a in node["actions"]]}
         if row is None:
-            src, bundle, note = "live", None, {}
+            src, bundle, note = "live", None, {"flop_miss": miss}
             hero_oop = meta["hero"] == meta["oop"]
             vr = meta["villain_range"]
             lreq = F.flop_request(req, meta["hero_range"], vr, hero_oop, hole,
                                   cap=self.flop_cap, iters=self.flop_iters)
             out = self.client.solve(lreq, timeout=self.flop_timeout)
             if out is None:
-                self.last_reason = "timeout"
+                self.last_reason = self.client.last_fail if self.client.last_fail.startswith("error") else "timeout"
                 return None
             node = F.walk(out, req["action_path"])
             row = node["hands"].get(hole) if node else None
             if row is None:
-                self.last_reason = "no_spot"
+                self.last_reason = "no_spot.live_" + ("walk" if node is None else "combo_missing")
                 return None
         names = node["actions"]
         parsed = [parse_action(n) for n in names]

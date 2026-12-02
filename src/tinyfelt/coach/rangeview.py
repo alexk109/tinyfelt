@@ -81,7 +81,7 @@ def strategy_grid(history: dict[str, Any], upto: int | None, client: SolverClien
     if eng.is_over or eng.to_act is None:
         return None
     seat = eng.to_act
-    sp = spot_with_meta(eng, seat)
+    sp = spot_with_meta(eng, seat, with_hero=False)
     if sp is None:
         return None
     req, _ = sp

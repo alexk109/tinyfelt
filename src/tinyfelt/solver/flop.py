@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -31,12 +32,45 @@ SPOT_3BP = "3bp_hu"
 SPOT_POTS = {SPOT: SRP_POT, SPOT_3BP: TBP_POT}
 
 
+SPOT_BASE = {SPOT: (500, 9750), SPOT_3BP: (2000, 9000)}  # (pot, eff stack) the bundles were solved at
+SPR_TOL = (0.6, 1.7)    # accepted actual-SPR / bundle-SPR ratio
+POT_TOL = (0.55, 1.9)   # accepted actual-pot / bundle-pot ratio
+
+
 def spot_for_pot(pot: int, eff_stack: int) -> str | None:
     """Presolved spot family matching a flop-root pot/stack (None = no family applies)."""
     for name, (lo, hi) in SPOT_POTS.items():
         if lo <= pot <= hi and eff_stack >= (8000 if name == SPOT else 6500):
             return name
     return None
+
+
+def match_spot(pot: int, eff_stack: int, preflop_raises: int | None = None) -> tuple[str, float] | None:
+    """Tolerant presolved-family match: (family, scale = pot / bundle pot). The family comes from the preflop line
+    (1 raise = BTN open / BB call, 2 = 3-bet / call; ``None`` = unknown, then the nearest SPR decides) and must have
+    pot and SPR within tolerance of what the bundle was solved at; bundle bet sizes scale with the pot."""
+    if pot <= 0 or eff_stack <= 0:
+        return None
+    spr = eff_stack / pot
+    cands = {1: [SPOT], 2: [SPOT_3BP]}.get(preflop_raises, list(SPOT_BASE)) if preflop_raises is not None \
+        else list(SPOT_BASE)
+    best: tuple[float, str, float] | None = None
+    for name in cands:
+        bpot, beff = SPOT_BASE[name]
+        k, r = pot / bpot, spr / (beff / bpot)
+        if POT_TOL[0] <= k <= POT_TOL[1] and SPR_TOL[0] <= r <= SPR_TOL[1]:
+            d = abs(math.log(r))
+            if best is None or d < best[0]:
+                best = (d, name, k)
+    return None if best is None else (best[1], best[2])
+
+
+def scale_name(name: str, k: float) -> str:
+    """'Bet(250)' -> 'Bet(…*k)' (AllIn and unsized names unchanged)."""
+    a = _amt(name)
+    if a is None or name.startswith("AllIn"):
+        return name
+    return f"{name.split('(')[0]}({max(1, round(a * k))})"
 
 
 # ------------------------------------------------------------------ canonical flops
@@ -71,69 +105,6 @@ def representative_flops(n: int = 100, seed: int = 7) -> list[str]:
     flops = all_canonical_flops()
     step = len(flops) / n
     return [flops[int(i * step)] for i in range(n)]
-
-
-_ALL: list[str] | None = None
-
-
-def all_canonical_flops() -> list[str]:
-    """All 1755 suit-isomorphic flops (canonical strings), sorted by (high, mid, low rank, string)."""
-    global _ALL
-    if _ALL is None:
-        deck = [r + s for r in RANKS for s in SUITS]
-        seen: dict[str, None] = {}
-        for a, b, c in itertools.combinations(deck, 3):
-            seen.setdefault(canon_flop([a, b, c])[0], None)
-        _ALL = sorted(seen, key=lambda f: (-_RI[f[0]], -_RI[f[2]], -_RI[f[4]], f))
-    return _ALL
-
-
-def texture(canon: str) -> dict[str, Any]:
-    """Texture features of a canonical flop: ranks (12 = A ... 0 = 2), pairedness, suitedness, span."""
-    ranks = [12 - _RI[canon[i]] for i in (0, 2, 4)]
-    ns = len(set(canon[1] + canon[3] + canon[5]))
-    return {"hi": ranks[0], "mid": ranks[1], "lo": ranks[2],
-            "paired": "trips" if ranks[0] == ranks[2] else "pair" if len(set(ranks)) == 2 else "none",
-            "suited": {3: "rainbow", 2: "twotone", 1: "mono"}[ns], "span": ranks[0] - ranks[2]}
-
-
-def _shape(canon: str) -> tuple:
-    """(rank-equality pattern, suit string): flops with equal shape differ only in rank values."""
-    r, s = canon[0::2], canon[1::2]
-    return (r[0] == r[1], r[1] == r[2], s)
-
-
-def priority_order(flops: list[str] | None = None) -> list[str]:
-    """Flops ordered so that any prefix is well spread over the texture-sorted list (golden-ratio sequence):
-    stop presolving whenever and the finished set is still a stratified sample."""
-    flops = flops or all_canonical_flops()
-    n, seen, out, x = len(flops), set(), [], 0.0
-    while len(out) < n:
-        x = (x + 0.6180339887498949) % 1.0
-        i = int(x * n)
-        while i in seen:
-            i = (i + 1) % n
-        seen.add(i)
-        out.append(flops[i])
-    return out
-
-
-def nearest_flop(canon: str, available: set[str] | list[str]) -> tuple[str | None, float]:
-    """Closest available flop with the same shape (pairedness + suit pattern); L1 rank distance with the high
-    card counted double. (None, inf) when no available flop has the shape."""
-    shape = _shape(canon)
-    t = texture(canon)
-    best, bd = None, float("inf")
-    for c in sorted(available):
-        if c == canon:
-            return c, 0.0
-        if _shape(c) != shape:
-            continue
-        u = texture(c)
-        d = 2 * abs(t["hi"] - u["hi"]) + abs(t["mid"] - u["mid"]) + abs(t["lo"] - u["lo"])
-        if d < bd:
-            best, bd = c, d
-    return best, bd
 
 
 _ALL: list[str] | None = None
@@ -314,10 +285,12 @@ def _amt(name: str) -> int | None:
     return None
 
 
-def walk(bundle: dict[str, Any], path: list[str]) -> dict[str, Any] | None:
+def walk(bundle: dict[str, Any], path: list[str], scale: float = 1.0, allin_at: int | None = None
+         ) -> dict[str, Any] | None:
     """Node reached by an engine-style action path (``check``, ``bet:275``, ``raise:825``, ``call``,
     ``allin``) in a dumped bundle; bet/raise amounts map to the nearest available size.
-    None if the path leaves the dumped tree."""
+    ``scale`` = actual pot / bundle pot (amounts are divided by it before matching); an amount at or above
+    ``allin_at`` (actual chips) is an all-in. None if the path leaves the dumped tree."""
     nodes = bundle.get("nodes", {})
     key = ""
     for p in path:
@@ -330,7 +303,9 @@ def walk(bundle: dict[str, Any], path: list[str]) -> dict[str, Any] | None:
             nk = n.split("(")[0].lower()
             if kind in ("bet", "raise"):
                 ok = nk in ("bet", "raise", "allin")
-                d = abs((_amt(n) or 0) - int(a or 0))
+                if allin_at and int(a or 0) >= allin_at:
+                    ok = nk == "allin"
+                d = abs((_amt(n) or 0) - int(a or 0) / scale)
             elif kind == "allin":
                 ok, d = nk == "allin", 0
             else:
