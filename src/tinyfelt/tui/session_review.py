@@ -46,7 +46,8 @@ class SessionReviewScreen(Screen):
     def on_mount(self) -> None:
         self.query_one("#sr-body").display = False
         if not self.hists:
-            self.query_one("#sr-status", Static).update(Text("No hands played yet.", style=th.DIM))
+            self.query_one("#sr-status", Static).update(
+                Text("No hands this session yet. Earlier sessions: Progress, or Review on the home screen.", style=th.DIM))
             self.query_one(ProgressBar).display = False
             return
         self.query_one("#sr-status", Static).update(Text("⠶ analysing hands (turn/river solver)…", style=th.ACCENT))

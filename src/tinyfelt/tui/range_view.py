@@ -52,13 +52,15 @@ class GridView:
 def range_view(title: str, r: Range, note: str = "") -> GridView:
     """Range membership: cell background goes from empty to the accent with the class weight."""
     g = to_grid(r)
-    cells = [[(cell_label(i, j), blend([th.BG, th.ACCENT], [1 - min(1.0, g[i][j]), min(1.0, g[i][j])])
+    # weight as a shade, capped well short of the solid accent so a wide range doesn't become a wall of colour
+    cap = 0.55
+    cells = [[(cell_label(i, j), blend([th.BG, th.ACCENT], [1 - cap * min(1.0, g[i][j]), cap * min(1.0, g[i][j])])
                if g[i][j] > 0.005 else "") for j in range(13)] for i in range(13)]
     lg = Text()
     lg.append("weight  ", style=th.DIM)
     for k in range(5):
         w = (k + 1) / 5
-        lg.append("  ", style=f"on {blend([th.BG, th.ACCENT], [1 - w, w])}")
+        lg.append("  ", style=f"on {blend([th.BG, th.ACCENT], [1 - 0.55 * w, 0.55 * w])}")
     lg.append(f"   {combos_count(r):.0f} combos ({combos_count(r) / 13.26:.0f}%)", style=th.DIM)
     return GridView(title, cells, lg, note)
 

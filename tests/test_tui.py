@@ -454,3 +454,18 @@ def test_home_menu_shows_last_session_and_leak(tmp_path):
             assert keys[:3] == ["play", "drill", "review"] and keys[-1] == "quit"
             assert "River, out of position" in dict((k, d) for k, _, d in m.items)["drill"]
     asyncio.run(run())
+
+
+def test_bet_chips_never_cover_the_board():
+    from tinyfelt.tui import theme
+    from tinyfelt.tui.render import SeatState, TableState
+    from tinyfelt.tui.table_layout import render_scene
+    seats = [SeatState(i, f"p{i}", "BTN", 9000, bet=3090 if i == 3 else 0, hole=["5h", "5c"] if i == 0 else None,
+                       revealed=i == 0) for i in range(6)]
+    st = TableState(seats, board=["6c", "3h", "8d", "7s", "Qc"], pot=7220, street="river", hero=0)
+    for w, h in ((120, 30), (100, 26)):
+        rows = render_scene(st, w, h, acting=0).text_rows()
+        board_rows = [r for r in rows if "♣" in r and "♥" in r and "♦" in r]
+        assert board_rows and not any("30.9" in r for r in board_rows)
+        assert any("30.9" in r for r in rows)                             # still shown, beside the seat
+    theme.set_theme(theme.DEFAULT_THEME)

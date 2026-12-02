@@ -452,6 +452,11 @@ def render_scene(st: TableState | None, w: int, h: int, message: str = "", think
                 bxx = centres[i][0]
                 byy = y0 + bhei + 1 if centres[i][1] < cy else y0 - 2
             lx = int(round(bxx - t.cell_len / 2))
+            board_box = (bx - 1, top, bx + brow[0].cell_len + 1, top + stack_h)    # board + pot lines
+            if board_box[0] <= lx + t.cell_len and lx <= board_box[2] and board_box[1] <= byy < board_box[3]:
+                side = 1 if x0 + bwid + 2 + t.cell_len < w else -1                  # would cover the board:
+                lx = x0 + bwid + 2 if side > 0 else x0 - t.cell_len - 2              # sit beside the seat instead
+                byy = y0 + bhei - 1
             cv.clear(lx - 1, byy, t.cell_len + 2, 1)
             cv.paint(lx, byy, [t])
     return cv

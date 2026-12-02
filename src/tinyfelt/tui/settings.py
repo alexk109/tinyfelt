@@ -101,12 +101,15 @@ class SettingsScreen(ModalScreen[Settings | None]):
     def _draw(self) -> None:
         out = Text()
         out.append("Settings\n", style=f"bold {th.ACCENT}")
-        out.append("Bot styles and solver apply from the next hand.\n\n", style=th.DIM)
+        out.append("Changes apply from the next hand.\n\n", style=th.DIM)
         for r, (label, opts, i) in enumerate(self.rows):
+            if r == 0:
+                out.append("Opponents\n", style=f"bold {th.DIM}")
             if r == len(self.s.styles):
-                out.append("\n")
+                out.append("\nGame & look\n", style=f"bold {th.DIM}")
             if r == self.table_start:
-                out.append("\nTable (stack depth applies to the next session)\n", style=f"bold {th.ACCENT}")
+                out.append("\nTable", style=f"bold {th.DIM}")
+                out.append("   stack depth: next session\n", style=th.DIM)
             cur = r == self.cursor
             out.append("❯ " if cur else "  ", style=th.ACCENT)
             out.append(f"{label:<12}", style=f"bold {th.ACCENT}" if cur else th.TEXT)

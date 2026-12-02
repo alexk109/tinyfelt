@@ -87,7 +87,11 @@ class HistoryScreen(Screen):
                       key=str(i))
         if self.hists:
             t.move_cursor(row=len(self.hists) - 1)
-        t.focus()
+            t.focus()
+        else:
+            t.display = False
+            self.query_one(".hint", Static).update(Text(
+                "No hands this session yet. Earlier sessions: Progress, or Review on the home screen.", style=th.DIM))
 
     def on_data_table_row_selected(self, ev: DataTable.RowSelected) -> None:
         self.app.push_screen(ReplayScreen(self.hists[int(ev.row_key.value)]))

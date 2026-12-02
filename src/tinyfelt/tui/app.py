@@ -534,6 +534,12 @@ DataTable { background: $t-bg; color: $t-text; scrollbar-size-vertical: 1; }
 DataTable > .datatable--header { background: $t-bg; color: $t-dim; text-style: none; }
 DataTable > .datatable--cursor { background: $t-panel; color: $t-accent; text-style: bold; }
 DataTable > .datatable--hover { background: $t-bg; }
+DataTable:focus { background-tint: $t-bg 0%; }
+DataTable > .datatable--even-row, DataTable > .datatable--odd-row { background: $t-bg; }
+OptionList { background: $t-bg; color: $t-text; border: none; padding: 0 2; }
+OptionList:focus { border: none; background-tint: $t-bg 0%; }
+OptionList > .option-list--option-highlighted { background: $t-panel; color: $t-accent; text-style: bold; }
+OptionList > .option-list--option-hover { background: $t-bg; }
 Footer { background: $t-bg; }
 Footer FooterKey { background: $t-bg; }
 Footer .footer-key--key { color: $t-dim; background: $t-bg; text-style: none; }

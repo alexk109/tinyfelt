@@ -18,6 +18,7 @@ from tinyfelt.progress.drills import (DrillResult, DrillSpot, generate_spot, gra
 
 from .render import fmt_bb, parse_bb, preset_sizes, table_state
 from . import theme as th
+from .ui import spot_question
 from .widgets import ActionBar, Preset, TableView
 
 HERO = 0
@@ -115,7 +116,7 @@ class DrillScreen(Screen):
 
     def _title(self) -> None:
         done = len(self.results)
-        t = Text.assemble(("Drill  ", f"bold {th.ACCENT}"), (self.spot_key, th.TEXT),
+        t = Text.assemble(("Drill  ", f"bold {th.ACCENT}"), (spot_question(self.spot_key), th.TEXT),
                           (f"   {min(done + 1, self.n)}/{self.n}", th.DIM))
         if self.results:
             sc = score(self.results)
