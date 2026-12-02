@@ -49,3 +49,22 @@ def evict_lru(root: str | Path | None, max_mb: float, include_library: bool = Fa
         total -= size
         removed += 1
     return removed
+
+
+DEFAULT_CACHE = "<default>"  # sentinel: resolve with default_cache_dir()
+
+
+def default_cache_dir() -> Path:
+    """Solver cache + presolved flop library: $TINYFELT_SOLVER_CACHE, else <tinyfelt home>/solver_cache
+    (independent of the current directory, so an installed `tinyfelt` finds its library anywhere)."""
+    env = os.environ.get("TINYFELT_SOLVER_CACHE")
+    if env:
+        return Path(env).expanduser()
+    from tinyfelt.config import home_dir
+    return home_dir() / "solver_cache"
+
+
+def resolve_cache_dir(cache_dir: "str | Path | None") -> "Path | None":
+    if cache_dir is None or cache_dir == "":
+        return None
+    return default_cache_dir() if cache_dir == DEFAULT_CACHE else Path(cache_dir)

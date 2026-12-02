@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="tinyfelt presolve", description=__doc__)
     ap.add_argument("--count", type=int, default=100, help="number of flops per spot, stratified (0 = all 1755)")
     ap.add_argument("--spots", default=",".join(SPOTS), help="comma list of: " + ", ".join(SPOTS))
-    ap.add_argument("--cache-dir", default=".solver_cache")
+    ap.add_argument("--cache-dir", default="<default>", help="default: <tinyfelt home>/solver_cache")
     ap.add_argument("--solver-path", default=None)
     ap.add_argument("--timeout", type=float, default=300.0)
     ap.add_argument("--threads", type=int, default=0, help="solver threads (0 = all cores)")

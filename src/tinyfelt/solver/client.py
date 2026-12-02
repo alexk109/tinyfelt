@@ -135,7 +135,7 @@ atexit.register(_close_all)
 
 class SolverClient:
     def __init__(self, binary: str | Path | None = None, timeout_s: float = 20.0,
-                 cache_dir: str | Path | None = ".solver_cache", lru_size: int = 256,
+                 cache_dir: str | Path | None = "<default>", lru_size: int = 256,
                  threads: int = 0, max_mb: float = 0, serve: bool = True, pool: int = 2) -> None:
         """serve: keep ``solver-cli --serve`` processes alive (pool of up to `pool`; prefetches use at most
         pool-1 of them) instead of spawning one process per solve."""
@@ -152,7 +152,8 @@ class SolverClient:
         self.threads = threads  # 0 = all cores, else RAYON_NUM_THREADS
         self.binary = str(binary or find_binary())
         self.timeout_s = timeout_s
-        self.cache_dir = Path(cache_dir) if cache_dir else None
+        from .cache import resolve_cache_dir
+        self.cache_dir = resolve_cache_dir(cache_dir)
         self.lru_size = lru_size
         self._lru: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._lock = threading.Lock()

@@ -68,7 +68,7 @@ def summarize_tally(t: dict[str, int]) -> dict[str, Any]:
 
 
 def run_matches(matches: list[tuple[str, str, int]], deals: int, seed: int = 1, workers: int = 12,
-                solver: str | None = None, cache_dir: str = ".solver_cache", chunk: int = 10,
+                solver: str | None = None, cache_dir: str = "<default>", chunk: int = 10,
                 flop: tuple[int, int] | None = None, threads: int = 0, flop_timeout: float = 8.0,
                 nearest: bool = False, time_budget: float = 0.0, log: Any = None) -> list[dict]:
     """matches: (test_level, ref_level, n_seats). Returns one result dict per match. Chunks are interleaved
@@ -199,7 +199,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--flop-approx", action="store_true", help="use the nearest presolved flop texture when the exact one is missing")
     ap.add_argument("--time-budget", type=float, default=0, help="stop starting new chunks after this many minutes")
     ap.add_argument("--solver-path", default=None)
-    ap.add_argument("--cache-dir", default=".solver_cache")
+    ap.add_argument("--cache-dir", default="<default>", help="default: <tinyfelt home>/solver_cache")
     ap.add_argument("--workers", type=int, default=None, help="processes (default 12 solver-off; 2 with --solver)")
     ap.add_argument("--chunk", type=int, default=10, help="deals per task")
     ap.add_argument("--seed", type=int, default=1)
