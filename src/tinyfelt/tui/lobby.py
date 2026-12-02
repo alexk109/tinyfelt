@@ -84,17 +84,105 @@ class ChatPrompt(ModalScreen["str | None"]):
         self.dismiss(None)
 
 
-class LobbyScreen(Screen):
+def seat_row(s: dict[str, Any], c: Any, cursor: int) -> Text:
+    """One seat line: a person (own name, no difficulty word), a bot (first name + level), open or closed."""
+    i = s["seat"]
+    out = Text()
+    out.append("❯ " if i == cursor else "  ", style=th.ACCENT)
+    out.append(f"Seat {i + 1}   ", style=th.DIM)
+    kind = s["kind"]
+    if kind == "human":
+        you = i == c.me
+        out.append((s["name"] + ("  (you)" if you else "")).ljust(24), style=f"bold {th.ACCENT}" if you else th.TEXT)
+        if s.get("host"):
+            out.append("host  ", style=th.ACCENT2)
+        if not s.get("connected", True):
+            out.append("not connected", style=th.BAD)
+        elif s.get("pending"):
+            out.append("joins next hand", style=th.DIM)
+        elif s.get("sitting_out"):
+            out.append("sitting out", style=th.DIM)
+        else:
+            out.append("ready", style=th.GOOD)
+    elif kind == "open":
+        out.append("Open".ljust(24), style=th.DIM)
+        out.append("waiting for a player", style=th.DIM)
+    elif kind == "closed":
+        out.append("Closed".ljust(24), style=th.DIM)
+    else:
+        raw = str(s.get("style") or s.get("name") or "")
+        out.append(display_name(raw, i).ljust(24) if raw.lower() in STYLE_LABELS else raw.ljust(24), style=th.TEXT)
+        out.append(f"{style_label(raw)} bot" if raw else "bot", style=th.DIM)
+    return out
+
+
+def solver_line(lobby: dict[str, Any]) -> Text:
+    if not lobby.get("solver_available"):
+        return Text("Bots play by feel (the solver is not installed on the host).", style=th.DIM)
+    on = lobby.get("solver")
+    return Text("Bots use the solver heads-up on the flop, turn and river." if on
+                else "Bots play by feel (solver off).", style=th.DIM)
+
+
+class SeatControls:
+    """Host seat actions shared by the lobby and the in-game table setup. Everything applies from the next hand."""
+    cursor: int
+
+    @property
+    def ctl(self) -> Any:
+        return self.app.controller  # type: ignore[attr-defined]
+
+    def _seat(self) -> dict[str, Any] | None:
+        seats = self.ctl.lobby.get("seats", [])
+        return seats[self.cursor] if 0 <= self.cursor < len(seats) else None
+
+    def action_move(self, d: int) -> None:
+        self.cursor = (self.cursor + d) % max(1, len(self.ctl.lobby.get("seats", [])) or 1)
+        self._draw()  # type: ignore[attr-defined]
+
+    def action_bot_toggle(self) -> None:
+        s = self._seat()
+        if self.ctl.is_host and s and s["kind"] != "human":
+            self.ctl.set_seat(self.cursor, "open" if s["kind"] == "bot" else "bot")
+
+    def action_close(self) -> None:
+        s = self._seat()
+        if self.ctl.is_host and s and s["kind"] in ("open", "closed", "bot"):
+            self.ctl.set_seat(self.cursor, "open" if s["kind"] == "closed" else "closed")
+
+    def action_bot(self) -> None:
+        s = self._seat()
+        if self.ctl.is_host and s and s["kind"] == "bot":
+            cur = s.get("style")
+            nxt = STYLES[(STYLES.index(cur) + 1) % len(STYLES)] if cur in STYLES else STYLES[0]
+            self.ctl.set_bot_style(self.cursor, nxt)
+
+    def action_kick(self) -> None:
+        s = self._seat()
+        if self.ctl.is_host and s and s["kind"] == "human" and self.cursor != self.ctl.me:
+            self.ctl.kick(s["name"])
+
+    def action_solver(self) -> None:
+        lb = self.ctl.lobby
+        if self.ctl.is_host and lb.get("solver_available"):
+            self.ctl.set_solver(not lb.get("solver"))
+
+
+class LobbyScreen(SeatControls, Screen):
     """Seats, who is connected, bots; host presses `s` to start. Enter on a seat sits there."""
     AUTO_FOCUS = ""
     BINDINGS = [
         Binding("up", "move(-1)", show=False), Binding("down", "move(1)", show=False),
         Binding("k", "move(-1)", show=False), Binding("j", "move(1)", show=False),
         Binding("enter", "sit", "sit here"), Binding("s", "start", "start"),
-        Binding("b", "bot", "bot level"), Binding("x", "kick", "kick", show=False),
-        Binding("slash", "chat", "chat"), Binding("escape", "leave", "leave"),
+        Binding("a", "bot_toggle", "bot on/off"), Binding("b", "bot", "bot level"),
+        Binding("c", "close", "open/close"), Binding("x", "kick", "kick", show=False),
+        Binding("v", "solver", "solver", show=False),
+        Binding("plus", "seats(1)", show=False), Binding("equals_sign", "seats(1)", show=False),
+        Binding("minus", "seats(-1)", show=False),
+        Binding("slash", "chat", show=False), Binding("escape", "leave", show=False),
     ]
-    HOST_ONLY = ("start", "bot", "kick")
+    HOST_ONLY = ("start", "bot", "bot_toggle", "close", "kick", "solver", "seats")
     DEFAULT_CSS = """
     LobbyScreen { align: center middle; }
     #lobby { width: 64; height: auto; }
@@ -107,10 +195,6 @@ class LobbyScreen(Screen):
         self.cursor = 0
         self.chat_lines: list[Text] = []
         self.status = ""
-
-    @property
-    def ctl(self) -> Any:
-        return self.app.controller
 
     def compose(self) -> ComposeResult:
         from textual.widgets import Footer
@@ -155,29 +239,6 @@ class LobbyScreen(Screen):
             self.status = f"Disconnected: {m.get('reason', '') or 'the host closed the table'}"
         self._draw()
 
-    def _seat_row(self, s: dict[str, Any], c: Any) -> Text:
-        i = s["seat"]
-        out = Text()
-        out.append("❯ " if i == self.cursor else "  ", style=th.ACCENT)
-        out.append(f"Seat {i + 1}   ", style=th.DIM)
-        if s["kind"] == "human":
-            you = i == c.me
-            out.append((s["name"] + ("  (you)" if you else "")).ljust(24),
-                       style=f"bold {th.ACCENT}" if you else th.TEXT)
-            if s.get("host"):
-                out.append("host  ", style=th.ACCENT2)
-            if not s.get("connected", True):
-                out.append("not connected", style=th.BAD)
-            elif s.get("sitting_out"):
-                out.append("sitting out", style=th.DIM)
-            else:
-                out.append("ready", style=th.GOOD)
-        else:
-            raw = str(s.get("style") or s.get("name") or "")
-            out.append(display_name(raw, i).ljust(24) if raw.lower() in STYLE_LABELS else raw.ljust(24), style=th.TEXT)
-            out.append(f"{style_label(raw)} bot" if raw else "bot", style=th.DIM)
-        return out
-
     def _draw(self) -> None:
         c = self.ctl
         self.query_one("#lobby-title", Static).update(
@@ -187,10 +248,17 @@ class LobbyScreen(Screen):
             ("Friends join with\n", th.DIM), (info + "\n", th.ACCENT)))
         out = Text("\n")
         for s in c.lobby.get("seats", []):
-            out.append_text(self._seat_row(s, c))
+            out.append_text(seat_row(s, c, self.cursor))
             out.append("\n")
         out.append("\n")
-        if not c.is_host:
+        out.append_text(solver_line(c.lobby))
+        out.append("\n")
+        if c.is_host:
+            out.append_text(keys_line(("+ -", "seats"), ("v", "solver bots"), ("x", "kick"), ("/", "chat"),
+                                      ("esc", "leave")))
+            out.append("\n")
+            out.append("During the game, press o for table setup.\n", style=th.DIM)
+        else:
             out.append("Waiting for the host to start.\n", style=th.DIM)
         if self.status:
             out.append(f"{self.status}\n", style=th.BAD)
@@ -203,10 +271,6 @@ class LobbyScreen(Screen):
             chat.append("\n")
         self.query_one("#lobby-chat", Static).update(chat)
 
-    def action_move(self, d: int) -> None:
-        self.cursor = (self.cursor + d) % max(1, len(self.ctl.lobby.get("seats", [])) or 1)
-        self._draw()
-
     def action_sit(self) -> None:
         self.ctl.sit(self.cursor)
 
@@ -214,25 +278,70 @@ class LobbyScreen(Screen):
         if self.ctl.is_host:
             self.ctl.start()
 
-    def action_bot(self) -> None:
-        c = self.ctl
-        seats = c.lobby.get("seats", [])
-        if c.is_host and self.cursor < len(seats) and seats[self.cursor]["kind"] != "human":
-            cur = seats[self.cursor].get("style")
-            nxt = STYLES[(STYLES.index(cur) + 1) % len(STYLES)] if cur in STYLES else STYLES[0]
-            c.set_bot_style(self.cursor, nxt)
-
-    def action_kick(self) -> None:
-        seats = self.ctl.lobby.get("seats", [])
-        if self.ctl.is_host and self.cursor < len(seats) and seats[self.cursor]["kind"] == "human" \
-                and self.cursor != self.ctl.me:
-            self.ctl.kick(seats[self.cursor]["name"])
+    def action_seats(self, d: int) -> None:
+        if self.ctl.is_host:
+            self.ctl.set_seat_count(self.ctl.lobby.get("n", 6) + d)
 
     def action_chat(self) -> None:
         ask_chat(self.app)
 
     def action_leave(self) -> None:
         leave_lan(self.app)
+
+
+class SeatsScreen(SeatControls, ModalScreen[None]):
+    """Host-only table setup during a game: bots on/off, levels, open/close seats, kick. Applies from the next hand."""
+    BINDINGS = [
+        Binding("up", "move(-1)", show=False), Binding("down", "move(1)", show=False),
+        Binding("k", "move(-1)", show=False), Binding("j", "move(1)", show=False),
+        Binding("a", "bot_toggle", "bot on/off"), Binding("b", "bot", "bot level"),
+        Binding("c", "close", "open/close"), Binding("v", "solver", "solver", show=False),
+        Binding("x", "kick", "kick", show=False), Binding("escape", "done", "back"),
+    ]
+    DEFAULT_CSS = """
+    SeatsScreen { align: center middle; background: $t-bg 70%; }
+    #seats-box { width: 64; height: auto; background: $t-panel; padding: 1 3; }
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.cursor = 0
+
+    def compose(self) -> ComposeResult:
+        from textual.widgets import Footer
+        with Vertical(id="seats-box"):
+            yield Static(id="seats-body")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self._cb = lambda m: self.app.call_from_thread(self._draw) if m["type"] == "lobby" else None
+        self.ctl.subscribe(self._cb)
+        self.cursor = self.ctl.me
+        self._draw()
+
+    def on_unmount(self) -> None:
+        unsub = getattr(self.ctl, "unsubscribe", None)
+        if unsub:
+            unsub(self._cb)
+
+    def _draw(self) -> None:
+        c = self.ctl
+        out = Text("Table setup\n", style=f"bold {th.ACCENT}")
+        out.append("Changes apply from the next hand.\n\n", style=th.DIM)
+        for s in c.lobby.get("seats", []):
+            out.append_text(seat_row(s, c, self.cursor))
+            out.append("\n")
+        out.append("\n")
+        out.append_text(solver_line(c.lobby))
+        out.append("\n")
+        out.append_text(keys_line(("v", "solver bots"), ("x", "kick"), ("esc", "back")))
+        self.query_one("#seats-body", Static).update(out)
+
+    def restyle(self) -> None:
+        self._draw()
+
+    def action_done(self) -> None:
+        self.dismiss(None)
 
 
 def ask_chat(app: Any) -> None:
@@ -274,7 +383,7 @@ def open_lan(app: PokerApp, kind: str) -> None:
     name0 = cfg.lan_name or "player"
     if kind == "host":
         from tinyfelt.net.server import new_code
-        fields = [("Your name", "name", name0), ("Table size: 6max or hu", "mode", app.settings.mode),
+        fields = [("Your name", "name", name0), ("Seats (2-6)", "seats", "2" if app.settings.mode == "hu" else "6"),
                   ("Join code (friends type this)", "code", new_code()), ("Port", "port", str(cfg.lan_port))]
         title = "Host a LAN game"
     else:
@@ -300,8 +409,11 @@ def _connect(app: PokerApp, kind: str, res: dict[str, str], retry: Any) -> None:
         name = res["name"] or "player"
         if kind == "host":
             from dataclasses import replace
-            s = replace(app.settings, mode=res["mode"] if res["mode"] in ("6max", "hu") else app.settings.mode)
-            srv = NetServer(ServerConfig(settings=s, port=int(res["port"] or 7777), code=res["code"],
+            seats = int(res["seats"] or 6)
+            if not 2 <= seats <= 6:
+                raise ValueError("Seats must be between 2 and 6")
+            s = replace(app.settings, mode="hu" if seats == 2 else "6max")
+            srv = NetServer(ServerConfig(settings=s, seats=seats, port=int(res["port"] or 7777), code=res["code"],
                                          timer_s=float(load_config(create=False).lan_timer_s),
                                          hold_s=60.0 * load_config(create=False).lan_hold_min))
             srv.start()

@@ -100,6 +100,7 @@ class TableScreen(Screen):
         Binding("g", "app.range_view", "ranges"), Binding("t", "toggle_sidebar", "log"),
         Binding("m", "menu", "menu"),
         Binding("slash", "chat", show=False), Binding("z", "sit_out", show=False),  # LAN tables only
+        Binding("o", "table_setup", show=False),  # LAN host only
     ]
 
     def __init__(self) -> None:
@@ -466,6 +467,11 @@ class TableScreen(Screen):
         if hasattr(self.ctl, "chat"):
             from .lobby import ask_chat
             ask_chat(self.app)
+
+    def action_table_setup(self) -> None:
+        if getattr(self.ctl, "is_host", False) and hasattr(self.ctl, "set_seat"):
+            from .lobby import SeatsScreen
+            self.app.push_screen(SeatsScreen())
 
     def action_sit_out(self) -> None:
         if hasattr(self.ctl, "sit_out"):

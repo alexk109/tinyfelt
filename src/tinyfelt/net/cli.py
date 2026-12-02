@@ -13,13 +13,19 @@ from .client import ConnectError, RemoteController
 from .protocol import parse_host_port
 from .server import DEFAULT_PORT, NetServer, ServerConfig, lan_ip
 
-HOST_HELP = """console commands:  start | status | kick NAME | bots SEAT STYLE (seats are 1-based) | quit"""
+HOST_HELP = """console commands (seats are 1-based, changes apply from the next hand):
+  start | status | kick NAME | quit
+  bot add SEAT [LEVEL] | bot remove SEAT | bot level SEAT LEVEL | bots off | bots on
+  seat close SEAT | seat open SEAT | seats N (lobby only) | solver on|off"""
 
 
 def _settings(a: argparse.Namespace) -> Settings:
     cfg = load_config()
     s = Settings.from_config(cfg)
-    s.solver = False  # server-side bots use the fast heuristic engine (solver is a local-play feature)
+    if a.no_solver:
+        s.solver = False  # server bots use the solver by default (as in local play), heuristic when off
+    if a.perf:
+        s.perf = a.perf
     if a.difficulty:
         s.styles = [a.difficulty] * 5
     if a.profiles:
@@ -30,6 +36,8 @@ def _settings(a: argparse.Namespace) -> Settings:
         s.styles = [ps[i % len(ps)] for i in range(5)]
     if a.mode:
         s.mode = a.mode
+    if a.seats:
+        s.mode = "hu" if a.seats == 2 else "6max"
     if a.speed:
         s.speed = a.speed
     if a.stack_bb:
@@ -43,12 +51,18 @@ def _settings(a: argparse.Namespace) -> Settings:
 
 def host_main(argv: list[str]) -> int:
     cfg = load_config()
-    ap = argparse.ArgumentParser(prog="tinyfelt host", description="Host a LAN table (one table, 6-max or heads-up). "
-                                 "Empty seats are filled by bots.")
+    ap = argparse.ArgumentParser(prog="tinyfelt host", description="Host a LAN table (2-6 seats; each seat is a person, "
+                                 "a bot or closed).")
     ap.add_argument("--port", type=int, default=cfg.lan_port)
     ap.add_argument("--bind", default="0.0.0.0", help="address to listen on (default: all interfaces)")
     ap.add_argument("--code", default=None, help="join code (default: random; '' = none)")
     ap.add_argument("--mode", choices=["6max", "hu"], default=None)
+    ap.add_argument("--seats", type=int, choices=range(2, 7), default=0, metavar="N",
+                    help="table size, 2-6 seats (default 6, or 2 with --mode hu)")
+    ap.add_argument("--no-bots", action="store_true", help="start with every seat open (people only)")
+    ap.add_argument("--no-solver", action="store_true", help="bots play with the fast heuristic engine, no solver")
+    ap.add_argument("--perf", choices=["auto", "low", "medium", "high"], default=None,
+                    help="how hard the solver bots may work (default: from config)")
     ap.add_argument("--difficulty", choices=STYLES, default=None, help="one bot difficulty for all bots")
     ap.add_argument("--profiles", default=None, help="comma-separated bot styles for seats 2-6")
     ap.add_argument("--speed", choices=list(SPEEDS), default=None, help="bot speed")
@@ -66,7 +80,7 @@ def host_main(argv: list[str]) -> int:
     ap.add_argument("--card-back", choices=CARD_BACKS, default=None, help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     sc = ServerConfig(settings=_settings(a), host=a.bind, port=a.port, timer_s=a.timer, hold_s=a.hold_min * 60,
-                      seed=a.seed, save_dir=a.save_dir, **({"code": a.code} if a.code is not None else {}))
+                      seed=a.seed, save_dir=a.save_dir, seats=a.seats, bots=not a.no_bots, **({"code": a.code} if a.code is not None else {}))
     srv = NetServer(sc, log=lambda s: print(s, flush=True))
     try:
         srv.start()
@@ -75,7 +89,7 @@ def host_main(argv: list[str]) -> int:
         return 1
     ip = lan_ip()
     code = f" --code {sc.code}" if sc.code else ""
-    print(f"tinyfelt LAN table ({sc.settings.mode}) listening on {a.bind}:{srv.port}")
+    print(f"tinyfelt LAN table ({sc.n} seats, solver bots {'on' if srv.solver_on else 'off'}) listening on {a.bind}:{srv.port}")
     print(f"  join with:  tinyfelt join {ip}:{srv.port}{code} --name YOURNAME")
     if a.play is not None:
         return _host_play(srv, sc, a.play or cfg.lan_name or "host", ip)
@@ -119,12 +133,40 @@ def _console(srv: NetServer, min_players: int) -> int:
                     print(f"  phase {srv.phase}, hands played {srv.hands_played}")
                 elif c[0] == "kick" and len(c) > 1:
                     srv.kick(" ".join(c[1:]))
-                elif c[0] == "bots" and len(c) == 3 and c[1].isdigit() and c[2] in STYLES:
-                    srv.set_bot_style(int(c[1]) - 1, c[2])
                 else:
-                    print(HOST_HELP)
+                    _config_cmd(srv, c)
     except KeyboardInterrupt:
         return 0
+
+
+def _config_cmd(srv: NetServer, c: list[str]) -> bool:
+    """Seat / bot / solver commands. True if `c` was understood."""
+    def seat(i: str) -> int | None:
+        return int(i) - 1 if i.isdigit() else None
+    n = len(c)
+    if c[0] == "bots" and n == 3 and c[1].isdigit() and c[2] in STYLES:  # legacy: bots SEAT STYLE
+        srv.set_bot_style(int(c[1]) - 1, c[2])
+    elif c[0] == "bots" and n == 2 and c[1] == "off":
+        srv.bots_off()
+    elif c[0] == "bots" and n == 2 and c[1] == "on":
+        for i in range(srv.n):
+            srv.configure_seat(i, "bot")
+    elif c[0] == "bot" and n in (3, 4) and c[1] == "add" and (i := seat(c[2])) is not None and (n == 3 or c[3] in STYLES):
+        srv.configure_seat(i, "bot", c[3] if n == 4 else None)
+    elif c[0] == "bot" and n == 3 and c[1] == "remove" and (i := seat(c[2])) is not None:
+        srv.configure_seat(i, "open")
+    elif c[0] == "bot" and n == 4 and c[1] == "level" and (i := seat(c[2])) is not None and c[3] in STYLES:
+        srv.set_bot_style(i, c[3])
+    elif c[0] == "seat" and n == 3 and c[1] in ("close", "open") and (i := seat(c[2])) is not None:
+        srv.configure_seat(i, "closed" if c[1] == "close" else "open")
+    elif c[0] == "seats" and n == 2 and c[1].isdigit():
+        srv.set_seat_count(int(c[1]))
+    elif c[0] == "solver" and n == 2 and c[1] in ("on", "off"):
+        srv.set_solver(c[1] == "on")
+    else:
+        print(HOST_HELP)
+        return False
+    return True
 
 
 def _host_play(srv: NetServer, sc: ServerConfig, name: str, ip: str) -> int:
