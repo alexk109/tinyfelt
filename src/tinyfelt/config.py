@@ -25,6 +25,7 @@ DEFAULT_TOML = """\
 # difficulty = "mixed"    # one difficulty for all bots (fish|rec|reg|pro|gto) or "mixed" (use mix)
 # mix = ["rec", "fish", "reg", "rec", "pro"]   # styles for seats 1-5 when difficulty = "mixed"
 # solver = true           # use the solver for bots/review
+# perf = "auto"          # compute tier: auto|low|medium|high (solver/flop/equity budgets)
 # solver_path = ""        # path to solver-cli binary ("" = default build)
 # four_color = true       # 4-colour deck (false = 2-colour)
 # card_back = "harlequin" # harlequin|checker|monogram|plain
@@ -63,6 +64,8 @@ class Config:
     mix: list[str] = field(default_factory=lambda: list(DEFAULT_MIX))
     solver: bool = True
     solver_path: str = ""
+    perf: str = "auto"
+    mode: str = "6max"
     four_color: bool = True
     card_back: str = "harlequin"
     hints: bool = False

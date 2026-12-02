@@ -261,11 +261,11 @@ def render_scene(st: TableState | None, w: int, h: int, message: str = "", think
         sizes = [(max(l.cell_len for l in b), len(b)) for b in blocks]
         centres, (cx, cy, rx, ry) = seat_centres(w, h, sizes)
         side = [i for i in range(n) if abs(centres[i][0] - cx) > 3]
-        inner_w = int(2 * min(abs(centres[i][0] - cx) - sizes[i][0] / 2 for i in side) - 2)
+        top_i = min(range(n), key=lambda i: abs(seat_angles(n)[i] - 270))
+        inner_w = int(2 * min((abs(centres[i][0] - cx) - sizes[i][0] / 2 for i in side), default=w / 2) - 2)
         gap_ok = all(abs(centres[i][1] - centres[j][1]) >= (sizes[i][1] + sizes[j][1]) / 2 + 0.5
                      for i in side for j in side if i < j and (centres[i][0] < cx) == (centres[j][0] < cx))
-        mid_h = min(sizes[3][1] - 1 + 0, 99)
-        room_v = (centres[0][1] - sizes[0][1] / 2) - (centres[3][1] + sizes[3][1] / 2)
+        room_v = (centres[0][1] - sizes[0][1] / 2) - (centres[top_i][1] + sizes[top_i][1] / 2)
         if (inner_w >= 5 * tier.board_card[0] + 4 and gap_ok and room_v >= tier.board_card[1] + 3) \
                 or tier is TIERS[-1]:
             break

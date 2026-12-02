@@ -17,6 +17,7 @@ from dataclasses import asdict, replace
 from typing import Any, Callable, Protocol
 
 from tinyfelt.engine.hand import Action
+from tinyfelt.perf import get_perf
 from tinyfelt.solver.client import SolverClient
 from tinyfelt.stats.player_stats import compute_stats
 
@@ -66,7 +67,7 @@ class LocalController:
         self._settings.solver = self._settings.solver and self.solver_ok
         self._pending: Settings | None = None
         self.seed = seed
-        self._client = SolverClient(binary=self.solver_path) if self._settings.solver else None
+        self._client = SolverClient(binary=self.solver_path, threads=get_perf(settings.perf).solver_threads) if self._settings.solver else None
         self.game = build_game(self._settings, seed, save_dir, self._client)
         self._subs: list[Callable[[Message], None]] = []
         self._events: list[dict[str, Any]] = []   # unfiltered

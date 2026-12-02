@@ -78,7 +78,7 @@ def spot_with_meta(eng: HandEngine, hero_seat: int, iterations: int | None = Non
     if iterations:
         req["max_iterations"] = iterations
     meta = {"hero": hero_seat, "villain": villain, "oop": oop, "ip": ip, "street": street,
-            "hero_range": rng[hero_seat]}
+            "hero_range": rng[hero_seat], "villain_range": rng[villain]}
     return req, meta
 
 

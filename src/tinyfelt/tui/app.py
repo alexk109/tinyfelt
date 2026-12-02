@@ -1,6 +1,7 @@
 """Textual app: table screen, action handling, bot worker."""
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from rich.text import Text
@@ -20,6 +21,7 @@ from .theme import ACCENT, ACCENT2, BAD, DIM, TEXT, css_vars
 from .learn import HintPanel, HudPanel
 from .logo import set_card_back
 from .range_view import RangeScreen, live_loader, replay_loader
+from .menu import MenuScreen
 from .render import (set_deck, cards_plain, describe_event, fmt_bb, hero_result, parse_bb, preset_sizes, table_state)
 from .replay import HistoryScreen, ReplayScreen
 from .progress import ProgressScreen
@@ -332,10 +334,11 @@ class TableScreen(Screen):
                 set_card_back(res.card_back)
                 self.app.four_color = res.four_color
                 self.app.card_back = res.card_back
+                self.app.perf = res.perf
                 self.app.persist_settings(res)
                 self._redraw()
                 self.notify("Settings apply from the next hand")
-        self.app.push_screen(SettingsScreen(Settings(d["styles"], d["solver"], d["speed"], self.app.four_color, self.app.card_back),
+        self.app.push_screen(SettingsScreen(Settings(d["styles"], d["solver"], d["speed"], self.app.four_color, self.app.card_back, perf=self.app.perf),
                                             self.ctl.capabilities()["solver"]), done)
 
     def action_help(self) -> None:
@@ -377,6 +380,9 @@ Footer .footer-key--description { color: $t-dim; background: $t-bg; }
 HelpScreen, SettingsScreen { align: center middle; background: $t-bg 70%; }
 #help-box { width: 80; height: auto; }
 #settings-box { width: 56; height: auto; }
+#menu { align: center middle; width: 100%; height: 100%; }
+#menu > Static { width: auto; height: auto; }
+#menu-title { margin-bottom: 2; }
 #splash { align: center middle; width: 100%; height: 100%; }
 #splash > Static { width: auto; height: auto; content-align: center middle; }
 #splash-art { width: auto; height: auto; align: center middle; }
@@ -405,10 +411,11 @@ class PokerApp(App[None]):
 
     def __init__(self, settings: Settings | None = None, seed: int | None = None, save_dir: str | None = None,
                  use_solver: bool = True, controller: Any = None, splash: bool = False,
-                 persist: bool = True, hints: bool = False, hud: bool = False) -> None:
+                 persist: bool = True, hints: bool = False, hud: bool = False, menu: bool = False) -> None:
         """seed None = random. save_dir = optional jsonl export. persist: write settings-screen changes to config.toml."""
         super().__init__()
         self.splash = splash
+        self.menu = menu
         self.persist = persist
         self.hints_on = hints
         self.hud_on = hud
@@ -417,6 +424,10 @@ class PokerApp(App[None]):
         self.card_back = settings.card_back
         set_deck(self.four_color)
         set_card_back(self.card_back)
+        self.settings = settings
+        self.perf = settings.perf
+        self._ctl_args = (seed, save_dir, use_solver)
+        self._own_ctl = controller is None
         self.controller = controller or LocalController(settings, seed, save_dir, use_solver)
         self.solver_ok = bool(self.controller.capabilities()["solver"])
         self._review_client: SolverClient | None = None
@@ -424,7 +435,7 @@ class PokerApp(App[None]):
         self.reviewer: Any = None
 
     def on_mount(self) -> None:
-        self.push_screen(SplashScreen() if self.splash else TableScreen())
+        self.push_screen(SplashScreen() if self.splash else (MenuScreen() if self.menu else TableScreen()))
         self._start_reviewer()
 
     def _start_reviewer(self) -> None:
@@ -447,7 +458,48 @@ class PokerApp(App[None]):
         self.push_screen(ProgressScreen(store, getattr(self.controller, "game", None) and self.controller.game.names))
 
     def start_game(self) -> None:
+        """After the splash: the start menu when enabled, else straight to the table."""
+        self.switch_screen(MenuScreen() if self.menu else TableScreen())
+
+    def start_mode(self, mode: str) -> None:
+        """Start a table in `mode` ("6max" | "hu"), rebuilding the controller if the mode changed."""
+        if self._own_ctl and mode != self.settings.mode:
+            self.controller.close()
+            self.settings = replace(self.settings, mode=mode)
+            self.controller = LocalController(self.settings, *self._ctl_args)
+            self.solver_ok = bool(self.controller.capabilities()["solver"])
         self.switch_screen(TableScreen())
+
+    def open_last_review(self) -> None:
+        """Session review of the most recent stored session that has hands."""
+        from tinyfelt.config import load_config
+        from tinyfelt.store import Store
+        hists: list[dict[str, Any]] = []
+        try:
+            with Store.open(load_config().resolved_db_path) as st:
+                done = [s for s in st.sessions() if s["n_hands"]]
+                if done:
+                    hists = list(st.iter_hands(done[-1]["id"]))
+        except Exception:
+            hists = []
+        if not hists:
+            self.notify("No stored sessions yet")
+            return
+        self.push_screen(SessionReviewScreen(hists))
+
+    def open_settings(self) -> None:
+        d = self.controller.settings()
+
+        def done(res: Settings | None) -> None:
+            if res is not None:
+                self.controller.set_settings({"styles": res.styles, "solver": res.solver, "speed": res.speed})
+                set_deck(res.four_color)
+                set_card_back(res.card_back)
+                self.four_color, self.card_back, self.perf = res.four_color, res.card_back, res.perf
+                self.persist_settings(res)
+        self.push_screen(SettingsScreen(Settings(d["styles"], d["solver"], d["speed"], self.four_color,
+                                                 self.card_back, perf=self.perf),
+                                        self.controller.capabilities()["solver"]), done)
 
     def on_unmount(self) -> None:
         if self.reviewer is not None:
@@ -463,7 +515,7 @@ class PokerApp(App[None]):
             return
         from tinyfelt.config import save_config_values
         save_config_values({"difficulty": "mixed", "mix": list(s.styles), "solver": s.solver, "speed": s.speed,
-                            "four_color": s.four_color, "card_back": s.card_back})
+                            "four_color": s.four_color, "card_back": s.card_back, "perf": s.perf})
 
     # ---- learning aids (keys i / u / g)
     def _save_flag(self, key: str, val: bool) -> None:

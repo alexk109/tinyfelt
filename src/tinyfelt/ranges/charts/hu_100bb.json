@@ -1,0 +1,35 @@
+{
+  "open": {
+    "BTN": "22+,A2s+,K2s+,Q2s+,J2s+,T2s+,92s+,82s+,72s+,62s+,52s+,42s+,32s,A2o+,K2o+,Q2o+,J3o+,T4o+,95o+,85o+,75o+,64o+,54o"
+  },
+  "vs_open": {
+    "BB_vs_BTN": {
+      "3bet": "TT+,AJs+,KQs,A5s-A2s:0.6,K9s:0.4,76s:0.5,65s:0.5,54s:0.5,AKo,AQo:0.5",
+      "call": "22-99,A2s-ATs,K2s-KJs,Q4s+,J6s+,T6s+,96s+,86s+,75s+,64s+,53s+,43s,A2o-AJo,K7o+,Q9o+,J9o+,T8o+,98o,87o,76o"
+    },
+    "BB_vs_BTN_big": {
+      "3bet": "QQ+,AQs+,A5s:0.5,A4s:0.5,AKo",
+      "call": "22-JJ,A2s-AJs,K4s+,Q7s+,J7s+,T7s+,97s+,87s,76s,65s,54s,A5o-AJo,KTo+,QTo+,JTo"
+    }
+  },
+  "vs_3bet": {
+    "BTN_vs_BB": {
+      "4bet": "QQ+,AKs,AKo,A5s-A4s:0.6,KK",
+      "call": "22-JJ,A2s-AQs,K8s+,Q9s+,J9s+,T8s+,98s,87s,76s,65s,54s,AQo-ATo,KQo-KJo,QJo"
+    }
+  },
+  "vs_4bet": {
+    "BB": {
+      "5bet": "KK+,AKs,A5s:0.5",
+      "call": "77-QQ,AQs-AJs,KQs,AKo"
+    },
+    "BTN": {
+      "5bet": "KK+,AKs:0.5",
+      "call": "TT-QQ,AKs,AQs,AKo"
+    },
+    "any": {
+      "5bet": "QQ+,AKs,AKo:0.5",
+      "call": "JJ-TT,AQs"
+    }
+  }
+}
