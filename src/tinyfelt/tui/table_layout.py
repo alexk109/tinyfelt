@@ -244,10 +244,13 @@ def seat_block(s: SeatState | None, seat: int, tier: Tier, hero: bool, button: b
     else:
         lines = [l1, l2, l3 if l3.plain else (Text("") if folded else inline_cards(s))]
     if hud and not hero:
-        if isinstance(hud, Text):                       # labelled HUD (tui/ui.hud_text)
-            line = hud.copy()
-            if folded:
-                line.stylize(th.FAINT)
+        if isinstance(hud, Text):                       # labelled HUD (tui/ui.hud_text): page inks -> plate inks
+            remap = {Style.parse(th.TEXT).color: main, Style.parse(th.DIM).color: dim}
+            line = Text(hud.plain, no_wrap=True)
+            for sp in hud.spans:
+                st = Style.parse(sp.style) if isinstance(sp.style, str) else sp.style
+                col = remap.get(st.color) if st.color else None
+                line.stylize(th.FAINT if folded else (col or main), sp.start, sp.end)
             lines.append(line)
         else:
             lines.append(Text(hud, style=th.FAINT if folded and plate_kind(s, hero, acting) == "dark" else dim))
