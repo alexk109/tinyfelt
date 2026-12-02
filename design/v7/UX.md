@@ -87,3 +87,23 @@ Switching 6-max ↔ heads-up happens from Home, so it can't drop a hand by accid
 - Footers: one shared helper builds them; max 5 keys; same words everywhere.
 - HUD: legend on the who screen; on the table keep `VPIP/PFR` only.
 - Drill: a one-line question above the action bar.
+
+## Page map (as built)
+
+```
+ start ─► HOME (logo stays on every step)
+          ├─ Play ─► [6-max | Heads-up] ─► TABLE
+          │                                  ├─ footer: f fold · c call · r raise · i hints · g ranges · t log · m menu
+          │                                  └─ m ─► PAUSE: Resume · Hands · Players · Progress · Settings · switch mode · Quit
+          │                                                   Hands ─► replay ─► hand review
+          │                                                   Players ─► player detail (+ terms)
+          ├─ Practise (your top leak) ─► DRILL ─► score
+          ├─ Review (last session) ─► SESSION REVIEW
+          ├─ Progress ─► leaks (enter: drill · r: replay worst) (+ terms)
+          ├─ Settings  (Opponents · Game & look · Table)
+          └─ Quit
+```
+
+Multiplayer (later): a fourth step under Play — `Play ─► [6-max | Heads-up | Online]` — opening a LOBBY
+(host / join by code / open tables) that ends in the same TABLE screen. Seats that are people show their
+own name and no difficulty word; the pause menu gains "Leave table" in place of the mode switch.
