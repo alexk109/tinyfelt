@@ -330,6 +330,43 @@ def street_name(s: str) -> str:
     return s.capitalize()
 
 
+@dataclass
+class LedgerRow:
+    street: str
+    who: str
+    entry: str
+    amount: str = ""
+    pot: str = ""
+    hero: bool = False
+
+
+def ledger_entries(events: list[dict[str, Any]], names: list[str], hero: int | None = 0,
+                   bb: int = 100) -> list[LedgerRow]:
+    """The current hand as bookkeeping rows (oldest first) for the Ledger style's green-bar ledger."""
+    rows: list[LedgerRow] = []
+    start = max((i for i, e in enumerate(events) if e["type"] == "HandStarted"), default=0)
+    for e in events[start:]:
+        t = e["type"]
+        if t == "ActionTaken":
+            s = e["seat"]
+            k = e["kind"]
+            entry = {"fold": "fold", "check": "check", "call": "call"}.get(
+                k, "bet" if e["to_call_before"] == 0 else "raise to")
+            if e["stack_after"] == 0 and k in ("call", "raise"):
+                entry += " (all-in)"
+            amount = e["to_call_before"] if k == "call" else (e["amount"] if k == "raise" else 0)
+            rows.append(LedgerRow(e["street"], "You" if s == hero else names[s], entry,
+                                  amt(amount, bb) if amount else "", amt(e["pot_after"], bb), s == hero))
+        elif t == "StreetDealt":
+            rows.append(LedgerRow(e["street"], "—", "dealt " + " ".join(
+                ("10" if c[0] == "T" else c[0]) + SUIT_SYM[c[1]] for c in e["cards"])))
+        elif t == "PotAwarded":
+            s = e["seat"]
+            rows.append(LedgerRow("", "You" if s == hero else names[s], "wins", amt(e["amount"], bb), "",
+                                  s == hero))
+    return rows
+
+
 def describe_event(e: dict[str, Any], names: list[str], bb: int = 100, hero: int | None = 0) -> Text | None:
     t = e["type"]
     if t == "ActionTaken":

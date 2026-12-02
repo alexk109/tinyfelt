@@ -116,6 +116,7 @@ class Look:
     big_cards: bool = False        # try a 9x7 card tier first
     table: str = "felt"            # felt: filled oval (rim layers) | line: hairline braille oval (minimal)
     header: str = ""               # "" = follow buttons; plain: ◆ tinyfelt · hand · you
+    layout: str = "oval"           # oval: seats round a table | ledger: seats across the top, green-bar ledger below
 
 
 LOOKS: dict[str, Look] = {
@@ -124,7 +125,7 @@ LOOKS: dict[str, Look] = {
     "ukiyo": Look("inset", "moon", [(0, "rim"), (1, "rim_inner")], texture="bokashi", sky=True,
                   buttons="seal", pot="stack", chip_glyph="◍"),
     "ledger": Look("block", "tile", [], buttons="stamp", pot="leader", chips=True, plates=False,
-                   chip_glyph="·", big_cards=True),
+                   chip_glyph="·", big_cards=True, layout="ledger"),
     "minimal": Look("outline", "diamond", [], buttons="plain", pot="plain", plates=False, table="line",
                     header="plain"),
 }

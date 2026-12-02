@@ -10,7 +10,7 @@ from rich.style import Style
 from rich.text import Text
 
 from . import theme as th
-from .render import (SUIT_SYM, SeatState, TableState, _suit_color, amt, cap, card_face, pixel_lines, unit)
+from .render import (SUIT_SYM, LedgerRow, SeatState, TableState, _suit_color, amt, cap, card_face, pixel_lines, unit)
 
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 # screen-space angles (degrees, y down) per seat: hero bottom centre, then clockwise on screen
@@ -387,11 +387,101 @@ def tiers() -> list[Tier]:
     return ([Tier((9, 7), (9, 7), True)] if th.LOOK.big_cards else []) + TIERS
 
 
+# ------------------------------------------------------------------ ledger layout
+LEDGER_SLOTS = {1: ["TM"], 2: ["TL", "TR"], 3: ["TL", "TM", "TR"], 4: ["L", "TL", "TR", "R"],
+                5: ["L", "TL", "TM", "TR", "R"]}
+
+
+def ledger_table(rows: list[LedgerRow], w: int, n: int) -> list[Text]:
+    """Green-bar ledger: a rule, a header and the last n rows on alternating stripes."""
+    t = th.TOKENS
+    cols = [("STREET", 9, "<"), ("WHO", 9, "<"), ("ENTRY", 24, "<"), ("AMOUNT", 10, ">"), ("POT", 10, ">")]
+    used = sum(c[1] for c in cols)
+    pad = max(0, (w - used) // 2)
+
+    def line(vals: list[str], st: Style) -> Text:
+        txt = " " * pad + "".join((v[:cw - 1].ljust(cw) if al == "<" else v[:cw - 1].rjust(cw - 1) + " ")
+                                  for v, (_, cw, al) in zip(vals, cols))
+        return Text(txt.ljust(w)[:w], style=st)
+    out = [Text("─" * w, style=Style(color=th.DIM)), line([c[0] for c in cols], Style(color=th.DIM))]
+    for i, r in enumerate(rows[-n:] if n > 0 else []):
+        bg = t["panel"] if i % 2 == 0 else th.BG
+        st = Style(color=th.ACCENT if r.hero else th.TEXT, bgcolor=bg)
+        out.append(line([r.street, r.who, r.entry, r.amount, r.pot], st))
+    return out
+
+
+def render_ledger(st: TableState, w: int, h: int, message: str, thinking: int | None, acting: int | None,
+                  frame: int, hud: dict[int, str] | None, ledger: list[LedgerRow] | None) -> Canvas:
+    """The Back Room: opponents across the top (one on each side when 4-5 of them), the board and a
+    leader-dot pot in the middle, you at the bottom, and the hand written up as a green-bar ledger."""
+    cv = Canvas(w, h, th.BG)
+    n = len(st.seats)
+    hero = st.hero if st.hero is not None else 0
+    opp = [(hero + k) % n for k in range(1, n)]
+    slots = dict(zip(opp, LEDGER_SLOTS.get(len(opp), LEDGER_SLOTS[5])))
+    for tier in tiers():
+        blocks = {i: seat_block(s, i, tier, i == hero, st.button == i, acting == i, thinking == i, frame, st.bb,
+                                (hud or {}).get(i, "")) for i, s in enumerate(st.seats)}
+        sizes = {i: (max(l.cell_len for l in b), len(b)) for i, b in blocks.items()}
+        top_h = max([sizes[i][1] for i in opp if slots[i].startswith("T")], default=0)
+        bw, bh = tier.board_card
+        board_w = 5 * bw + 4 * 2
+        side_w = max([sizes[i][0] for i in opp if slots[i] in ("L", "R")], default=0)
+        need_h = top_h + 2 + bh + 2 + sizes[hero][1]
+        if (need_h <= h and board_w + 2 * side_w + 6 <= w) or tier == TIERS[-1]:
+            break
+    cx = w // 2
+    # opponents
+    bet_at: dict[int, tuple[int, int]] = {}
+    y_board = top_h + 2 if top_h else 1
+    for i in opp:
+        bwid, bhei = sizes[i]
+        slot = slots[i]
+        if slot.startswith("T"):
+            fx = {"TL": 1 / 6, "TM": 1 / 2, "TR": 5 / 6}[slot]
+            x0, y0 = int(w * fx - bwid / 2), 0
+        else:
+            x0 = 1 if slot == "L" else w - bwid - 1
+            y0 = max(top_h + 1, y_board + bh // 2 - bhei // 2)
+        x0 = max(0, min(w - bwid, x0))
+        cv.paint(x0, y0, blocks[i], transparent_space=True)
+        bet_at[i] = (x0 + bwid // 2, y0 + bhei)
+    # board + pot
+    brow = hcat([big_card(c, bw, bh) for c in st.board] + [big_card(None, bw, bh, ghost=True)
+                                                           for _ in range(5 - len(st.board))], sep=2)
+    bx = cx - brow[0].cell_len // 2
+    cv.paint(bx, y_board, brow, transparent_space=True)
+    pot = pot_lines(st, brow[0].cell_len - 14)
+    y_pot = y_board + bh + 1
+    for k, line in enumerate(pot + ([Text(message, style=th.DIM)] if message else [])):
+        cv.paint(cx - line.cell_len // 2, y_pot + k, [line])
+    # you
+    hw, hh = sizes[hero]
+    y_hero = y_pot + 2 + (1 if message else 0)
+    cv.paint(cx - hw // 2, y_hero, blocks[hero], transparent_space=True)
+    bet_at[hero] = (cx + hw // 2 + 8, y_hero + hh - 1)
+    for i, (bx_, by_) in bet_at.items():
+        s = st.seats[i]
+        if s.bet and 0 <= by_ < h:
+            t = bet_text(s, st.bb)
+            cv.paint(max(0, min(w - t.cell_len, bx_ - t.cell_len // 2)), by_, [t])
+    # the ledger
+    y_led = y_hero + hh + 1
+    room = h - y_led - 2
+    if ledger is not None and room >= 1:
+        cv.paint(0, y_led, ledger_table(ledger, w, room))
+    return cv
+
+
 def render_scene(st: TableState | None, w: int, h: int, message: str = "", thinking: int | None = None,
-                 acting: int | None = None, frame: int = 0, hud: dict[int, str] | None = None) -> Canvas:
+                 acting: int | None = None, frame: int = 0, hud: dict[int, str] | None = None,
+                 ledger: list[LedgerRow] | None = None) -> Canvas:
     cv = Canvas(w, h, th.BG)
     if st is None or not st.seats or w < 20 or h < 8:
         return cv
+    if th.LOOK.layout == "ledger" and w >= 60 and h >= 18:
+        return render_ledger(st, w, h, message, thinking, acting, frame, hud, ledger)
     n = len(st.seats)
     hero = st.hero
     pot = pot_lines(st, 40)

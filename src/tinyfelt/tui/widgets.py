@@ -171,15 +171,17 @@ class TableView(Widget):
             self.refresh()
 
     def show(self, st: TableState | None, message: str = "", thinking: int | None = None,
-             acting: int | None = None, hud: dict[int, str] | None = None) -> None:
+             acting: int | None = None, hud: dict[int, str] | None = None, ledger: Any = None) -> None:
         self.state, self.message, self.thinking, self.acting = st, message, thinking, acting
+        self.ledger = ledger
         if hud is not None:
             self.hud = hud
         self.refresh()
 
     def _scene(self) -> Canvas:
         w, h = self.size.width, self.size.height
-        return render_scene(self.state, w, h, self.message, self.thinking, self.acting, self.frame, self.hud)
+        return render_scene(self.state, w, h, self.message, self.thinking, self.acting, self.frame, self.hud,
+                            getattr(self, "ledger", None))
 
     def render_lines(self, crop: Any) -> Any:
         self._canvas = self._scene()
