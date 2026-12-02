@@ -2,8 +2,8 @@
 
 ``logo()`` is the splash lock-up; ``logo_mark()`` the one-line mark used in the header.
   arcade  — 7-2 offsuit as pixel cards, split apart with a little offset, over a pixel TINYFELT marquee
-  ukiyo   — a washi moon behind a vermilion hanko seal carved with the name
-  ledger  — the house rubber stamp: T I N Y F E L T
+  ukiyo   — a small night print (bokashi sky, moon, mist) signed with a vermilion seal: ti/ny/fe/lt
+  ledger  — an oxblood ▚▞ back beside the name, underlined with the bookkeeper's double rule
   minimal — a single outlined card mark (t · ◆ · f) beside the wordmark
 """
 from __future__ import annotations
@@ -96,39 +96,63 @@ def arcade_logo() -> list[Text]:
     return [Text(" " * pad) + l for l in art] + [Text("")] + mq
 
 
-# --------------------------------------------------------------------------- ukiyo: moon + hanko
+# --------------------------------------------------------------------------- ukiyo: a small night print
+_BAY = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+
+
+def _ramp(cols: list[str], v: float, x: int, y: int) -> str:
+    v = max(0.0, min(0.999, v)) * (len(cols) - 1)
+    i = int(v)
+    return cols[i + 1] if v - i > (_BAY[y % 4][x % 4] + 0.5) / 16 else cols[i]
+
+
 def ukiyo_logo() -> list[Text]:
+    """A woodblock night: ichimonji bokashi (dark band fading down), a washi moon with a soft halo, two
+    bands of kasumi mist, and the vermilion seal reading tiny/felt down the side, like a signature."""
     t = th.TOKENS
-    verm, washi = th.ACCENT, t["card"]
-    moon: Pixel = lambda x, y: (t["back_c"] if ((x - 5.5) ** 2 + (y - 5.5) ** 2) ** 0.5 < 5.2 else
-                                (t["sky"] if ((x - 5.5) ** 2 + (y - 5.5) ** 2) ** 0.5 < 6.4 else None))
-    m = pixel_lines(12, 6, moon)
-    seal_st = Style(color=washi, bgcolor=verm, bold=True)
-    seal = [Text("▄" * 8, style=Style(color=verm)), Text(" tiny   ", style=seal_st),   # carved, off-centre
-            Text("   felt ", style=seal_st), Text("▀" * 8, style=Style(color=verm))]
+    W, H = 26, 18                                              # cells x pixel rows (9 text rows)
+    deep, mid, low = "#0a1830", t["back_a"], t["felt"]
+    halo, mist, moon = "#3a6a9a", "#456f99", t["back_c"]
+    mcx, mcy = 17.5, 6.5
+
+    def px(x: int, y: int) -> str | None:
+        r = ((x + 0.5 - mcx) ** 2 + ((y + 0.5 - mcy) * 1.0) ** 2) ** 0.5
+        if r < 4.2:
+            return moon
+        for (y0, x0, x1) in ((11, 1, 15), (14, 9, 25)):          # kasumi: soft-ended horizontal bands
+            if y in (y0, y0 + 1) and x0 <= x <= x1 and not (y == y0 and x in (x0, x1)):
+                return mist if (y == y0 + 1 or x0 < x < x1) else None
+        if r < 6.0:
+            return _ramp([halo, mid], (r - 4.2) / 1.8, x, y)
+        if (x * 7 + y * 13) % 89 == 0 and y < 9:
+            return t["star"]
+        return _ramp([deep, mid, low], y / (H - 1), x, y)
+    art = pixel_lines(W, H // 2, px)
+    seal_st = Style(color=t["card"], bgcolor=th.ACCENT, bold=True)
+    seal = {3: "ti", 4: "ny", 5: "fe", 6: "lt"}                # read top to bottom
     rows = []
-    for j in range(6):
-        line = Text(no_wrap=True)
-        line.append_text(m[j])
-        line.append("  ")
-        if 1 <= j <= 4:
-            line.append_text(seal[j - 1])
-        rows.append(line)
-    return rows                                               # the seal already says the name
-
-
-# --------------------------------------------------------------------------- ledger: house stamp
-def ledger_logo() -> list[Text]:
-    t = th.TOKENS
-    ox, iv = t["ink_h"], t["card"]
-    st = Style(color=ox, bgcolor=iv)
-    w = 23
-    lines = ["", "T I N Y F E L T", ""]
-    rows = [Text("┏" + "━" * w + "┓", style=st)]
-    for i, l in enumerate(lines):
-        rows.append(Text.assemble(("┃", st), (l.center(w), st + Style(bold=True)), ("┃", st)))
-    rows.append(Text("┗" + "━" * w + "┛", style=st))
+    for j, line in enumerate(art):
+        r = line.copy()
+        r.append(" ")
+        if j in seal:
+            r.append(f" {seal[j]} ", style=seal_st)
+        elif j == 2:
+            r.append("▄▄▄▄", style=Style(color=th.ACCENT))
+        elif j == 7:
+            r.append("▀▀▀▀", style=Style(color=th.ACCENT))
+        rows.append(r)
     return rows
+
+
+# --------------------------------------------------------------------------- ledger: a balanced total
+def ledger_logo() -> list[Text]:
+    """An oxblood ▚▞ back beside the name, closed off with the bookkeeper's double rule (a settled total)."""
+    t = th.TOKENS
+    back = Style(color=t["back_b"], bgcolor=t["back_a"])
+    card = [Text("".join("▚▞"[(i + j) % 2] for i in range(5)), style=back) for j in range(4)]
+    name = Text("tinyfelt", style=Style(color=th.TEXT, bold=True))
+    side = [Text(""), name, Text("════════", style=Style(color=th.POT)), Text("")]
+    return [Text.assemble(c, "  ", s) for c, s in zip(card, side)]
 
 
 # --------------------------------------------------------------------------- minimal: card mark

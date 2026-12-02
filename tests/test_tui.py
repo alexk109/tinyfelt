@@ -423,8 +423,8 @@ def test_logo_per_style():
             assert rows and len({r.cell_len for r in rows}) == 1             # one width: never wraps
             assert logo_mark().plain.strip()
         theme.set_theme("ledger")
-        assert any("T I N Y F E L T" in r.plain for r in logo())
+        assert any("tinyfelt" in r.plain for r in logo()) and any("════" in r.plain for r in logo())
         theme.set_theme("ukiyo")
-        assert any("tiny" in r.plain for r in logo())
+        assert "".join(r.plain for r in logo()).count("ti") >= 1 and any(" lt " in r.plain for r in logo())
     finally:
         theme.set_theme(theme.DEFAULT_THEME)
