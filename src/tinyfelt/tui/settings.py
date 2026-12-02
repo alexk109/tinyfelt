@@ -139,6 +139,6 @@ class SettingsScreen(ModalScreen[Settings | None]):
         styles = [self.value(i) for i in range(n)]
         solver = self.solver_ok and self.value(n) == "on"
         new = replace(self.s, styles=styles, solver=solver, speed=self.value(n + 1),
-                      four_color=self.value(n + 2) == "4-colour", card_back="style", perf=self.value(n + 3),
+                      four_color=self.value(n + 2) == "4-colour", perf=self.value(n + 3),
                       theme=self.value(n + 4))
         self.dismiss(table_apply(new, [self.value(self.table_start + i) for i in range(8)]))

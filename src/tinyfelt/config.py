@@ -14,7 +14,6 @@ log = logging.getLogger(__name__)
 
 DEFAULT_MIX = ["rec", "fish", "reg", "rec", "pro"]
 MIN_STACK_BB, MAX_STACK_BB = 20, 200
-CARD_BACKS = ["style", "harlequin", "checker", "monogram", "plain"]   # style = the theme's own back
 THEMES = ["arcade", "ukiyo", "ledger", "minimal", "random"]   # random = a different one each launch
 
 DEFAULT_TOML = """\
@@ -31,7 +30,6 @@ DEFAULT_TOML = """\
 # solver_path = ""        # path to solver-cli binary ("" = default build)
 # four_color = true       # 4-colour deck (false = 2-colour)
 # theme = "ukiyo"        # look: arcade|ukiyo|ledger|minimal|random
-# card_back = "style"     # style (the theme's own)|harlequin|checker|monogram|plain
 # hints = false           # in-hand hints panel (toggle with i)
 # sidebar = true          # hand log + session line on the right (toggle with t)
 # db_path = ""            # sqlite db ("" = <home>/trainer.db)
@@ -76,7 +74,6 @@ class Config:
     perf: str = "auto"
     mode: str = "6max"
     four_color: bool = True
-    card_back: str = "style"
     theme: str = "ukiyo"
     hints: bool = False
     sidebar: bool = True

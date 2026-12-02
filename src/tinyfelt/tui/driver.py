@@ -34,7 +34,6 @@ class Settings:
     solver: bool = True
     speed: str = "normal"
     four_color: bool = True
-    card_back: str = "style"
     stack: int = 10000
     bb: int = 100
     solver_path: str = ""
@@ -53,7 +52,7 @@ class Settings:
     @classmethod
     def from_config(cls, cfg: Any) -> "Settings":
         return cls(cfg.styles, cfg.solver, cfg.speed if cfg.speed in SPEEDS else "normal", cfg.four_color,
-                   cfg.card_back, cfg.stack, cfg.bb, cfg.solver_path, theme=cfg.theme, perf=cfg.perf, mode=cfg.mode,
+                   stack=cfg.stack, bb=cfg.bb, solver_path=cfg.solver_path, theme=cfg.theme, perf=cfg.perf, mode=cfg.mode,
                    rake_pct=cfg.rake_pct, rake_cap_bb=cfg.rake_cap_bb, no_flop_no_drop=cfg.no_flop_no_drop,
                    ante_bb=cfg.ante_bb, straddle=cfg.straddle, bot_rebuy_pct=cfg.bot_rebuy_pct,
                    hero_rebuy_pct=cfg.hero_rebuy_pct, hero_rebuy=cfg.hero_rebuy)

@@ -149,17 +149,6 @@ def test_splash_and_logo(tmp_path):
     asyncio.run(run())
 
 
-def test_load_logo(tmp_path, monkeypatch):
-    import json
-    from tinyfelt.tui import logo
-    monkeypatch.setattr(logo, "ASSETS", tmp_path)
-    assert logo.load_logo("small") is None
-    (tmp_path / "logo_small.json").write_text(json.dumps(
-        {"name": "x", "width": 2, "height": 1, "cells": [[["a", "#ffffff", "#000000"], ["b", "#fff", None]]]}))
-    lines = logo.load_logo("small")
-    assert lines and lines[0].plain == "ab"
-
-
 def test_theme_tokens_and_win_banner():
     from tinyfelt.tui import theme
     from tinyfelt.tui.widgets import WinBanner

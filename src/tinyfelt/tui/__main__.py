@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from tinyfelt.config import CARD_BACKS, THEMES, load_config
+from tinyfelt.config import THEMES, load_config
 
 from .driver import SPEEDS, STYLES, Settings
 
@@ -82,7 +82,6 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--stack-bb", type=int, default=None, help="starting stack in big blinds")
     ap.add_argument("--rake-pct", type=float, default=None, help="rake percent of each pot")
     ap.add_argument("--rake-cap-bb", type=float, default=None, help="rake cap per pot in bb (0 = none)")
-    ap.add_argument("--card-back", choices=CARD_BACKS, default=None)
     ap.add_argument("--theme", choices=THEMES, default=None, help="look: arcade | ukiyo | ledger")
     ap.add_argument("--export-jsonl", metavar="DIR", default=None, help="also export each session as jsonl into DIR")
     a = ap.parse_args(argv)
@@ -105,8 +104,6 @@ def main(argv: list[str] | None = None) -> None:
         s.rake_pct = max(0.0, min(100.0, a.rake_pct))
     if a.rake_cap_bb is not None:
         s.rake_cap_bb = max(0.0, a.rake_cap_bb)
-    if a.card_back:
-        s.card_back = a.card_back
     if a.theme:
         s.theme = a.theme
     if a.perf:

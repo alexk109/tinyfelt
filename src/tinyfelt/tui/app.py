@@ -21,7 +21,6 @@ from .controller import LocalController
 from .driver import HERO, Settings
 from .learn import HintPanel
 from .player import PlayerScreen, SeatPicker
-from .logo import set_card_back
 from .range_view import RangeScreen, live_loader, replay_loader
 from .menu import MenuScreen
 from .render import (amt, unit, set_deck, cards_plain, describe_event, fmt_bb, hero_result, parse_bb, preset_sizes, table_state)
@@ -440,11 +439,9 @@ class TableScreen(Screen):
                                        **res.table_values})
                 self.app.settings = res
                 set_deck(res.four_color)
-                set_card_back(res.card_back)
                 if res.theme != self.app.theme_choice:
                     self.app.set_look(res.theme)
                 self.app.four_color = res.four_color
-                self.app.card_back = res.card_back
                 self.app.perf = res.perf
                 self.app.persist_settings(res)
                 self._redraw()
@@ -571,9 +568,7 @@ class PokerApp(App[None]):
         self.hints_on = hints
         self.sidebar_on = sidebar
         self.four_color = settings.four_color
-        self.card_back = settings.card_back
         set_deck(self.four_color)
-        set_card_back(self.card_back)
         self.settings = settings
         self.perf = settings.perf
         self._ctl_args = (seed, save_dir, use_solver)
@@ -672,8 +667,7 @@ class PokerApp(App[None]):
                                               **res.table_values})
                 self.settings = res
                 set_deck(res.four_color)
-                set_card_back(res.card_back)
-                self.four_color, self.card_back, self.perf = res.four_color, res.card_back, res.perf
+                self.four_color, self.perf = res.four_color, res.perf
                 if res.theme != self.theme_choice:
                     self.set_look(res.theme)
                 self.persist_settings(res)
@@ -685,7 +679,7 @@ class PokerApp(App[None]):
         keys = ("rake_pct", "rake_cap_bb", "no_flop_no_drop", "ante_bb", "straddle", "bot_rebuy_pct",
                 "hero_rebuy_pct", "hero_rebuy")
         return replace(self.settings, styles=list(d["styles"]), solver=d["solver"], speed=d["speed"],
-                       four_color=self.four_color, card_back=self.card_back, perf=self.perf, theme=self.theme_choice,
+                       four_color=self.four_color, perf=self.perf, theme=self.theme_choice,
                        **{k: d[k] for k in keys if k in d})
 
     def on_unmount(self) -> None:
@@ -702,7 +696,7 @@ class PokerApp(App[None]):
             return
         from tinyfelt.config import save_config_values
         save_config_values({"difficulty": "mixed", "mix": list(s.styles), "solver": s.solver, "speed": s.speed,
-                            "four_color": s.four_color, "card_back": s.card_back, "perf": s.perf,
+                            "four_color": s.four_color, "perf": s.perf,
                             "theme": s.theme, **s.table_values})
 
     # ---- learning aids (keys i / u / g)
