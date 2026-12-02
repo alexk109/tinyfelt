@@ -1,6 +1,6 @@
 # tinyfelt
 
-<p align="center"><img src="docs/logo-arcade.svg" alt="tinyfelt" width="420"></p>
+<p align="center"><img src="docs/logo-arcade.png" alt="tinyfelt" width="390"></p>
 
 A terminal No-Limit Hold'em trainer: play 6-max or heads-up against bots of different styles, with
 solver-backed bots/review, hints, stats, leak reports and drills. Works on Linux, macOS, Windows and WSL.
