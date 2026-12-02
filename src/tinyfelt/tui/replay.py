@@ -14,7 +14,7 @@ from textual.worker import get_current_worker
 
 from tinyfelt.review import review_hand
 
-from .theme import ACCENT, BAD, DIM, FAINT, GOOD, TEXT
+from . import theme as th
 from .render import (cards_plain, describe_event, fmt_bb, hero_hole, hero_result, hist_board,
                      next_actor, table_state)
 from .widgets import LogPanel, TableView
@@ -23,41 +23,41 @@ from .widgets import LogPanel, TableView
 def decision_text(d: Any, bb: int = 100, current: bool = False) -> Text:
     """Format one DecisionReview (dataclass) for display."""
     out = Text()
-    out.append("▶ " if current else "  ", style=ACCENT)
+    out.append("▶ " if current else "  ", style=th.ACCENT)
     ha = d.hero_action
     act = ha["kind"] + (f" {fmt_bb(ha['amount'], bb)}bb" if ha["kind"] == "raise" else "")
-    out.append(f"{d.street:<8}", style="bold " + DIM)
+    out.append(f"{d.street:<8}", style="bold " + th.DIM)
     out.append(f"you {act}", style="bold")
     out.append("\n")
     det = d.detail
     if d.method == "solver":
         good = d.verdict == "+"
-        out.append("    solver  ", style=DIM)
-        out.append("good" if good else f"-{d.ev_loss_bb:.2f}bb", style=GOOD if good else "bold " + BAD)
+        out.append("    solver  ", style=th.DIM)
+        out.append("good" if good else f"-{d.ev_loss_bb:.2f}bb", style=th.GOOD if good else "bold " + th.BAD)
         out.append("\n")
         if "actions" in det:
             mix = "  ".join(f"{a} {m * 100:.0f}%" for a, m in zip(det["actions"], det["mix"]) if m >= 0.005)
-            out.append(f"    mix  {mix}\n", style=TEXT)
-            out.append(f"    best {det['best_action']}", style=DIM)
+            out.append(f"    mix  {mix}\n", style=th.TEXT)
+            out.append(f"    best {det['best_action']}", style=th.DIM)
             if d.approximate:
-                out.append("   (approx)", style=DIM)
+                out.append("   (approx)", style=th.DIM)
             out.append("\n")
     elif d.method == "chart":
         v = d.verdict
-        out.append("    chart   ", style=DIM)
+        out.append("    chart   ", style=th.DIM)
         if v == "n/a":
-            out.append("free check\n", style=DIM)
+            out.append("free check\n", style=th.DIM)
         else:
             ok = v == "ok"
-            out.append("in range" if ok else "deviation", style=GOOD if ok else "bold " + TEXT)
-            out.append(f"  ({det['freq_of_chosen'] * 100:.0f}% of the time)\n", style=DIM)
+            out.append("in range" if ok else "deviation", style=th.GOOD if ok else "bold " + th.TEXT)
+            out.append(f"  ({det['freq_of_chosen'] * 100:.0f}% of the time)\n", style=th.DIM)
     else:
         ok = d.verdict == "+"
-        out.append("    equity  ", style=DIM)
-        out.append("fine" if ok else f"-{d.ev_loss_bb:.2f}bb", style=GOOD if ok else "bold " + BAD)
+        out.append("    equity  ", style=th.DIM)
+        out.append("fine" if ok else f"-{d.ev_loss_bb:.2f}bb", style=th.GOOD if ok else "bold " + th.BAD)
         eq, req = det.get("equity"), det.get("required_equity")
         if eq is not None:
-            out.append(f"   {eq * 100:.0f}% vs {req * 100:.0f}% needed", style=DIM)
+            out.append(f"   {eq * 100:.0f}% vs {req * 100:.0f}% needed", style=th.DIM)
         out.append("\n")
     return out
 
@@ -71,9 +71,9 @@ class HistoryScreen(Screen):
         self.hists = histories
 
     def compose(self) -> ComposeResult:
-        yield Static(Text("Hand history", style=f"bold {ACCENT}"), classes="title")
+        yield Static(Text("Hand history", style=f"bold {th.ACCENT}"), classes="title")
         yield DataTable(id="hist", cursor_type="row", zebra_stripes=False)
-        yield Static(Text("Enter replay  ·  v session review  ·  esc back", style=DIM), classes="hint")
+        yield Static(Text("Enter replay  ·  v session review  ·  esc back", style=th.DIM), classes="hint")
 
     def on_mount(self) -> None:
         t = self.query_one(DataTable)
@@ -82,7 +82,7 @@ class HistoryScreen(Screen):
             r = hero_result(h)
             t.add_row(str(h.get("hand_no", i + 1)), cards_plain(hero_hole(h)), cards_plain(hist_board(h)),
                       Text(f"{fmt_bb(r, h['config']['bb'], signed=True)}bb",
-                           style=GOOD if r > 0 else BAD if r < 0 else DIM),
+                           style=th.GOOD if r > 0 else th.BAD if r < 0 else th.DIM),
                       key=str(i))
         if self.hists:
             t.move_cursor(row=len(self.hists) - 1)
@@ -134,7 +134,7 @@ class ReplayScreen(Screen):
                     if ai == self.start_action:
                         self.idx = max(self.first, i - 1)
                         break
-        self.query_one("#rp-review", Static).update(Text("Press v to review your decisions.", style=DIM))
+        self.query_one("#rp-review", Static).update(Text("Press v to review your decisions.", style=th.DIM))
         self._draw()
         # reuse an existing review (cached by the app)
         cached = self.app.review_cache.get(id(self.hist)) if hasattr(self.app, "review_cache") else None
@@ -162,15 +162,15 @@ class ReplayScreen(Screen):
         n = len(self.events) - 1 - self.first
         hn = self.hist.get("hand_no", "")
         self.query_one("#rp-title", Static).update(
-            Text.assemble((f"Replay · hand {hn}", f"bold {ACCENT}"), (f"   step {self.idx - self.first}/{n}", DIM),
-                          ("   ← → step", DIM)))
+            Text.assemble((f"Replay · hand {hn}", f"bold {th.ACCENT}"), (f"   step {self.idx - self.first}/{n}", th.DIM),
+                          ("   ← → step", th.DIM)))
         log = self.query_one("#rp-log", LogPanel)
         log.clear()
         for i, e in enumerate(self.events[:self.idx + 1]):
             t = describe_event(e, self.names, self.bb, self.hero)
             if t is not None:
                 if i == self.idx:
-                    t = Text.assemble(("› ", ACCENT), t)
+                    t = Text.assemble(("› ", th.ACCENT), t)
                 else:
                     t = Text.assemble("  ", t)
                 log.line(t)
@@ -182,9 +182,9 @@ class ReplayScreen(Screen):
         cur = self.events[self.idx]
         out = Text()
         total = sum(d.ev_loss_bb for d in self.review.decisions)
-        out.append(f"Review · EV loss {total:.2f}bb\n\n", style=f"bold {ACCENT}")
+        out.append(f"Review · EV loss {total:.2f}bb\n\n", style=f"bold {th.ACCENT}")
         if not self.review.decisions:
-            out.append("No hero decisions.", style=DIM)
+            out.append("No hero decisions.", style=th.DIM)
         for d in self.review.decisions:
             is_cur = cur["type"] == "ActionTaken" and d.action_index == ai
             out.append_text(decision_text(d, self.bb, is_cur))
@@ -194,7 +194,7 @@ class ReplayScreen(Screen):
     def action_review(self) -> None:
         if self.review is not None:
             return
-        self.query_one("#rp-review", Static).update(Text("⠶ reviewing (turn/river solver)…", style=ACCENT))
+        self.query_one("#rp-review", Static).update(Text("⠶ reviewing (turn/river solver)…", style=th.ACCENT))
         self._run_review()
 
     @work(thread=True, exclusive=True, group="review")

@@ -14,7 +14,7 @@ from textual.worker import get_current_worker
 
 from tinyfelt.review import review_session
 
-from .theme import ACCENT, BAD, DIM, FAINT, GOOD, TEXT
+from . import theme as th
 from .render import cards_plain, fmt_bb
 from .replay import ReplayScreen
 
@@ -28,7 +28,7 @@ class SessionReviewScreen(Screen):
         self.result: Any = None
 
     def compose(self) -> ComposeResult:
-        yield Static(Text("Session review", style=f"bold {ACCENT}"), classes="title")
+        yield Static(Text("Session review", style=f"bold {th.ACCENT}"), classes="title")
         yield Static(id="sr-status")
         yield ProgressBar(total=max(1, len(self.hists)), show_eta=False, id="sr-progress")
         with VerticalScroll(id="sr-body"):
@@ -46,10 +46,10 @@ class SessionReviewScreen(Screen):
     def on_mount(self) -> None:
         self.query_one("#sr-body").display = False
         if not self.hists:
-            self.query_one("#sr-status", Static).update(Text("No hands played yet.", style=DIM))
+            self.query_one("#sr-status", Static).update(Text("No hands played yet.", style=th.DIM))
             self.query_one(ProgressBar).display = False
             return
-        self.query_one("#sr-status", Static).update(Text("⠶ analysing hands (turn/river solver)…", style=ACCENT))
+        self.query_one("#sr-status", Static).update(Text("⠶ analysing hands (turn/river solver)…", style=th.ACCENT))
         self._run()
 
     @work(thread=True, exclusive=True, group="session-review")
@@ -69,8 +69,8 @@ class SessionReviewScreen(Screen):
         self.query_one("#sr-body").display = True
         self.query_one("#sr-totals", Static).update(Text.assemble(
             (f"{r.hands}", "bold"), " hands   ", (f"{r.decisions}", "bold"), " decisions   EV loss ",
-            (f"{r.total_ev_loss_bb:.2f}bb", "bold " + BAD if r.total_ev_loss_bb > 0.5 else "bold " + GOOD),
-            (f"   ({r.elapsed_s:.0f}s)", DIM)))
+            (f"{r.total_ev_loss_bb:.2f}bb", "bold " + th.BAD if r.total_ev_loss_bb > 0.5 else "bold " + th.GOOD),
+            (f"   ({r.elapsed_s:.0f}s)", th.DIM)))
         bb = self.hists[0]["config"]["bb"]
         w = self.query_one("#sr-worst", DataTable)
         w.add_columns("Hand", "St", "Hole", "Board", "Action", "Loss")

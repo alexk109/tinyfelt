@@ -9,10 +9,10 @@ from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Static
 
-from tinyfelt.config import CARD_BACKS
+from tinyfelt.config import CARD_BACKS, THEMES
 
+from . import theme as th
 from .driver import SPEEDS, STYLES, Settings
-from .render import ACCENT, DIM, TEXT
 
 
 class SettingsScreen(ModalScreen[Settings | None]):
@@ -39,6 +39,7 @@ class SettingsScreen(ModalScreen[Settings | None]):
         self.rows.append(("Card deck", ["4-colour", "2-colour"], 0 if self.s.four_color else 1))
         self.rows.append(("Card back", list(CARD_BACKS),
                           CARD_BACKS.index(self.s.card_back) if self.s.card_back in CARD_BACKS else 0))
+        self.rows.append(("Style", list(THEMES), THEMES.index(self.s.theme) if self.s.theme in THEMES else 0))
 
     def compose(self) -> ComposeResult:
         with Vertical(id="settings-box", classes="modal"):
@@ -53,21 +54,21 @@ class SettingsScreen(ModalScreen[Settings | None]):
 
     def _draw(self) -> None:
         out = Text()
-        out.append("Settings\n", style=f"bold {ACCENT}")
-        out.append("Bot styles and solver apply from the next hand.\n\n", style=DIM)
+        out.append("Settings\n", style=f"bold {th.ACCENT}")
+        out.append("Bot styles and solver apply from the next hand.\n\n", style=th.DIM)
         for r, (label, opts, i) in enumerate(self.rows):
             if r == len(self.s.styles):
                 out.append("\n")
             cur = r == self.cursor
-            out.append("❯ " if cur else "  ", style=ACCENT)
-            out.append(f"{label:<12}", style=f"bold {ACCENT}" if cur else TEXT)
+            out.append("❯ " if cur else "  ", style=th.ACCENT)
+            out.append(f"{label:<12}", style=f"bold {th.ACCENT}" if cur else th.TEXT)
             if len(opts) > 1:
-                out.append("‹ " if cur else "  ", style=DIM)
-            out.append(opts[i], style=f"bold {ACCENT}" if cur else TEXT)
+                out.append("‹ " if cur else "  ", style=th.DIM)
+            out.append(opts[i], style=f"bold {th.ACCENT}" if cur else th.TEXT)
             if len(opts) > 1:
-                out.append(" ›" if cur else "", style=DIM)
+                out.append(" ›" if cur else "", style=th.DIM)
             out.append("\n")
-        out.append("\n↑↓ move   ←→ change   enter save   esc cancel", style=DIM)
+        out.append("\n↑↓ move   ←→ change   enter save   esc cancel", style=th.DIM)
         self.query_one("#settings-body", Static).update(out)
 
     def action_move(self, d: int) -> None:
@@ -86,4 +87,5 @@ class SettingsScreen(ModalScreen[Settings | None]):
         n = len(self.s.styles)
         styles = [self.value(i) for i in range(n)]
         solver = self.solver_ok and self.value(n) == "on"
-        self.dismiss(Settings(styles, solver, self.value(n + 1), self.value(n + 2) == "4-colour", self.value(n + 3)))
+        self.dismiss(Settings(styles, solver, self.value(n + 1), self.value(n + 2) == "4-colour", self.value(n + 3),
+                              theme=self.value(n + 4)))

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Callable
 
 from rich.style import Style
 from rich.text import Text
 
-from .theme import (ACCENT, BACK_EDGE, BACK_FILL, BACK_MARK, BAD, BG, DIM, GHOST, GOOD, OUTLINE, PANEL,  # noqa: F401
-                    SUIT_BLACK, SUIT_RED, TEXT, suit_color)
+from . import theme as th
+
 
 SUIT_SYM = {"s": "♠", "h": "♥", "d": "♦", "c": "♣"}
 CARD_W, CARD_H = 5, 4
@@ -49,27 +49,99 @@ def set_deck(four_color: bool) -> None:
 
 
 def _suit_color(s: str) -> str:
-    return suit_color(s, FOUR_COLOR)
+    return th.suit_color(s, FOUR_COLOR)
+
+
+# ---------------------------------------------------------------- cards (one implementation, every size)
+_BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+Pixel = Callable[[int, int], "str | None"]   # (x, y) in half-cell pixels -> colour or None (transparent)
+
+
+def _ramp(cols: list[str], t: float, x: int, y: int) -> str:
+    """Ordered-dither between flat colours (t in 0..1)."""
+    t = max(0.0, min(0.999, t)) * (len(cols) - 1)
+    i = int(t)
+    return cols[i + 1] if t - i > (_BAYER[y % 4][x % 4] + 0.5) / 16 else cols[i]
+
+
+def pixel_lines(w: int, h: int, px: Pixel) -> list[Text]:
+    """Render a w x 2h pixel function as h rows of half-block cells (None = see-through)."""
+    out = []
+    for j in range(h):
+        t = Text(no_wrap=True)
+        for x in range(w):
+            top, bot = px(x, 2 * j), px(x, 2 * j + 1)
+            if top is None and bot is None:
+                t.append(" ")
+            elif bot is None:
+                t.append("▀", Style(color=top))
+            elif top is None:
+                t.append("▄", Style(color=bot))
+            elif top == bot:
+                t.append(" ", Style(bgcolor=top))
+            else:
+                t.append("▀", Style(color=top, bgcolor=bot))
+        out.append(t)
+    return out
+
+
+def back_pixel(x: int, y: int, w: int, hp: int) -> str:
+    """The active theme's card-back pattern at pixel (x, y) of a w x hp back."""
+    t, kind = th.TOKENS, th.LOOK.back
+    if kind == "moon":       # Hiroshige night: sky graded down, a washi moon upper right
+        if ((x - (w - 1) * 0.68) ** 2 + (y - hp * 0.3) ** 2) ** 0.5 < 1.25:
+            return t["back_c"]
+        return _ramp([t["back_a"], t["back_fill"], t["back_b"]], y / max(1, hp - 1), x, y)
+    if x in (0, w - 1) or y in (0, hp - 1):  # lattice: framed, light diagonal lattice
+        return t["back_c"]
+    return t["back_b"] if (x + y) % 3 == 0 or (x - y) % 3 == 0 else t["back_a"]
+
+
+def card_face(card: str | None, w: int, h: int, back: bool = False, ghost: bool = False) -> list[Text]:
+    """A filled, square card w x h cells in the active look.
+    inset: half a cell of felt shows above and below (½-block rows); block: every cell is card."""
+    t = th.TOKENS
+    inset = th.LOOK.card == "inset"
+    p0, p1 = (1, 2 * h - 1) if inset else (0, 2 * h)          # card pixel rows [p0, p1)
+    if back and th.LOOK.back == "tile":                         # ledger: ▚▞ glyph tile on ink
+        st = Style(color=t["back_b"], bgcolor=t["back_a"])
+        return [Text("".join("▚▞"[(i + j) % 2] for i in range(w)), style=st) for j in range(h)]
+    if back:
+        return pixel_lines(w, h, lambda x, y: back_pixel(x, y - p0, w, p1 - p0) if p0 <= y < p1 else None)
+    if ghost or not card:
+        return pixel_lines(w, h, lambda x, y: t["slot"] if p0 <= y < p1 else None)
+    rows = pixel_lines(w, h, lambda x, y: t["card"] if p0 <= y < p1 else None)
+    r, s = ("10" if card[0] == "T" else card[0]), card[1]
+    ink = Style(color=th.card_ink(s, FOUR_COLOR), bgcolor=t["card"], bold=True)
+    paper = Style(bgcolor=t["card"])
+    r0, r1 = (1, h - 2) if inset else (0, h - 1)
+
+    marks: dict[int, list[tuple[int, str]]] = {}
+
+    def put(row: int, x: int, txt: str) -> None:
+        marks.setdefault(row, []).append((x, txt))
+
+    if r1 - r0 >= 2:
+        put(r0, 1, r)
+        put((r0 + r1) // 2, w // 2, SUIT_SYM[s])
+        put(r1, w - 1 - len(r), r)
+    else:                                                       # tiny inset card: two content rows
+        put(r0, 1, r + SUIT_SYM[s])
+        put(r1, w - 2, SUIT_SYM[s])
+    for row, items in marks.items():                            # content rows are solid paper with ink marks
+        plain = [" "] * w
+        for x, txt in items:
+            plain[x:x + len(txt)] = list(txt)
+        line = Text("".join(plain), style=paper, no_wrap=True)
+        for x, txt in items:
+            line.stylize(ink, x, x + len(txt))
+        rows[row] = line
+    return rows
 
 
 def card_lines(card: str | None, back: bool = False, ghost: bool = False) -> list[Text]:
-    """A thin-outline card as 4 text rows of width 5. Backs: plain panel fill, outline, small centre mark."""
-    if back:
-        e = Style(color=BACK_EDGE, bgcolor=BACK_FILL)
-        m = Style(color=BACK_MARK, bgcolor=BACK_FILL)
-        return [Text("╭───╮", style=e), Text.assemble(("│", e), ("   ", m), ("│", e)),
-                Text.assemble(("│", e), (" ◆ ", m), ("│", e)), Text("╰───╯", style=e)]
-    if ghost or not card:
-        d = Style(color=GHOST)
-        return [Text("╭╌╌╌╮", style=d), Text("╎   ╎", style=d), Text("╎   ╎", style=d), Text("╰╌╌╌╯", style=d)]
-    r, s = card[0], card[1]
-    r = "10" if r == "T" else r
-    o = Style(color=OUTLINE)
-    ink = Style(color=_suit_color(s), bold=True)
-    return [Text("╭───╮", style=o),
-            Text.assemble(("│", o), (r.ljust(3), ink), ("│", o)),
-            Text.assemble(("│", o), (f" {SUIT_SYM[s]} ", ink), ("│", o)),
-            Text("╰───╯", style=o)]
+    """Small card: 5 x 4 cells."""
+    return card_face(card, CARD_W, CARD_H, back=back, ghost=ghost)
 
 
 def hjoin(blocks: list[list[Text]], sep: str = " ") -> list[Text]:
@@ -212,36 +284,36 @@ def describe_event(e: dict[str, Any], names: list[str], bb: int = 100, hero: int
         who = "You" if e["seat"] == hero else names[e["seat"]]
         k = e["kind"]
         out = Text()
-        out.append(f"{who:<7}", style="bold " + (ACCENT if e["seat"] == hero else TEXT))
+        out.append(f"{who:<7}", style="bold " + (th.ACCENT if e["seat"] == hero else th.TEXT))
         if k == "fold":
-            out.append("folds", style=DIM)
+            out.append("folds", style=th.DIM)
         elif k == "check":
-            out.append("checks", style=TEXT)
+            out.append("checks", style=th.TEXT)
         elif k == "call":
             out.append(f"calls {fmt_bb(e['amount'] - 0 if False else e['to_call_before'], bb)}bb"
-                       if e["to_call_before"] else "calls", style=GOOD)
+                       if e["to_call_before"] else "calls", style=th.GOOD)
             if e["stack_after"] == 0:
-                out.append(" all-in", style="bold " + TEXT)
+                out.append(" all-in", style="bold " + th.TEXT)
         else:
             verb = "bets" if e["to_call_before"] == 0 else "raises to"
-            out.append(f"{verb} {fmt_bb(e['amount'], bb)}bb", style="bold " + TEXT)
+            out.append(f"{verb} {fmt_bb(e['amount'], bb)}bb", style="bold " + th.TEXT)
             if e["stack_after"] == 0:
-                out.append(" all-in", style="bold " + TEXT)
+                out.append(" all-in", style="bold " + th.TEXT)
         return out
     if t == "StreetDealt":
-        out = Text(f"{street_name(e['street']):<7}", style="bold " + DIM)
+        out = Text(f"{street_name(e['street']):<7}", style="bold " + th.DIM)
         out.append_text(cards_plain(e["board"]))
         return out
     if t == "Showdown":
         who = "You" if e["seat"] == hero else names[e["seat"]]
-        out = Text(f"{who:<7}", style="bold " + TEXT)
+        out = Text(f"{who:<7}", style="bold " + th.TEXT)
         out.append("shows ")
         out.append_text(cards_plain(e["cards"]))
-        out.append(f"  {e['hand_desc']}", style=DIM)
+        out.append(f"  {e['hand_desc']}", style=th.DIM)
         return out
     if t == "PotAwarded":
         who = "You" if e["seat"] == hero else names[e["seat"]]
-        return Text(f"{who:<7}wins {fmt_bb(e['amount'], bb)}bb", style="bold " + TEXT)
+        return Text(f"{who:<7}wins {fmt_bb(e['amount'], bb)}bb", style="bold " + th.TEXT)
     return None
 
 

@@ -24,7 +24,8 @@ def test_parse_bb():
 def test_card_text():
     a, t = card_text("As").plain, card_text("Th").plain
     assert "A" in a and "♠" in a and "10" in t and "♥" in t and len(a.split("\n")) == 4
-    assert "◆" in card_text(None, back=True).plain
+    back = card_text(None, back=True)
+    assert len(back.plain.split("\n")) == 4 and "A" not in back.plain
 
 
 def _hist():
@@ -186,10 +187,63 @@ def test_table_layout_geometry_and_scene():
         assert c[1][1] > c[2][1] > c[3][1] and c[5][1] > c[4][1]       # clockwise from bottom-left upward
     assert braille_ellipse(40, 12, 19.5, 5.5, 15, 4)
     face = [t.plain for t in big_card("Ts", 7, 5)]
-    assert len(face) == 5 and all(len(r) == 7 for r in face) and face[1].startswith("│10") and "♠" in face[2]
+    assert len(face) == 5 and all(len(r) == 7 for r in face) and face[1].startswith(" 10") and "♠" in face[2]
     assert all(len(t.plain) == 6 for t in big_card(None, 6, 5, back=True))
     st = table_state(_hist()["events"], 0, hero=0)
     for w, h in [(78, 22), (120, 30), (60, 17)]:
         rows = render_scene(st, w, h, thinking=2, acting=0).text_rows()
         assert len(rows) == h and all(len(r) == w for r in rows)
         assert "You" in "".join(rows) and "pot" in "".join(rows)
+
+
+def test_themes_switch_and_render():
+    from rich.style import Style
+    from tinyfelt.tui import theme
+    from tinyfelt.tui.render import card_face
+    from tinyfelt.tui.table_layout import render_scene
+    keys = set(theme.THEMES["ukiyo"])
+    assert all(set(t) == keys for t in theme.THEMES.values())          # every look defines every token
+    assert set(theme.LOOKS) == set(theme.THEMES) and theme.DEFAULT_THEME in theme.THEMES
+    st = table_state(_hist()["events"], hero=0)                          # full hand: hole cards + board dealt
+    try:
+        for name in theme.THEME_NAMES:
+            assert theme.set_theme(name) == name
+            assert theme.ACCENT == theme.TOKENS["accent"] == theme.THEMES[name]["accent"]
+            assert theme.css_variables()["t-bg"] == theme.THEMES[name]["bg"]
+            for args in [("As", 7, 5), ("Th", 5, 4), (None, 7, 5, True), (None, 5, 4, False, True)]:
+                lines = card_face(*args)
+                assert len(lines) == args[2] and all(l.cell_len == args[1] for l in lines)
+            cv = render_scene(st, 100, 28, acting=0)
+            bgs = {c[1].bgcolor.name for row in cv.rows for c in row if isinstance(c[1], Style) and c[1].bgcolor}
+            rims = {theme.TOKENS[tok] for _, tok in theme.LOOK.rim}
+            assert rims <= bgs and (theme.TOKENS["felt"] in bgs)             # ledger: no rim, felt is the page
+            assert theme.TOKENS["card"] in bgs                               # filled card faces
+        assert theme.set_theme("nope") == theme.DEFAULT_THEME
+    finally:
+        theme.set_theme(theme.DEFAULT_THEME)
+
+
+def test_live_theme_switch_and_settings_row():
+    from tinyfelt.tui import theme
+
+    async def run():
+        app = PokerApp(Settings(speed="instant", solver=False, theme="arcade"), seed=2, save_dir=None,
+                       use_solver=False, persist=False)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            assert app.look == "arcade" and app.get_css_variables()["t-bg"] == theme.THEMES["arcade"]["bg"]
+            assert app.screen.styles.background.hex.lower() == theme.THEMES["arcade"]["bg"]   # applied, not just set
+            app.set_look("ledger")
+            await pilot.pause()
+            assert theme.NAME == "ledger" and app.get_css_variables()["t-bg"] == theme.THEMES["ledger"]["bg"]
+            assert app.screen.styles.background.hex.lower() == theme.THEMES["ledger"]["bg"]
+            got = []
+            sc = SettingsScreen(Settings(solver=False, theme="ledger"), False)
+            await app.push_screen(sc, got.append)
+            await pilot.press(*["down"] * 9, "right", "enter")             # last row = Style, ledger -> arcade
+            await pilot.pause()
+        assert got[0].theme == "arcade"
+    try:
+        asyncio.run(run())
+    finally:
+        theme.set_theme(theme.DEFAULT_THEME)

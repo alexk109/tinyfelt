@@ -13,7 +13,8 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 DEFAULT_MIX = ["rec", "fish", "reg", "rec", "pro"]
-CARD_BACKS = ["harlequin", "checker", "monogram", "plain"]
+CARD_BACKS = ["style", "harlequin", "checker", "monogram", "plain"]   # style = the theme's own back
+THEMES = ["arcade", "ukiyo", "ledger"]
 
 DEFAULT_TOML = """\
 # tinyfelt config. Uncomment and edit values; CLI flags override these.
@@ -27,7 +28,8 @@ DEFAULT_TOML = """\
 # solver = true           # use the solver for bots/review
 # solver_path = ""        # path to solver-cli binary ("" = default build)
 # four_color = true       # 4-colour deck (false = 2-colour)
-# card_back = "harlequin" # harlequin|checker|monogram|plain
+# theme = "ukiyo"        # look: arcade|ukiyo|ledger
+# card_back = "style"     # style (the theme's own)|harlequin|checker|monogram|plain
 # db_path = ""            # sqlite db ("" = <home>/trainer.db)
 # rake_pct = 0.0          # rake percent (unused for now)
 # rake_cap = 0            # rake cap in chips (unused for now)
@@ -62,7 +64,8 @@ class Config:
     solver: bool = True
     solver_path: str = ""
     four_color: bool = True
-    card_back: str = "harlequin"
+    card_back: str = "style"
+    theme: str = "ukiyo"
     db_path: str = ""
     rake_pct: float = 0.0
     rake_cap: int = 0

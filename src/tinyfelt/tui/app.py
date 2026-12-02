@@ -14,9 +14,9 @@ from textual.widgets import Footer, Input, Static
 from tinyfelt.engine.hand import Action
 from tinyfelt.solver.client import SolverClient
 
+from . import theme as th
 from .controller import LocalController
 from .driver import HERO, Settings
-from .theme import ACCENT, ACCENT2, BAD, DIM, TEXT, css_vars
 from .logo import set_card_back
 from .render import (set_deck, cards_plain, describe_event, fmt_bb, hero_result, parse_bb, preset_sizes, table_state)
 from .replay import HistoryScreen
@@ -28,15 +28,15 @@ from .widgets import ActionBar, LogPanel, Preset, StatsTable, TableView, WinBann
 BIG_WIN_BB = 10  # hero net win (bb) that triggers the WinBanner
 
 HELP = f"""\
-[b {ACCENT}]tinyfelt[/]
+[b {th.ACCENT}]tinyfelt[/]
 
-[{DIM}]acting[/]
+[{th.DIM}]acting[/]
   ← → ↑ ↓   move highlight        Enter   confirm
   f fold    c / x check or call   r raise (r again: custom amount)
   1-5       bet presets (⅓ ½ ¾ pot all-in; preflop 2.5x 3x 4x pot all-in)
   Enter / Space   next hand
 
-[{DIM}]screens[/]
+[{th.DIM}]screens[/]
   h  hand history → Enter to replay (← → step, v review hand)
   v  session review (EV loss, leaks)
   s  settings (bot styles, solver, speed)
@@ -139,10 +139,10 @@ class TableScreen(Screen):
         self.thinking = None
         log = self.query_one("#log", LogPanel)
         log.clear()
-        log.line(Text(f"Hand {self.hand_no}", style=f"bold {ACCENT}"))
+        log.line(Text(f"Hand {self.hand_no}", style=f"bold {th.ACCENT}"))
         hole = next(e["cards"] for e in self.events if e["type"] == "HoleCardsDealt" and e["seat"] == HERO)
         pos = self.events[0]["seats"][HERO]["position"]
-        log.line(Text.assemble("You hold ", cards_plain(hole), (f"  ({pos})", DIM)))
+        log.line(Text.assemble("You hold ", cards_plain(hole), (f"  ({pos})", th.DIM)))
         self.query_one("#actions", ActionBar).reset()
         self.query_one("#custom").display = False
         self._redraw()
@@ -154,8 +154,8 @@ class TableScreen(Screen):
 
     def _header(self) -> None:
         net = sum(hero_result(h) for h in self.ctl.histories())
-        t = Text.assemble(("◆ ", ACCENT), ("tinyfelt", f"bold {TEXT}"),
-                          (f"    hand {self.hand_no}  ·  you {fmt_bb(net, 100, signed=True)} bb", DIM))
+        t = Text.assemble(("◆ ", th.ACCENT), ("tinyfelt", f"bold {th.TEXT}"),
+                          (f"    hand {self.hand_no}  ·  you {fmt_bb(net, 100, signed=True)} bb", th.DIM))
         self.query_one("#header", Static).update(t)
 
     def _apply(self, e: dict[str, Any]) -> None:
@@ -172,7 +172,7 @@ class TableScreen(Screen):
         r = m["net"][str(HERO)]
         self.query_one("#log", LogPanel).line(
             Text(f"You {fmt_bb(r, 100, signed=True)}bb",
-                 style="bold " + (ACCENT2 if r > 0 else BAD if r < 0 else DIM)), gap=True)
+                 style="bold " + (th.ACCENT2 if r > 0 else th.BAD if r < 0 else th.DIM)), gap=True)
         if r >= BIG_WIN_BB * 100:
             self.query_one("#win", WinBanner).flash(f"{fmt_bb(r, 100, signed=True)}bb")
         self.query_one("#stats", StatsTable).refresh_stats(self.names, m["stats"])
@@ -307,12 +307,15 @@ class TableScreen(Screen):
                 self.ctl.set_settings({"styles": res.styles, "solver": res.solver, "speed": res.speed})
                 set_deck(res.four_color)
                 set_card_back(res.card_back)
+                if res.theme != self.app.look:
+                    self.app.set_look(res.theme)
                 self.app.four_color = res.four_color
                 self.app.card_back = res.card_back
                 self.app.persist_settings(res)
                 self._redraw()
                 self.notify("Settings apply from the next hand")
-        self.app.push_screen(SettingsScreen(Settings(d["styles"], d["solver"], d["speed"], self.app.four_color, self.app.card_back),
+        self.app.push_screen(SettingsScreen(Settings(d["styles"], d["solver"], d["speed"], self.app.four_color, self.app.card_back,
+                                                     theme=self.app.look),
                                             self.ctl.capabilities()["solver"]), done)
 
     def action_help(self) -> None:
@@ -323,7 +326,7 @@ class TableScreen(Screen):
         s.display = not s.display
 
 
-CSS = css_vars() + """
+CSS = """
 Screen { background: $t-bg; color: $t-text; }
 #head { height: auto; padding: 1 2 0 2; }
 #header { height: 1; width: 1fr; margin-top: 0; }
@@ -380,10 +383,12 @@ class PokerApp(App[None]):
                  use_solver: bool = True, controller: Any = None, splash: bool = False,
                  persist: bool = True) -> None:
         """seed None = random. save_dir = optional jsonl export. persist: write settings-screen changes to config.toml."""
+        settings = settings or Settings()
+        look = th.set_theme(settings.theme)   # before super().__init__: Textual reads CSS variables there
         super().__init__()
+        self.look = look
         self.splash = splash
         self.persist = persist
-        settings = settings or Settings()
         self.four_color = settings.four_color
         self.card_back = settings.card_back
         set_deck(self.four_color)
@@ -392,6 +397,17 @@ class PokerApp(App[None]):
         self.solver_ok = bool(self.controller.capabilities()["solver"])
         self._review_client: SolverClient | None = None
         self.review_cache: dict[int, Any] = {}
+
+    def get_css_variables(self) -> dict[str, str]:
+        return {**super().get_css_variables(), **th.css_variables()}
+
+    def set_look(self, name: str) -> None:
+        """Switch theme live: tokens for Rich rendering + CSS variables, then repaint."""
+        self.look = th.set_theme(name)
+        self.refresh_css(animate=False)
+        self.screen.refresh(layout=True)
+        for w in self.screen.query("*"):
+            w.refresh()
 
     def on_mount(self) -> None:
         self.push_screen(SplashScreen() if self.splash else TableScreen())
@@ -408,7 +424,8 @@ class PokerApp(App[None]):
             return
         from tinyfelt.config import save_config_values
         save_config_values({"difficulty": "mixed", "mix": list(s.styles), "solver": s.solver, "speed": s.speed,
-                            "four_color": s.four_color, "card_back": s.card_back})
+                            "four_color": s.four_color, "card_back": s.card_back,
+                            "theme": s.theme})
 
     def review_client(self) -> SolverClient:
         if self._review_client is None:

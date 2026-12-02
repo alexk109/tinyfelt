@@ -38,16 +38,16 @@ def load_art(name: str) -> list[Text] | None:
         return None
 
 
-# ---- card backs (setting: harlequin | checker | monogram | plain)
+# ---- card backs (setting: style | harlequin | checker | monogram | plain)
 BACK_SIZES = {"small": (5, 4), "medium": (7, 5), "large": (7, 5)}   # (w, h) cells per asset name
 _BACK_PREFIX = {"harlequin": "cardback", "checker": "cardback_checker", "monogram": "cardback_monogram"}
-_back_style = "harlequin"
+_back_style = "style"     # "style" = the active theme's own back (drawn procedurally, no asset)
 _back_cache: dict[str, list[Text] | None] = {}
 
 
 def set_card_back(style: str) -> None:
     global _back_style
-    _back_style = style if style in _BACK_PREFIX or style == "plain" else "harlequin"
+    _back_style = style if style in _BACK_PREFIX or style == "plain" else "style"
 
 
 def get_card_back() -> str:

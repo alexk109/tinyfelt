@@ -53,10 +53,12 @@ def test_home_env_precedence(monkeypatch, tmp_path):
 def test_config_defaults_and_save_keeps_comments(tmp_path):
     p = tmp_path / "c.toml"
     c = load_config(p)
-    assert c.card_back == "harlequin" and c.four_color and len(c.styles) == 5
-    save_config_values({"card_back": "checker", "mix": ["fish"] * 5, "speed": "fast", "difficulty": "mixed"}, p)
+    assert c.card_back == "style" and c.theme == "ukiyo" and c.four_color and len(c.styles) == 5
+    save_config_values({"card_back": "checker", "mix": ["fish"] * 5, "speed": "fast", "difficulty": "mixed",
+                        "theme": "ledger"}, p)
     c = load_config(p)
-    assert c.card_back == "checker" and c.styles == ["fish"] * 5 and c.speed == "fast"
+    assert c.card_back == "checker" and c.styles == ["fish"] * 5 and c.speed == "fast" and c.theme == "ledger"
+    assert Settings.from_config(c).theme == "ledger"
     assert "# stack_bb" in p.read_text() and "# four_color" in p.read_text()
     assert Settings.from_config(c).card_back == "checker"
     assert Config(difficulty="pro").styles == ["pro"] * 5
@@ -94,6 +96,6 @@ def test_card_back_setting():
         set_card_back("plain")
         assert card_back_art(7, 5) is None
         set_card_back("bogus")
-        assert get_card_back() == "harlequin"
+        assert get_card_back() == "style" and card_back_art(7, 5) is None   # style = the theme's own back
     finally:
-        set_card_back("harlequin")
+        set_card_back("style")

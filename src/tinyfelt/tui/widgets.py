@@ -10,7 +10,7 @@ from textual.strip import Strip
 from textual.widget import Widget
 from textual.widgets import DataTable, RichLog, Static
 
-from .theme import ACCENT, ACCENT2, BAD, DIM, FAINT, GOOD, SHIMMER, TEXT, WIN
+from . import theme as th
 from .table_layout import Canvas, render_scene
 from .render import (SeatState, TableState, card_lines, cards_lines, fmt_bb, hjoin)
 
@@ -93,23 +93,23 @@ class ActionBar(Static):
     def render(self) -> Text:
         out = Text()
         if not self.row1:
-            out.append(self.message, style=DIM)
+            out.append(self.message, style=th.DIM)
             return out
         for i, (k, label) in enumerate(self.row1):
             sel = i == self.sel1 and self.row == 0
-            out.append("❯ " if sel else "  ", style=ACCENT)
-            out.append(label, style=f"bold {ACCENT}" if sel else (TEXT if i == self.sel1 else DIM))
+            out.append("❯ " if sel else "  ", style=th.ACCENT)
+            out.append(label, style=f"bold {th.ACCENT}" if sel else (th.TEXT if i == self.sel1 else th.DIM))
             out.append("     ")
         out.append("\n\n")
         if self.raise_selected:
             out.append("  ")
             for i, p in enumerate(self.presets):
                 sel = self.row == 1 and i == self.sel2
-                out.append(f"{p.key} ", style=DIM)
-                out.append(p.text, style=f"bold {ACCENT} underline" if sel else TEXT)
+                out.append(f"{p.key} ", style=th.DIM)
+                out.append(p.text, style=f"bold {th.ACCENT} underline" if sel else th.TEXT)
                 out.append("   ")
             sel = self.row == 1 and self.sel2 >= len(self.presets)
-            out.append("custom", style=f"bold {ACCENT} underline" if sel else TEXT)
+            out.append("custom", style=f"bold {th.ACCENT} underline" if sel else th.TEXT)
         return out
 
 
@@ -135,7 +135,7 @@ class StatsTable(DataTable):
             return "-" if x is None else f"{x * 100:.0f}"
         for s, name in enumerate(names):
             d = stats.get(str(s)) or stats.get(s)
-            label = Text("You" if s == hero else name, style=ACCENT if s == hero else TEXT)
+            label = Text("You" if s == hero else name, style=th.ACCENT if s == hero else th.TEXT)
             if not d:
                 self.add_row(label, "-", "-", "-", "-")
                 continue
@@ -210,7 +210,7 @@ class WinBanner(Static):
 
     def flash(self, text: str, hold: float = 0.7, fade: float = 0.3) -> None:
         big = "  ".join(text)
-        self.update(Text(big, style="bold " + WIN, justify="center"))
+        self.update(Text(big, style="bold " + th.WIN, justify="center"))
         self.styles.animate("opacity", 1.0, duration=0)  # reset
         self.styles.opacity = 1.0
         self.display = True

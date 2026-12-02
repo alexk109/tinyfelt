@@ -8,12 +8,13 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
 from textual.widgets import Static
 
+from . import theme as th
 from .logo import load_art, load_logo
-from .render import ACCENT, DIM, TEXT, cards_lines
+from .render import cards_lines
 
 
 def wordmark() -> list[Text]:
-    return [Text.assemble(("◆  ", ACCENT), ("t i n y f e l t", f"bold {TEXT}"))]
+    return [Text.assemble(("◆  ", th.ACCENT), ("t i n y f e l t", f"bold {th.TEXT}"))]
 
 
 class SplashScreen(Screen):
@@ -33,7 +34,7 @@ class SplashScreen(Screen):
             else:
                 yield Static(Text("\n").join(cards_lines(None, back=3, sep="  ")), id="splash-logo")
             yield Static(Text("\n").join(wordmark()), id="splash-title")
-            yield Static(Text.assemble(("❯ ", ACCENT), ("start", f"bold {ACCENT}"), ("     enter", DIM)),
+            yield Static(Text.assemble(("❯ ", th.ACCENT), ("start", f"bold {th.ACCENT}"), ("     enter", th.DIM)),
                          id="splash-go")
 
     def action_start(self) -> None:

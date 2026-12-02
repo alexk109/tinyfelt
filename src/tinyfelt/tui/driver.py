@@ -32,15 +32,16 @@ class Settings:
     solver: bool = True
     speed: str = "normal"
     four_color: bool = True
-    card_back: str = "harlequin"
+    card_back: str = "style"
     stack: int = 10000
     bb: int = 100
     solver_path: str = ""
+    theme: str = "ukiyo"             # look: arcade | ukiyo | ledger
 
     @classmethod
     def from_config(cls, cfg: Any) -> "Settings":
         return cls(cfg.styles, cfg.solver, cfg.speed if cfg.speed in SPEEDS else "normal", cfg.four_color,
-                   cfg.card_back, cfg.stack, cfg.bb, cfg.solver_path)
+                   cfg.card_back, cfg.stack, cfg.bb, cfg.solver_path, cfg.theme)
 
     @property
     def delay(self) -> float:

@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from tinyfelt.config import CARD_BACKS, load_config
+from tinyfelt.config import CARD_BACKS, THEMES, load_config
 
 from .driver import SPEEDS, STYLES, Settings
 
@@ -55,6 +55,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--speed", choices=list(SPEEDS), default=None, help="bot speed")
     ap.add_argument("--stack-bb", type=int, default=None, help="starting stack in big blinds")
     ap.add_argument("--card-back", choices=CARD_BACKS, default=None)
+    ap.add_argument("--theme", choices=THEMES, default=None, help="look: arcade | ukiyo | ledger")
     ap.add_argument("--export-jsonl", metavar="DIR", default=None, help="also export each session as jsonl into DIR")
     a = ap.parse_args(argv)
     s = Settings.from_config(cfg)
@@ -74,6 +75,8 @@ def main(argv: list[str] | None = None) -> None:
         s.stack = a.stack_bb * s.bb
     if a.card_back:
         s.card_back = a.card_back
+    if a.theme:
+        s.theme = a.theme
     PokerApp(s, a.seed, a.export_jsonl, s.solver, splash=True).run()
 
 
