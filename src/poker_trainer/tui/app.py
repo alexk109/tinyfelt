@@ -16,9 +16,8 @@ from poker_trainer.solver.client import SolverClient
 
 from .controller import LocalController
 from .driver import HERO, Settings
-from .logo import load_logo
 from .theme import ACCENT, ACCENT2, BAD, DIM, TEXT, css_vars
-from .render import (cards_plain, describe_event, fmt_bb, hero_result, parse_bb, preset_sizes, table_state)
+from .render import (set_deck, cards_plain, describe_event, fmt_bb, hero_result, parse_bb, preset_sizes, table_state)
 from .replay import HistoryScreen
 from .session_review import SessionReviewScreen
 from .settings import SettingsScreen
@@ -28,7 +27,7 @@ from .widgets import ActionBar, LogPanel, Preset, StatsTable, TableView, WinBann
 BIG_WIN_BB = 10  # hero net win (bb) that triggers the WinBanner
 
 HELP = f"""\
-[b {ACCENT}]poker trainer[/]
+[b {ACCENT}]tinyfelt[/]
 
 [{DIM}]acting[/]
   ← → ↑ ↓   move highlight        Enter   confirm
@@ -82,9 +81,6 @@ class TableScreen(Screen):
     # ---------------------------------------------------------------- layout
     def compose(self) -> ComposeResult:
         with Horizontal(id="head"):
-            small = load_logo("small")
-            if small:
-                yield Static(Text("\n").join(small), id="logo-small")
             yield Static(id="header")
         with Horizontal(id="main"):
             with Vertical(id="left"):
@@ -157,7 +153,7 @@ class TableScreen(Screen):
 
     def _header(self) -> None:
         net = sum(hero_result(h) for h in self.ctl.histories())
-        t = Text.assemble(("poker trainer", f"bold {TEXT}"),
+        t = Text.assemble(("◆ ", ACCENT), ("tinyfelt", f"bold {TEXT}"),
                           (f"    hand {self.hand_no}  ·  you {fmt_bb(net, 100, signed=True)} bb", DIM))
         self.query_one("#header", Static).update(t)
 
@@ -308,8 +304,11 @@ class TableScreen(Screen):
         def done(res: Settings | None) -> None:
             if res is not None:
                 self.ctl.set_settings({"styles": res.styles, "solver": res.solver, "speed": res.speed})
+                set_deck(res.four_color)
+                self.app.four_color = res.four_color
+                self._redraw()
                 self.notify("Settings apply from the next hand")
-        self.app.push_screen(SettingsScreen(Settings(d["styles"], d["solver"], d["speed"]),
+        self.app.push_screen(SettingsScreen(Settings(d["styles"], d["solver"], d["speed"], getattr(self.app, "four_color", True)),
                                             self.ctl.capabilities()["solver"]), done)
 
     def action_help(self) -> None:
@@ -324,7 +323,6 @@ CSS = css_vars() + """
 Screen { background: $t-bg; color: $t-text; }
 #head { height: auto; padding: 1 2 0 2; }
 #header { height: 1; width: 1fr; margin-top: 0; }
-#logo-small { width: auto; height: auto; margin-right: 2; }
 #main { padding: 1 2 0 2; }
 #left { width: 1fr; }
 #sidebar { width: 36; margin-left: 2; padding-left: 2; border-left: solid $t-rule; }
@@ -367,7 +365,7 @@ HelpScreen, SettingsScreen { align: center middle; background: $t-bg 70%; }
 
 
 class PokerApp(App[None]):
-    TITLE = "Poker Trainer"
+    TITLE = "tinyfelt"
     ENABLE_COMMAND_PALETTE = False
     CSS = CSS
     BINDINGS = [Binding("ctrl+q", "quit", "quit")]

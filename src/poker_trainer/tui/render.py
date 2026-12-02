@@ -10,7 +10,7 @@ from rich.style import Style
 from rich.text import Text
 
 from .theme import (ACCENT, BACK_EDGE, BACK_FILL, BACK_MARK, BAD, BG, DIM, GHOST, GOOD, OUTLINE, PANEL,  # noqa: F401
-                    SUIT_BLACK, SUIT_RED, TEXT)
+                    SUIT_BLACK, SUIT_RED, TEXT, suit_color)
 
 SUIT_SYM = {"s": "♠", "h": "♥", "d": "♦", "c": "♣"}
 CARD_W, CARD_H = 5, 4
@@ -40,8 +40,16 @@ def parse_bb(text: str, bb: int = 100) -> int | None:
     return int(d * bb)
 
 
+FOUR_COLOR = True
+
+
+def set_deck(four_color: bool) -> None:
+    global FOUR_COLOR
+    FOUR_COLOR = four_color
+
+
 def _suit_color(s: str) -> str:
-    return SUIT_RED if s in "hd" else TEXT
+    return suit_color(s, FOUR_COLOR)
 
 
 def card_lines(card: str | None, back: bool = False, ghost: bool = False) -> list[Text]:

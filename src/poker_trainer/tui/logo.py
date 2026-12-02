@@ -20,7 +20,11 @@ def _color(c: object) -> str | None:
 
 
 def load_logo(size: str) -> list[Text] | None:
-    path = ASSETS / f"logo_{size}.json"
+    return load_art(f"logo_{size}")
+
+
+def load_art(name: str) -> list[Text] | None:
+    path = ASSETS / f"{name}.json"
     try:
         data = json.loads(path.read_text())
         lines: list[Text] = []

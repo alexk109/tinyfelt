@@ -34,6 +34,7 @@ class SettingsScreen(ModalScreen[Settings | None]):
                           0 if (self.s.solver and solver_ok) else (1 if solver_ok else 0)))
         speeds = list(SPEEDS)
         self.rows.append(("Bot speed", speeds, speeds.index(self.s.speed) if self.s.speed in speeds else 2))
+        self.rows.append(("Card deck", ["4-colour", "2-colour"], 0 if self.s.four_color else 1))
 
     def compose(self) -> ComposeResult:
         with Vertical(id="settings-box", classes="modal"):
@@ -81,4 +82,4 @@ class SettingsScreen(ModalScreen[Settings | None]):
         n = len(self.s.styles)
         styles = [self.value(i) for i in range(n)]
         solver = self.solver_ok and self.value(n) == "on"
-        self.dismiss(Settings(styles, solver, self.value(n + 1)))
+        self.dismiss(Settings(styles, solver, self.value(n + 1), self.value(n + 2) == "4-colour"))

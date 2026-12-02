@@ -13,7 +13,7 @@ from .render import ACCENT, DIM, TEXT, cards_lines
 
 
 def wordmark() -> list[Text]:
-    return [Text("p o k e r   t r a i n e r", style=f"bold {TEXT}")]
+    return [Text.assemble(("◆  ", ACCENT), ("t i n y f e l t", f"bold {TEXT}"))]
 
 
 class SplashScreen(Screen):
@@ -26,8 +26,7 @@ class SplashScreen(Screen):
                 yield Static(Text("\n").join(logo), id="splash-logo")
             else:
                 yield Static(Text("\n").join(cards_lines(None, back=3, sep="  ")), id="splash-logo")
-            yield Static(Text("\n").join(wordmark()) if not logo else Text(""), id="splash-title")
-            yield Static(Text("a quiet table for getting better.", style=DIM), id="splash-tag")
+            yield Static(Text("\n").join(wordmark()), id="splash-title")
             yield Static(Text.assemble(("❯ ", ACCENT), ("start", f"bold {ACCENT}"), ("     enter", DIM)),
                          id="splash-go")
 

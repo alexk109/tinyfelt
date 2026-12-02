@@ -171,3 +171,25 @@ def test_theme_tokens_and_win_banner():
             await pilot.pause(0.6)
             assert not w.display
     asyncio.run(run())
+
+
+def test_table_layout_geometry_and_scene():
+    from poker_trainer.tui.table_layout import (big_card, braille_ellipse, render_scene, seat_angles,
+                                                seat_centres)
+    assert seat_angles(6) == [90, 150, 210, 270, 330, 30]
+    for w, h in [(78, 22), (110, 26), (150, 40)]:
+        sizes = [(15, 7)] + [(19, 6)] * 5
+        c, (cx, cy, rx, ry) = seat_centres(w, h, sizes)
+        assert abs(c[0][0] - cx) <= 0.5 and c[0][1] > c[3][1]          # hero bottom centre, seat 3 top
+        for a, b in ((1, 5), (2, 4)):                                   # left/right mirror
+            assert abs((c[a][0] - cx) + (c[b][0] - cx)) <= 1 and c[a][1] == c[b][1]
+        assert c[1][1] > c[2][1] > c[3][1] and c[5][1] > c[4][1]       # clockwise from bottom-left upward
+    assert braille_ellipse(40, 12, 19.5, 5.5, 15, 4)
+    face = [t.plain for t in big_card("Ts", 7, 5)]
+    assert len(face) == 5 and all(len(r) == 7 for r in face) and face[1].startswith("│10") and "♠" in face[2]
+    assert all(len(t.plain) == 6 for t in big_card(None, 6, 5, back=True))
+    st = table_state(_hist()["events"], 0, hero=0)
+    for w, h in [(78, 22), (120, 30), (60, 17)]:
+        rows = render_scene(st, w, h, thinking=2, acting=0).text_rows()
+        assert len(rows) == h and all(len(r) == w for r in rows)
+        assert "You" in "".join(rows) and "pot" in "".join(rows)

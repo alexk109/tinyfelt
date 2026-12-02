@@ -31,13 +31,14 @@ class Settings:
     styles: list[str] = field(default_factory=lambda: list(DEFAULT_MIX))  # seats 1..5
     solver: bool = True
     speed: str = "normal"
+    four_color: bool = True
 
     @property
     def delay(self) -> float:
         return SPEEDS.get(self.speed, SPEEDS["normal"])
 
     def copy(self) -> "Settings":
-        return Settings(list(self.styles), self.solver, self.speed)
+        return Settings(list(self.styles), self.solver, self.speed, self.four_color)
 
 
 def profile_for(style: str):

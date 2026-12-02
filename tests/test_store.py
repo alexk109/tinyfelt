@@ -107,3 +107,17 @@ def test_config_defaults_and_overrides(tmp_path):
     c = load_config(p, difficulty="pro", bot_speed=None)
     assert c.stack_bb == 50 and not c.solver and c.difficulty == "pro" and c.bot_speed == 1.0
     assert c.resolved_db_path.name == "x.db"
+
+
+def test_store_usable_from_other_thread(tmp_path):
+    import threading
+    from poker_trainer.store import Store
+    st = Store.open(tmp_path / "t.db")
+    errs = []
+    def work():
+        try:
+            st.start_session({"x": 1})
+        except Exception as e:  # noqa: BLE001
+            errs.append(e)
+    t = threading.Thread(target=work); t.start(); t.join()
+    assert not errs and len(st.sessions()) == 1

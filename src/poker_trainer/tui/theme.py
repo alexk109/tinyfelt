@@ -5,28 +5,37 @@ module-level constants below."""
 from __future__ import annotations
 
 TOKENS: dict[str, str] = {
-    "bg": "#1b1a18",          # screen background
-    "panel": "#24221f",       # modals, card backs
-    "text": "#e6dfd2",        # primary text
-    "dim": "#77716a",         # secondary text
-    "faint": "#5e5a54",       # folded / disabled
-    "line": "#3a3631",        # input underline, scrollbars
-    "rule": "#2e2b27",        # panel dividers
-    "accent": "#e0794d",      # the one accent: where a decision lives
-    "accent2": "#9bb0a2",     # sparing secondary (spinner)
-    "good": "#9bb0a2",
-    "bad": "#b5695c",
-    "suit_red": "#c9704f",
-    "suit_black": "#e6dfd2",
-    "outline": "#8a8378",     # face-up card outline
-    "ghost": "#3f3b36",       # empty board slot
-    "back_fill": "#24221f",   # card back fill
+    "bg": "#121110",          # screen background
+    "panel": "#1a1918",       # modals, card backs
+    "text": "#f8f2e6",        # primary text
+    "dim": "#aaa397",         # secondary text
+    "faint": "#5e5952",       # folded / disabled
+    "line": "#2e2b27",        # input underline, scrollbars
+    "rule": "#262321",        # panel dividers
+    "accent": "#ff6a1f",      # the one accent: where a decision lives
+    "accent2": "#4fd0e0",     # sparing secondary (spinner)
+    "good": "#9be070",
+    "bad": "#ff4a5c",
+    "raised": "#262321",      # raised surfaces
+    "selection_bg": "#3d1c0c",
+    "suit_spade": "#f8f2e6",  # four-colour deck (default)
+    "suit_heart": "#ff4a5c",
+    "suit_diamond": "#5ba8ff",
+    "suit_club": "#6fd69a",
+    "suit_diamond_2c": "#ff4a5c",  # two-colour deck values
+    "suit_club_2c": "#f8f2e6",
+    "suit_red": "#ff4a5c",
+    "suit_black": "#f8f2e6",
+    "outline": "#aaa397",     # face-up card outline
+    "ghost": "#35322e",       # empty board slot
+    "back_fill": "#1a1918",   # card back fill
     "back_edge": "#5c5048",   # card back outline
-    "back_mark": "#8a8378",   # card back centre mark
-    "win": "#e0794d",         # WinBanner text
-    "shimmer_lo": "#5e5a54",  # "is thinking" ramp
-    "shimmer_mid": "#77716a",
-    "shimmer_hi": "#e6dfd2",
+    "back_mark": "#aaa397",   # card back centre mark
+    "win": "#ff6a1f",         # WinBanner text
+    "shimmer_lo": "#5e5952",  # "is thinking" ramp
+    "shimmer_mid": "#8a8479",
+    "shimmer_soft": "#c4bdb0",
+    "shimmer_hi": "#f8f2e6",
 }
 
 BG, PANEL, TEXT, DIM, FAINT = (TOKENS[k] for k in ("bg", "panel", "text", "dim", "faint"))
@@ -35,8 +44,16 @@ GOOD, BAD, SUIT_RED, SUIT_BLACK = (TOKENS[k] for k in ("good", "bad", "suit_red"
 OUTLINE, GHOST, BACK_FILL, BACK_EDGE, BACK_MARK = (TOKENS[k] for k in
                                                    ("outline", "ghost", "back_fill", "back_edge", "back_mark"))
 WIN = TOKENS["win"]
-SHIMMER = [TOKENS["shimmer_lo"], TOKENS["shimmer_mid"], "#a39c90", TOKENS["shimmer_hi"], "#a39c90",
+SHIMMER = [TOKENS["shimmer_lo"], TOKENS["shimmer_mid"], TOKENS["shimmer_soft"], TOKENS["shimmer_hi"], TOKENS["shimmer_soft"],
            TOKENS["shimmer_mid"]]
+
+
+DECK_4C = {"s": "suit_spade", "h": "suit_heart", "d": "suit_diamond", "c": "suit_club"}
+DECK_2C = {"s": "suit_spade", "h": "suit_heart", "d": "suit_diamond_2c", "c": "suit_club_2c"}
+
+
+def suit_color(suit: str, four_color: bool = True) -> str:
+    return TOKENS[(DECK_4C if four_color else DECK_2C)[suit]]
 
 
 def css_vars() -> str:

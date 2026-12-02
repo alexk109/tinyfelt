@@ -5,126 +5,15 @@ from dataclasses import dataclass
 from typing import Any
 
 from rich.text import Text
-from textual.containers import Grid
+from rich.segment import Segment
+from textual.strip import Strip
+from textual.widget import Widget
 from textual.widgets import DataTable, RichLog, Static
 
 from .theme import ACCENT, ACCENT2, BAD, DIM, FAINT, GOOD, SHIMMER, TEXT, WIN
+from .table_layout import Canvas, render_scene
 from .render import (SeatState, TableState, card_lines, cards_lines, fmt_bb, hjoin)
 
-SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-
-
-def shimmer(text: str, frame: int) -> Text:
-    """Quiet moment: a soft highlight drifting across dim text."""
-    out = Text()
-    ramp = SHIMMER
-    for i, ch in enumerate(text):
-        out.append(ch, style=ramp[(i - frame) % len(ramp)])
-    return out
-
-
-def center_block(lines: list[Text], width: int) -> Text:
-    w = max((l.cell_len for l in lines), default=0)
-    pad = " " * max(0, (width - w) // 2)
-    out = Text(no_wrap=True, overflow="crop")
-    for i, l in enumerate(lines):
-        if i:
-            out.append("\n")
-        out.append(pad)
-        out.append_text(l)
-    return out
-
-
-class SeatPanel(Static):
-    """One seat, almost typographic: cards (thin outline) beside three lines of text."""
-
-    def __init__(self, seat: int, **kw: Any) -> None:
-        super().__init__(**kw)
-        self.seat = seat
-        self.seat_state: SeatState | None = None
-        self.bb = 100
-        self.is_button = False
-        self.thinking = False
-        self.frame = 0
-        self.hero = False
-        self.acting = False
-
-    def on_mount(self) -> None:
-        self.set_interval(0.12, self._tick)
-
-    def _tick(self) -> None:
-        if self.thinking:
-            self.frame += 1
-            self.refresh()
-
-    def set_state(self, s: SeatState | None, bb: int, button: bool, acting: bool, thinking: bool,
-                  hero: bool, over: bool) -> None:
-        self.seat_state, self.bb, self.is_button, self.thinking, self.hero = s, bb, button, thinking, hero
-        self.acting = acting
-        self.set_class(bool(s and s.folded), "folded")
-        self.refresh()
-
-    def render(self) -> Text:
-        s = self.seat_state
-        if s is None:
-            return Text()
-        folded = s.folded
-        name = "You" if self.hero else s.name
-        l1 = Text()
-        l1.append(name, style=("bold " + ACCENT) if self.hero else (DIM if folded else "bold " + TEXT))
-        l1.append(f"  {s.position}", style=DIM)
-        if self.is_button:
-            l1.append("  ●", style=TEXT)
-        l2 = Text()
-        l2.append(f"{fmt_bb(s.stack, self.bb)}", style=DIM if folded else TEXT)
-        l2.append(" bb", style=DIM)
-        if s.bet:
-            l2.append(f"   bet {fmt_bb(s.bet, self.bb)}", style=TEXT)
-        l3 = Text()
-        if self.thinking:
-            l3.append(SPINNER[self.frame % len(SPINNER)] + " ", style=ACCENT2)
-            l3.append_text(shimmer("is thinking", self.frame))
-        elif folded:
-            l3.append("folded", style=FAINT)
-        elif s.all_in:
-            l3.append("all-in", style="bold " + TEXT)
-        elif self.acting and not self.hero:
-            l3.append("to act", style=DIM)
-        if folded:
-            cards = [Text(" " * 11) for _ in range(4)]
-        elif s.revealed and s.hole:
-            cards = cards_lines(s.hole)
-        else:
-            cards = cards_lines(None, back=2)
-        text = [l1, l2, l3, Text("")]
-        return center_block(hjoin([cards, [Text("  ")] * 4, text], sep=""), self.size.width or 30)
-
-
-class BoardView(Static):
-    """Board, pot, street, plus a one-line message."""
-
-    def __init__(self, **kw: Any) -> None:
-        super().__init__(**kw)
-        self.state: TableState | None = None
-        self.message = ""
-
-    def set_state(self, st: TableState | None, message: str = "") -> None:
-        self.state, self.message = st, message
-        self.refresh()
-
-    def render(self) -> Text:
-        st = self.state
-        if st is None:
-            return Text()
-        lines = cards_lines(st.board, pad_to=5, sep=" ")
-        info = Text()
-        info.append(f"{st.street}", style=DIM)
-        info.append("   pot ", style=DIM)
-        info.append(f"{fmt_bb(st.pot, st.bb)} bb", style="bold " + ACCENT)
-        lines += [Text(""), info]
-        if self.message:
-            lines.append(Text(self.message, style=DIM))
-        return center_block(lines, self.size.width or 30)
 
 
 @dataclass
@@ -255,39 +144,59 @@ class StatsTable(DataTable):
             self.add_row(label, pct(d["vpip"]), pct(d["pfr"]), af, bph)
 
 
-class TableView(Grid):
-    """Seats around a central board, clockwise, hero bottom centre:
-         2   3   4
-         1  board  5
-             0
-    """
+class TableView(Widget):
+    """The whole felt as one custom-rendered widget: oval rim, seats on an ellipse (hero bottom centre,
+    clockwise), board + pot in the middle, bets between seat and centre. Layout in ``table_layout``."""
 
-    ORDER = [2, 3, 4, 1, None, 5, "", 0, ""]
+    DEFAULT_CSS = "TableView { height: 1fr; width: 1fr; }"
 
-    DEFAULT_CSS = """
-    TableView { grid-size: 3 3; grid-rows: 4 1fr 4; grid-gutter: 0 0; height: 1fr; }
-    TableView BoardView { content-align: center middle; height: 100%; }
-    TableView SeatPanel { height: 4; }
-    TableView .mid { height: 100%; content-align: center middle; }
-    """
+    def __init__(self, **kw: Any) -> None:
+        super().__init__(**kw)
+        self.state: TableState | None = None
+        self.message = ""
+        self.thinking: int | None = None
+        self.acting: int | None = None
+        self.frame = 0
+        self._cache: tuple[Any, ...] | None = None
+        self._canvas: Canvas | None = None
 
-    def compose(self):
-        for s in self.ORDER:
-            if s is None:
-                yield BoardView(id="board")
-            elif s == "":
-                yield Static()
-            else:
-                yield SeatPanel(s, id=f"seat{s}", classes="seat" + (" mid" if s in (1, 5) else ""))
+    def on_mount(self) -> None:
+        self.set_interval(0.12, self._tick)
+
+    def _tick(self) -> None:
+        if self.thinking is not None:
+            self.frame += 1
+            self.refresh()
 
     def show(self, st: TableState | None, message: str = "", thinking: int | None = None,
              acting: int | None = None) -> None:
-        self.query_one(BoardView).set_state(st, message)
-        for p in self.query(SeatPanel):
-            seat = st.seats[p.seat] if st and p.seat < len(st.seats) else None
-            p.set_state(seat, st.bb if st else 100, bool(st and st.button == p.seat),
-                        acting == p.seat, thinking == p.seat, bool(st and st.hero == p.seat),
-                        bool(st and st.over))
+        self.state, self.message, self.thinking, self.acting = st, message, thinking, acting
+        self.refresh()
+
+    def _scene(self) -> Canvas:
+        w, h = self.size.width, self.size.height
+        return render_scene(self.state, w, h, self.message, self.thinking, self.acting, self.frame)
+
+    def render_lines(self, crop: Any) -> Any:
+        self._canvas = self._scene()
+        return super().render_lines(crop)
+
+    def render_line(self, y: int) -> Strip:
+        cv = self._canvas if self._canvas is not None else self._scene()
+        if y >= cv.h:
+            return Strip([])
+        segs: list[Segment] = []
+        run, style = "", None
+        for ch, st in cv.rows[y]:
+            if st is style:
+                run += ch
+            else:
+                if run:
+                    segs.append(Segment(run, style))
+                run, style = ch, st
+        if run:
+            segs.append(Segment(run, style))
+        return Strip(segs, cv.w)
 
 
 class WinBanner(Static):

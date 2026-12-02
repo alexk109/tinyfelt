@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import time
 from pathlib import Path
 from typing import Any, Iterator
@@ -88,6 +89,7 @@ def _decision_rows(h: dict[str, Any]) -> Iterator[tuple]:
 class Store:
     def __init__(self, conn: sqlite3.Connection, path: str | Path) -> None:
         self.conn, self.path = conn, path
+        self.lock = threading.RLock()  # the TUI saves hands from a worker thread
         self._migrate()
 
     @classmethod
@@ -95,7 +97,7 @@ class Store:
         if str(path) != ":memory:":
             Path(path).expanduser().parent.mkdir(parents=True, exist_ok=True)
             path = Path(path).expanduser()
-        conn = sqlite3.connect(str(path))
+        conn = sqlite3.connect(str(path), check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys=ON")
         return cls(conn, path)
@@ -182,7 +184,9 @@ class Store:
         if since is not None:
             q += " AND started_at>=?"
             args.append(since)
-        for r in self.conn.execute(q + " ORDER BY session_id, hand_no, id", args):
+        with self.lock:
+            rows = self.conn.execute(q + " ORDER BY session_id, hand_no, id", args).fetchall()
+        for r in rows:
             h = json.loads(r["history_json"])
             h["db_id"] = r["id"]
             yield h
@@ -234,3 +238,18 @@ class Store:
             self.save_hand(sid, h, started_at=ts - len(hists) + i)
         self.end_session(sid)
         return sid, len(hists)
+
+
+def _locked(fn):
+    def wrapper(self, *a, **kw):
+        with self.lock:
+            return fn(self, *a, **kw)
+    wrapper.__name__, wrapper.__doc__ = fn.__name__, fn.__doc__
+    return wrapper
+
+
+for _name in ("close", "schema_version", "start_session", "end_session", "sessions", "session_by_label",
+              "save_hand", "hand_rows", "save_review", "get_review", "import_jsonl"):
+    _fn = Store.__dict__.get(_name)
+    if callable(_fn):
+        setattr(Store, _name, _locked(_fn))

@@ -1,0 +1,20 @@
+{
+  "bg": "#121110",
+  "panel": "#1a1918",
+  "raised": "#262321",
+  "text": "#f8f2e6",
+  "dim": "#aaa397",
+  "faint": "#5e5952",
+  "accent": "#ff6a1f",
+  "accent2": "#4fd0e0",
+  "good": "#9be070",
+  "bad": "#ff4a5c",
+  "suit_spade": "#f8f2e6",
+  "suit_heart": "#ff4a5c",
+  "suit_diamond": "#5ba8ff",
+  "suit_club": "#6fd69a",
+  "selection_bg": "#3d1c0c",
+  "suit_diamond_2c": "#ff4a5c",
+  "suit_club_2c": "#f8f2e6",
+  "note": "suit_diamond/suit_club are the four-color values; *_2c are the two-color deck values"
+}
