@@ -44,5 +44,6 @@ class Bot:
                 return res
             a, info = self.post.decide(ctx)
             info["fallback"] = "solver_none"
+            info["fallback_reason"] = getattr(self.postflop_hu, "last_reason", None) or "no_spot"
             return a, info
         return self.post.decide(ctx)
