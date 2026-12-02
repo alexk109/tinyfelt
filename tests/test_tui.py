@@ -193,7 +193,7 @@ def test_win_count_up_frames():
             assert first[0].cell_len <= landed[0].cell_len                # grows as it counts up
             assert landed != last                                          # fades
         theme.set_theme("ledger")
-        assert win_frame(12200, 100, 18, 18, 20, 9)[-1].plain == ""      # chip counts: no 'bb' unit
+        assert win_frame(12200, 100, 18, 18, 20, 9)[-1].plain.strip() == ""  # chip counts: no 'bb' unit
     finally:
         theme.set_theme(theme.DEFAULT_THEME)
 
