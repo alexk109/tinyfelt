@@ -76,8 +76,10 @@ class RemoteController:
         self.join_info = ""                 # shown in the lobby (set by whoever hosts)
         self.on_close: Callable[[], None] | None = None   # e.g. stop an in-process server
         # server state
-        self.me = 0
-        self.n = 6
+        self.me = 0                 # lobby (table) seat
+        self.n = 6                  # table seats
+        self.hand_me = 0            # engine seat in the current hand (seats in a hand are compact: only dealt seats)
+        self.hand_n = 6
         self.is_host = False
         self.table: dict[str, Any] = {}
         self.lobby: dict[str, Any] = {}
@@ -141,7 +143,7 @@ class RemoteController:
         self._ws = ws
         self.me, self.is_host, self.phase = m["you"], m["host"], m["phase"]
         self.table, self.lobby, self.pending = m["table"], m["lobby"], m.get("pending", False)
-        self.n = self.table["n"]
+        self.n = self.hand_n = self.table["n"]
         self.connected = True
         self._emit(m)
         return m
@@ -195,7 +197,10 @@ class RemoteController:
     # ------------------------------------------------------------------ server -> UI
     def _on(self, m: dict[str, Any]) -> None:
         t = m["type"]
-        me, n = self.me, self.n
+        if t == "hand_started":
+            if m.get("you") is not None:
+                self.hand_me, self.hand_n = m["you"], m.get("n", len(m["names"]))
+        me, n = self.hand_me, self.hand_n
         if t == "hand_started":
             evs = [rotate_event(e, me, n) for e in m["events"]]
             names = rotate_names(m["names"], me, n)
@@ -231,6 +236,10 @@ class RemoteController:
         elif t == "lobby":
             self.lobby = m
             self.phase = m["phase"]
+            self.n = m.get("n", self.n)
+            for s in m.get("seats", []):  # `sit` / seat changes: find our own seat by name
+                if s.get("kind") == "human" and s.get("name") == self.name:
+                    self.me = s["seat"]
             self._emit(m)
         elif t == "started":
             self.phase = "playing"
@@ -260,7 +269,7 @@ class RemoteController:
         hs = evs[0]
         stacks = [s["stack"] for s in hs["seats"]]
         rules = {k: v for k, v in self.table.get("rules", {}).items() if v}
-        extra = {"session_id": self._label, "hand_no": cur["hand_no"], "profiles": [None] * self.n,
+        extra = {"session_id": self._label, "hand_no": cur["hand_no"], "profiles": [None] * len(cur["names"]),
                  "human_seats": [0], "rebuys": {}}
         return build_history(evs, cur["names"], stacks, hs["button"], self.table["bb"], extra, rules)
 
@@ -385,6 +394,19 @@ class RemoteController:
 
     def set_bot_style(self, seat: int, style: str) -> None:
         self._send({"type": "bot_style", "seat": seat, "style": style})
+
+    def set_seat(self, seat: int, kind: str, style: str | None = None) -> None:
+        """Host: seat becomes open / bot / closed (applies from the next hand)."""
+        msg: dict[str, Any] = {"type": "seat_config", "seat": seat, "kind": kind}
+        if style:
+            msg["style"] = style
+        self._send(msg)
+
+    def set_seat_count(self, n: int) -> None:
+        self._send({"type": "seat_count", "n": n})
+
+    def set_solver(self, on: bool) -> None:
+        self._send({"type": "solver", "on": on})
 
     def sit_out(self, out: bool = True) -> None:
         self._send({"type": "sit_out" if out else "sit_in"})

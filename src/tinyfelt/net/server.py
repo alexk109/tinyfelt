@@ -1,6 +1,9 @@
 """LAN table server: one NLHE table over websockets. The server is the only authority.
 
-Humans join by name and pick a seat; empty seats become bots at start. Clients send intents (`act`, `sit`, ...);
+Humans join by name and pick a seat. A table has 2-6 seats; each seat is open (for a person), a bot (with a
+difficulty) or closed, and the host can change that at any time (applied from the next hand). A hand is dealt only
+to occupied seats (people + bots), at least 2. Bots may use the solver (one shared SolverClient, decisions run in a
+worker thread so the event loop never blocks). Clients send intents (`act`, `sit`, ...);
 every action is validated against the engine. Each seat only ever receives `filter_event`-filtered events
 (no other hole cards, no bot decision info, no deck seed). Per-seat action timer with auto check/fold, sitting
 out, leaving, and rejoin by name+token while the seat is held. Wire format: see PROTOCOL.md.
@@ -21,7 +24,8 @@ from tinyfelt.bots.bot import Bot
 from tinyfelt.engine.hand import Action, Legal
 from tinyfelt.game.game import Game
 from tinyfelt.tui.controller import filter_event
-from tinyfelt.tui.driver import HU_SEATS, N_SEATS, Settings, bot_step, event_dicts, human_step, make_bot
+from tinyfelt.tui.driver import (HU_SEATS, N_SEATS, STYLES, Settings, bot_step, event_dicts, human_step, make_bot,
+                                 solver_available)
 
 from .protocol import (CODE_ALPHABET, PROTO, ProtocolError, clean_name, clean_text, decode, encode,
                        parse_action, scrub_event)
@@ -59,9 +63,13 @@ class ServerConfig:
     max_timeouts: int = 2          # consecutive timeouts before auto sit-out
     seed: int | None = None
     save_dir: str | None = None    # optional full (unfiltered) jsonl histories for the host
+    seats: int = 0                 # table size 2-6 (0 = from settings.mode: heads-up or 6)
+    bots: bool = True              # False: every seat starts open (humans only)
 
     @property
     def n(self) -> int:
+        if 2 <= self.seats <= N_SEATS:
+            return self.seats
         return HU_SEATS if self.settings.mode == "hu" else N_SEATS
 
 
@@ -94,6 +102,9 @@ class NetGame(Game):
         self.human_names: dict[int, str] = {}
         super().__init__(*a, **kw)
 
+    # The server re-points n / seats / stacks at the occupied seats before every hand (see NetServer._prepare_hand):
+    # engine seats are therefore compact (0..m-1); the server keeps the engine-seat -> table-seat map.
+
     @property
     def names(self) -> list[str]:
         return [b.profile.name if b else self.human_names.get(i, f"P{i}") for i, b in enumerate(self.seats)]
@@ -118,6 +129,17 @@ class NetServer:
         self.host_secret = secrets.token_urlsafe(12)
         self.players: dict[str, Player] = {}          # lower-case name -> Player
         self.styles = [cfg.settings.styles[i % len(cfg.settings.styles)] for i in range(self.n)]
+        self.kinds = ["bot" if cfg.bots else "open"] * self.n      # seat config when no person sits there
+        self.tstacks = [cfg.settings.stack] * self.n               # chips per table seat (persist across hands)
+        self.tbutton = -1                                           # table seat of the last button
+        self.active: list[int] = []                                 # engine seat -> table seat for the current hand
+        self._occ: dict[int, str] = {}                              # seat -> occupant key at the last deal
+        self.bots: dict[int, tuple[tuple[Any, ...], Bot]] = {}      # table seat -> (build key, bot)
+        self._bot_gen = 0
+        self._solver_wanted = bool(cfg.settings.solver)
+        self._client: Any = None                                    # shared SolverClient for every server bot
+        self._prefetch: Any = None
+        self._waiting_said = False
         self.phase = "lobby"
         self.game: NetGame | None = None
         self.seed = cfg.seed if cfg.seed is not None else secrets.randbelow(2**31)
@@ -151,8 +173,8 @@ class NetServer:
             self._thread.join(5)
 
     def start_game(self) -> bool:
-        """Host action: deal the table (empty seats become bots). Returns False if nobody is seated."""
-        if self.phase != "lobby" or not any(p.seat is not None for p in self.players.values()):
+        """Host action: deal the table. Returns False if fewer than 2 seats are occupied (people or bots)."""
+        if self.phase != "lobby" or len(self._dealable()) < 2:
             return False
         assert self._loop is not None
         self._loop.call_soon_threadsafe(self._begin)
@@ -163,13 +185,85 @@ class NetServer:
         self._loop.call_soon_threadsafe(self._kick, name)
 
     def set_bot_style(self, seat: int, style: str) -> None:
-        assert self._loop is not None
-        self._loop.call_soon_threadsafe(self._set_style, seat, style)
+        self._call(self._cfg_seat, seat, None, style)
 
-    def _set_style(self, seat: int, style: str) -> None:
-        if self.phase == "lobby" and 0 <= seat < self.n:
+    def configure_seat(self, seat: int, kind: str, style: str | None = None) -> None:
+        """Host: make `seat` open / bot / closed (and set a bot's difficulty). Applied from the next hand."""
+        self._call(self._cfg_seat, seat, kind, style)
+
+    def set_seat_count(self, n: int) -> None:
+        self._call(self._set_count, n)
+
+    def set_solver(self, on: bool) -> None:
+        self._call(self._set_solver, on)
+
+    def bots_off(self) -> None:
+        """Host: remove every bot (their seats become open)."""
+        self._call(self._all_bots_off)
+
+    def _call(self, fn: Callable[..., None], *a: Any) -> None:
+        assert self._loop is not None
+
+        def run() -> None:
+            try:
+                fn(*a)
+            except ProtocolError as e:
+                self.log(f"refused: {e}")
+        self._loop.call_soon_threadsafe(run)
+
+    @property
+    def solver_on(self) -> bool:
+        return self._solver_wanted and solver_available(self.cfg.settings.solver_path or None)
+
+    def _held(self, seat: int) -> Player | None:
+        return next((p for p in self.players.values() if p.seat == seat and not p.left), None)
+
+    def _cfg_seat(self, seat: int, kind: str | None, style: str | None) -> None:
+        if not isinstance(seat, int) or not 0 <= seat < self.n:
+            raise ProtocolError("bad seat")
+        if kind is not None and kind not in ("open", "bot", "closed"):
+            raise ProtocolError("bad seat kind")
+        if style is not None and style not in STYLES:
+            raise ProtocolError("bad bot style")
+        if kind == "closed" and self._held(seat) is not None:
+            raise ProtocolError("a player is sitting there; kick them first")
+        if kind is not None:
+            self.kinds[seat] = kind
+        if style is not None:
             self.styles[seat] = style
-            self._broadcast_lobby()
+        self._broadcast_lobby()
+        self._wake_table()
+
+    def _set_count(self, n: int) -> None:
+        if self.phase != "lobby":
+            raise ProtocolError("table size is fixed once started; close seats instead")
+        if not isinstance(n, int) or not 2 <= n <= N_SEATS:
+            raise ProtocolError("table size must be 2-6")
+        if any(p.seat >= n and not p.left for p in self.players.values()):
+            raise ProtocolError("a player is sitting beyond that size")
+        st = self.cfg.settings
+        while len(self.kinds) < n:
+            i = len(self.kinds)
+            self.kinds.append("bot" if self.cfg.bots else "open")
+            self.styles.append(st.styles[i % len(st.styles)])
+            self.tstacks.append(st.stack)
+        del self.kinds[n:], self.styles[n:], self.tstacks[n:]
+        self.n = n
+        self._broadcast_lobby()
+
+    def _set_solver(self, on: bool) -> None:
+        self._solver_wanted = bool(on)
+        self._broadcast_lobby()
+
+    def _all_bots_off(self) -> None:
+        self.kinds = ["open" if k == "bot" else k for k in self.kinds]
+        self._broadcast_lobby()
+        self._wake_table()
+
+    def _dealable(self) -> list[int]:
+        """Table seats that get cards next hand: seated people, and bot seats nobody sits at."""
+        humans = {p.seat for p in self.players.values() if not p.pending and not p.left}
+        return [s for s in range(self.n) if s in humans or self.kinds[s] == "bot"]
 
     def snapshot(self) -> dict[str, Any]:
         return self._lobby()
@@ -203,6 +297,10 @@ class NetServer:
             for p in list(self.players.values()):
                 self._send(p, {"type": "bye", "reason": "server closed"})
             await asyncio.sleep(0.05)
+        if self._prefetch is not None:
+            self._prefetch.cancel()
+        if self._client is not None:
+            self._client.close()
         if self.game is not None:
             self.game.close()
 
@@ -287,14 +385,14 @@ class NetServer:
 
     def _pick_seat(self, want: Any) -> int:
         taken = {p.seat for p in self.players.values()}
-        if self.phase == "lobby":
-            free = [s for s in range(self.n) if s not in taken]
-        else:  # mid-game: only bot-run seats can be taken over
-            assert self.game is not None
-            free = [s for s in range(self.n) if s not in taken and self.game.seats[s] is not None]
+        # open seats first, then bot seats (a person displaces the bot); closed seats are never offered
+        free = [s for s in range(self.n) if s not in taken and self.kinds[s] != "closed"]
+        free.sort(key=lambda s: self.kinds[s] != "open")
+        if isinstance(want, int) and want in free:
+            return want
         if not free:
             raise ProtocolError("table is full")
-        return want if isinstance(want, int) and want in free else free[0]
+        return free[0]
 
     def _after_hello(self, p: Player) -> None:
         self.log(f"{p.name} joined seat {p.seat + 1}{' (host)' if p.is_host else ''}")
@@ -309,9 +407,9 @@ class NetServer:
 
     def table_info(self) -> dict[str, Any]:
         s = self.cfg.settings
-        return {"mode": s.mode, "n": self.n, "stack": s.stack, "bb": s.bb, "speed": s.speed,
+        return {"mode": "hu" if self.n == 2 else "6max", "n": self.n, "stack": s.stack, "bb": s.bb, "speed": s.speed,
                 "timer_s": self.cfg.timer_s, "rules": s.rules.engine_kwargs(s.bb),
-                "styles": list(s.styles), "solver": False}
+                "styles": list(self.styles), "solver": self.solver_on}
 
     def _disconnected(self, p: Player) -> None:
         p.out = p.ws = None
@@ -329,11 +427,6 @@ class NetServer:
     def _seated(self) -> list[Player]:
         return [p for p in self.players.values() if not p.pending and not p.left]
 
-    def _send_seat(self, seat: int, msg: dict[str, Any]) -> None:
-        for p in self._seated():
-            if p.seat == seat:
-                self._send(p, msg)
-
     def _broadcast(self, msg: dict[str, Any], include_pending: bool = False) -> None:
         for p in self.players.values():
             if include_pending or not p.pending:
@@ -349,12 +442,17 @@ class NetServer:
             p = by_seat.get(i)
             if p is not None:
                 seats.append({"seat": i, "kind": "human", "name": p.name, "connected": p.connected,
-                              "sitting_out": p.sitting_out, "host": p.is_host, "pending": p.pending})
+                              "sitting_out": p.sitting_out, "host": p.is_host, "pending": p.pending,
+                              "config": self.kinds[i]})
+            elif self.kinds[i] == "bot":
+                held = self.bots.get(i)
+                seats.append({"seat": i, "kind": "bot", "name": held[1].profile.name if held else self.styles[i],
+                              "style": self.styles[i]})
             else:
-                bot = self.game.seats[i] if self.game else None
-                seats.append({"seat": i, "kind": "bot" if (bot or self.phase == "lobby") else "empty",
-                              "name": bot.profile.name if bot else self.styles[i], "style": self.styles[i]})
-        return {"phase": self.phase, "n": self.n, "seats": seats, "code_required": bool(self.cfg.code)}
+                seats.append({"seat": i, "kind": self.kinds[i], "name": "", "style": self.styles[i]})
+        return {"phase": self.phase, "n": self.n, "seats": seats, "code_required": bool(self.cfg.code),
+                "solver": self.solver_on, "solver_available": solver_available(self.cfg.settings.solver_path or None),
+                "perf": self.cfg.settings.perf}
 
     def _broadcast_lobby(self) -> None:
         self._broadcast({"type": "lobby", **self._lobby()}, include_pending=True)
@@ -380,7 +478,19 @@ class NetServer:
             if not self.start_game():
                 raise ProtocolError("cannot start")
         elif t == "bot_style":
-            self._bot_style(p, m)
+            self._host_only(p)
+            self._cfg_seat(m.get("seat"), None, m.get("style") if isinstance(m.get("style"), str) else "")  # type: ignore[arg-type]
+        elif t == "seat_config":
+            self._host_only(p)
+            st = m.get("style")
+            self._cfg_seat(m.get("seat"), m.get("kind") if isinstance(m.get("kind"), str) else "",  # type: ignore[arg-type]
+                           st if isinstance(st, str) else None)
+        elif t == "seat_count":
+            self._host_only(p)
+            self._set_count(m.get("n"))  # type: ignore[arg-type]
+        elif t == "solver":
+            self._host_only(p)
+            self._set_solver(bool(m.get("on")))
         elif t == "kick":
             if not p.is_host:
                 raise ProtocolError("only the host can kick")
@@ -410,18 +520,15 @@ class NetServer:
             raise ProtocolError("bad seat")
         if any(q.seat == seat and q is not p for q in self.players.values()):
             raise ProtocolError("seat taken")
+        if self.kinds[seat] == "closed":
+            raise ProtocolError("seat closed")
         p.seat = seat
         self._broadcast_lobby()
 
-    def _bot_style(self, p: Player, m: dict[str, Any]) -> None:
-        from tinyfelt.tui.driver import STYLES
-        if not p.is_host or self.phase != "lobby":
-            raise ProtocolError("host only, before start")
-        seat, style = m.get("seat"), m.get("style")
-        if not isinstance(seat, int) or not 0 <= seat < self.n or style not in STYLES:
-            raise ProtocolError("bad bot_style")
-        self.styles[seat] = style
-        self._broadcast_lobby()
+    @staticmethod
+    def _host_only(p: Player) -> None:
+        if not p.is_host:
+            raise ProtocolError("only the host can change the table")
 
     def _kick(self, name: str) -> None:
         p = self.players.get(name.lower())
@@ -443,7 +550,7 @@ class NetServer:
 
     def _act(self, p: Player, a: dict[str, Any]) -> None:
         g = self.game
-        if g is None or p.fut is None or p.fut.done() or g.engine is None or g.engine.to_act != p.seat:
+        if g is None or p.fut is None or p.fut.done() or g.engine is None or g.engine.to_act != self._eseat(p):
             raise ProtocolError("not your turn")
         if not is_legal(g.engine.legal(), a):
             self._send(p, {"type": "error", "code": "illegal", "msg": "illegal action"})
@@ -464,17 +571,13 @@ class NetServer:
     def _begin(self) -> None:
         if self.phase != "lobby":
             return
+        if len(self._dealable()) < 2:
+            self._notice("need at least 2 players or bots to start")
+            return
         s = self.cfg.settings
-        solver = None
-        seats: list[Bot | None] = []
-        by_seat = {p.seat: p for p in self.players.values()}
-        for i in range(self.n):
-            seats.append(None if i in by_seat else make_bot(self.styles[i], self.seed * 31 + i, False, solver,
-                                                            s.perf, flop=s.mode == "hu"))
-        self.game = NetGame(self.n, seats, stack=s.stack, seed=self.seed, save_dir=self.cfg.save_dir, bb=s.bb,
+        self.game = NetGame(2, [None, None], stack=s.stack, seed=self.seed, save_dir=self.cfg.save_dir, bb=s.bb,
                             store=None, rules=s.rules, bot_rebuy_pct=s.bot_rebuy_pct,
                             hero_rebuy_pct=s.hero_rebuy_pct, hero_rebuy="auto")
-        self.game.human_names = {p.seat: p.name for p in by_seat.values()}
         self.phase = "playing"
         self.log("game started")
         self._broadcast({"type": "started"})
@@ -482,10 +585,101 @@ class NetServer:
         assert self._start_evt is not None
         self._start_evt.set()
 
+    def _shared_client(self) -> Any:
+        """One SolverClient for every server bot (created on first use)."""
+        if self._client is None:
+            from tinyfelt.perf import get_perf
+            from tinyfelt.solver.client import SolverClient
+            s = self.cfg.settings
+            pf = get_perf(s.perf)
+            self._client = SolverClient(binary=s.solver_path or None, threads=pf.solver_threads,
+                                        max_mb=pf.cache_max_mb)
+        return self._client
+
+    def _sync_bots(self, hu: bool) -> None:
+        """Build / rebuild the bot of every bot seat (new seat, new difficulty, solver toggled, heads-up changed)."""
+        s = self.cfg.settings
+        solver = self.solver_on
+        client = self._shared_client() if solver else None
+        humans = {p.seat for p in self.players.values() if not p.pending and not p.left}
+        for seat in list(self.bots):
+            if seat >= self.n or seat in humans or self.kinds[seat] != "bot":
+                del self.bots[seat]
+        for seat in range(self.n):
+            if seat in humans or self.kinds[seat] != "bot":
+                continue
+            key = (self.styles[seat], solver, hu)
+            if seat in self.bots and self.bots[seat][0] == key:
+                continue
+            self._bot_gen += 1
+            b = make_bot(self.styles[seat], self.seed * 31 + seat + self._bot_gen, solver, client, s.perf, flop=hu)
+            b.reseed(self.seed * 1009 + seat + self._bot_gen)
+            self.bots[seat] = (key, b)
+        g = self.game
+        assert g is not None
+        if self._prefetch is not None:
+            self._prefetch.cancel()
+        self._prefetch = None
+        g.on_step = None
+        if client is not None:
+            from tinyfelt.perf import get_perf
+            if get_perf(s.perf).name != "low":  # think-time solving, as in local play
+                from tinyfelt.solver.think import Prefetcher
+                self._prefetch = Prefetcher(client, lambda: {k: b for k, b in enumerate(g.seats) if b})
+                g.on_step = self._prefetch.on_step
+
+    def _prepare_hand(self) -> bool:
+        """Between hands: seat everyone, build the bots, point the game at the occupied seats. False = <2 seated."""
+        g = self.game
+        assert g is not None
+        self._housekeeping()
+        act = self._dealable()
+        if len(act) < 2:
+            return False
+        self._sync_bots(len(act) == 2)
+        by_seat = {p.seat: p for p in self.players.values() if not p.pending and not p.left}
+        occ = {s: (f"h:{by_seat[s].name}" if s in by_seat else "b") for s in act}
+        for s in range(self.n):
+            if s not in occ:
+                self._occ.pop(s, None)
+        for s, o in occ.items():  # a new occupant starts with a full stack
+            if self._occ.get(s) != o:
+                self.tstacks[s] = self.cfg.settings.stack
+            self._occ[s] = o
+        g.n = len(act)
+        g.seats = [None if s in by_seat else self.bots[s][1] for s in act]
+        g.stacks = [self.tstacks[s] for s in act]
+        g.human_names = {k: by_seat[s].name for k, s in enumerate(act) if s in by_seat}
+        nxt = next((s for s in act if s > self.tbutton), act[0])   # button moves to the next occupied seat
+        g.button = (act.index(nxt) - 1) % len(act)
+        self.active = act
+        return True
+
+    def _deal(self) -> list[dict[str, Any]]:
+        g = self.game
+        assert g is not None
+        evs = event_dicts(g.start_hand())
+        for k, s in enumerate(self.active):  # rebuys happen inside start_hand
+            self.tstacks[s] = g.stacks[k]
+        self.tbutton = self.active[g.button]
+        return evs
+
+    def _eseat(self, p: Player) -> int | None:
+        """The engine seat a person plays this hand (None: not dealt in)."""
+        return self.active.index(p.seat) if p.seat in self.active else None
+
     async def _table_task(self) -> None:
         assert self._start_evt is not None
         await self._start_evt.wait()
         while not self._stop:
+            self._housekeeping()
+            if len(self._dealable()) < 2:
+                if not self._waiting_said:
+                    self._waiting_said = True
+                    self._notice("waiting for more players (at least 2 seats are needed)")
+                await self._sleep_wake(0.5)
+                continue
+            self._waiting_said = False
             await self._wait_ready()
             if self._stop:
                 return
@@ -514,7 +708,7 @@ class NetServer:
             p.ready = False
 
     def _housekeeping(self) -> None:
-        """Between hands: release expired/left seats to bots, seat mid-game joiners."""
+        """Between hands: release expired/left seats (back to their configured kind), seat mid-game joiners."""
         g = self.game
         assert g is not None
         now = time.monotonic()
@@ -522,18 +716,10 @@ class NetServer:
         for key, p in list(self.players.items()):
             expired = not p.connected and p.disc_at is not None and now - p.disc_at > self.cfg.hold_s
             if (p.left or expired) and not p.pending:
-                s = self.cfg.settings
-                b = make_bot(self.styles[p.seat], self.seed * 31 + p.seat + g.hand_no, False, None, s.perf,
-                             flop=s.mode == "hu")
-                b.reseed(self.seed * 1009 + p.seat + g.hand_no)
-                g.seats[p.seat] = b
-                g.human_names.pop(p.seat, None)
                 del self.players[key]
                 changed = True
                 self._notice(f"{p.name} left the table" if p.left else f"{p.name}'s seat was released")
             elif p.pending and not (p.left or expired):
-                g.seats[p.seat] = None
-                g.human_names[p.seat] = p.name
                 p.pending = False
                 changed = True
                 self._notice(f"{p.name} joined")
@@ -554,13 +740,13 @@ class NetServer:
         g = self.game
         assert g is not None
         loop = asyncio.get_running_loop()
-        evs = event_dicts(g.start_hand())
+        if not self._prepare_hand():
+            return
+        evs = self._deal()
         self._events = list(evs)
         self._last_net = None
-        names = g.names
         for p in self._seated():
-            self._send(p, {"type": "hand_started", "hand_no": g.hand_no, "names": names,
-                           "events": self._filtered(evs, p.seat)})
+            self._send(p, self._hand_msg(p, evs))
         eng = g.engine
         assert eng is not None
         while not eng.is_over and not self._stop:
@@ -569,11 +755,11 @@ class NetServer:
                 self._broadcast({"type": "thinking", "seat": seat})
                 if (d := self._delay(1.0)) > 0:
                     await asyncio.sleep(d)
-                new = await loop.run_in_executor(None, bot_step, g)
+                new = await loop.run_in_executor(None, bot_step, g)  # solver bots may think for seconds
                 self._broadcast({"type": "thinking", "seat": None})
                 await self._publish(event_dicts(new))
             else:
-                p = next(q for q in self.players.values() if q.seat == seat and not q.pending)
+                p = next(q for q in self.players.values() if q.seat == self.active[seat] and not q.pending)
                 act = await self._human_decision(p)
                 await self._publish(event_dicts(human_step(g, act)))
         if self._stop:
@@ -586,9 +772,22 @@ class NetServer:
         self._broadcast({"type": "hand_over", "net": self._last_net,
                          "stacks": [int(x) for x in end["final_stacks"]]})
 
-    def _filtered(self, evs: list[dict[str, Any]], seat: int) -> list[dict[str, Any]]:
+    def _filtered(self, evs: list[dict[str, Any]], seat: int | None) -> list[dict[str, Any]]:
         hn = self.game.hand_no if self.game else 0
-        return [scrub_event(f, hn) for e in evs if (f := filter_event(e, seat)) is not None]
+        return [scrub_event(f, hn) for e in evs if (f := filter_event(e, -1 if seat is None else seat)) is not None]
+
+    def _hand_msg(self, p: Player, evs: list[dict[str, Any]], resync: bool = False) -> dict[str, Any]:
+        """hand_started for one person. Seats inside a hand are engine seats (0..m-1, only occupied seats are
+        dealt); `you` is this person's, `seat_map` maps them to lobby (table) seats."""
+        g = self.game
+        assert g is not None
+        es = self._eseat(p)
+        m: dict[str, Any] = {"type": "hand_started", "hand_no": g.hand_no, "names": g.names, "you": es,
+                             "n": len(self.active), "seat_map": list(self.active),
+                             "events": self._filtered(evs, es)}
+        if resync:
+            m["resync"] = True
+        return m
 
     async def _publish(self, evs: list[dict[str, Any]]) -> None:
         for i, e in enumerate(evs):
@@ -596,7 +795,8 @@ class NetServer:
                 await asyncio.sleep(d)
             self._events.append(e)
             for p in self._seated():
-                f = filter_event(e, p.seat)
+                es = self._eseat(p)
+                f = filter_event(e, -1 if es is None else es)
                 if f is not None:
                     self._send(p, {"type": "event", "event": f})
 
@@ -604,7 +804,7 @@ class NetServer:
         g = self.game
         assert g is not None and g.engine is not None
         remaining = max(0.0, p.deadline - asyncio.get_running_loop().time())
-        self._send(p, {"type": "turn", "seat": p.seat, "legal": asdict(g.engine.legal()),
+        self._send(p, {"type": "turn", "seat": self._eseat(p), "legal": asdict(g.engine.legal()),
                        "timer": round(remaining, 1)})
 
     async def _human_decision(self, p: Player) -> Action:
@@ -618,7 +818,7 @@ class NetServer:
         p.deadline = loop.time() + secs
         p.fut = loop.create_future()
         self._send_turn(p)
-        self._broadcast({"type": "timer", "seat": p.seat, "seconds": round(secs, 1)})
+        self._broadcast({"type": "timer", "seat": self._eseat(p), "seconds": round(secs, 1)})
         try:
             while not p.fut.done():
                 if p.sitting_out or p.left:
@@ -646,8 +846,7 @@ class NetServer:
         g = self.game
         if g is None or g.engine is None or not self._events or p.pending:
             return
-        self._send(p, {"type": "hand_started", "hand_no": g.hand_no, "names": g.names, "resync": True,
-                       "events": self._filtered(self._events, p.seat)})
+        self._send(p, self._hand_msg(p, self._events, resync=True))
         if g.engine.is_over:
             if self._last_net is not None:
                 self._send(p, {"type": "hand_over", "net": self._last_net})

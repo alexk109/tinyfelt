@@ -344,7 +344,7 @@ def test_rejoin_by_token_resyncs_and_hold_expiry() -> None:
         b.close()
         # held seat is released to a bot after hold_s (at the next hand boundary)
         assert wait_for(lambda: "alice" not in srv.players, 10)
-        assert srv.game.seats[0] is not None
+        assert srv.snapshot()["seats"][0]["kind"] == "bot"
     finally:
         srv.stop()
 

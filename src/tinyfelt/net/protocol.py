@@ -12,7 +12,7 @@ from typing import Any
 from tinyfelt.engine.hand import DECK
 from tinyfelt.engine.positions import pk_to_seat
 
-PROTO = 1
+PROTO = 2
 MAX_MSG_BYTES = 64 * 1024
 MAX_NAME = 16
 MAX_CHAT = 200
