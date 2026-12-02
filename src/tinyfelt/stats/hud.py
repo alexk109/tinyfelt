@@ -39,12 +39,3 @@ def seat_hud(store: Any, session_histories: list[dict[str, Any]], names: list[st
     return {s: {"name": names[s], "all": allt[s], "session": sess[s]} for s in ids}
 
 
-def hud_line(entry: dict[str, Any], min_n: int = MIN_ALL_TIME) -> str:
-    """'22/18 · 2.1 · n=140' (all-time); under `min_n` all-time hands the session numbers: '~22/18 · 2.1 · n=6'."""
-    a, s = entry["all"], entry["session"]
-    d, mark = (a, "") if a["hands"] >= min_n else (s, "~")
-    if not d["hands"]:
-        return "- · n=0"
-    p = lambda x: "-" if x is None else f"{x * 100:.0f}"  # noqa: E731
-    af = "-" if d["af"] is None else f"{d['af']:.1f}"
-    return f"{mark}{p(d['vpip'])}/{p(d['pfr'])} · {af} · n={d['hands']}"

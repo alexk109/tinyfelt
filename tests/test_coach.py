@@ -8,7 +8,7 @@ from tinyfelt.coach.hints import compute_hint, heuristic_suggestion
 from tinyfelt.coach.rangeview import StrategyGrid, cell_label, ranges_at, visible_ranges
 from tinyfelt.engine.hand import Action, HandEngine
 from tinyfelt.game.game import Game
-from tinyfelt.stats.hud import hud_line, identity_stats, seat_hud
+from tinyfelt.stats.hud import identity_stats, seat_hud
 from tinyfelt.store import Store
 from tinyfelt.tui.app import PokerApp, TableScreen
 from tinyfelt.tui.player import PlayerScreen, SeatPicker
@@ -100,12 +100,8 @@ def test_hud_stats_small_store():
     st = seat_hud(store, g.histories, g.names)
     assert set(st) == {0, 1, 2, 3, 4, 5}
     assert all(v["session"]["hands"] == 6 and v["all"]["hands"] == 6 for v in st.values())
-    assert all(hud_line(st[i]).endswith("n=6") and hud_line(st[i]).startswith("~") for i in range(1, 6))  # n<20
     empty = seat_hud(Store.open(":memory:"), g.histories, g.names)  # session fallback
     assert empty[1]["all"]["hands"] == 0 and empty[1]["session"]["hands"] == 6
-    big = {"all": {"hands": 140, "vpip": 0.22, "pfr": 0.18, "af": 2.1}, "session": {"hands": 0}}
-    assert hud_line(big) == "22/18 · 2.1 · n=140"
-    assert hud_line({"all": {"hands": 0}, "session": {"hands": 0}}) == "- · n=0"
     assert identity_stats([], {1: ("x", 1)})[1]["hands"] == 0
     assert "wsd" in st[1]["all"]
 
@@ -135,7 +131,7 @@ async def _wait_turn(pilot, scr):
             await pilot.press("enter")
 
 
-def test_pilot_toggle_i_u_g_and_no_leak():
+def test_pilot_toggle_i_g_stats_and_no_leak():
     async def run():
         app = PokerApp(Settings(speed="instant", solver=False), seed=2, save_dir=None, use_solver=False, persist=False)
         async with app.run_test(size=(140, 45)) as pilot:
@@ -144,7 +140,6 @@ def test_pilot_toggle_i_u_g_and_no_leak():
             assert isinstance(scr, TableScreen)
             await _wait_turn(pilot, scr)
             hint, tv = scr.query_one("#hint"), scr.query_one("#table")
-            assert app.hud_on  # default ON
             assert not app.hints_on and not hint.display
             await pilot.press("i")
             assert app.hints_on
@@ -155,17 +150,13 @@ def test_pilot_toggle_i_u_g_and_no_leak():
             assert hint.display and "equity" in str(hint.render())
             for _ in range(100):
                 await pilot.pause(0.05)
-                if tv.hud:
+                if "vpip" in scr.stats_plain:
                     break
-            assert tv.hud and 0 not in tv.hud and "n=" in tv.hud[1]
-            assert any("n=" in r for r in tv._scene().text_rows())  # HUD line painted on the seat
-            await pilot.press("u")
-            assert not app.hud_on and not any("n=" in r for r in tv._scene().text_rows())
-            await pilot.press("u")
-            assert app.hud_on
+            stats = scr.stats_plain
+            assert "vpip" in stats and "you" in stats  # sidebar stats table
             ctl = app.controller
             vill = ["".join(ctl.game.engine.hole(s)) for s in range(1, 6)]
-            shown = [str(hint.render())] + tv._scene().text_rows() + list(tv.hud.values())
+            shown = [str(hint.render()), stats] + tv._scene().text_rows()
             await pilot.press("g")
             for _ in range(100):
                 await pilot.pause(0.05)
@@ -178,9 +169,8 @@ def test_pilot_toggle_i_u_g_and_no_leak():
             assert "0" not in ctl.opp_ranges(0)  # hero's own range is never returned
             await pilot.press("escape")
             assert isinstance(app.screen, TableScreen)
-            await pilot.press("i", "u")
-            assert not app.hints_on and not app.hud_on
-            assert not any("n=" in r for r in tv._scene().text_rows())
+            await pilot.press("i")
+            assert not app.hints_on
     asyncio.run(run())
 
 

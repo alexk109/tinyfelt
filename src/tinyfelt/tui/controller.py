@@ -132,11 +132,11 @@ class LocalController:
         return None if hint is None else hint.to_dict()
 
     def hud(self) -> dict[str, dict[str, Any]]:
-        """Per seat (hero included): name, all-time + session stats, the seat HUD `line` and the bot's profile."""
-        from tinyfelt.stats.hud import hud_line, seat_hud
+        """Per seat (hero included): name, all-time + session stats and the bot's profile (sidebar table, `w`)."""
+        from tinyfelt.stats.hud import seat_hud
         g = self.game
         out = seat_hud(g.store, list(g.histories), g.names)
-        return {str(s): {**v, "line": hud_line(v),
+        return {str(s): {**v,
                          "profile": g.seats[s].profile.to_dict() if g.seats[s] else None}
                 for s, v in out.items()}
 

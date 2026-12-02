@@ -50,9 +50,11 @@ HELP = f"""\
   m  menu: pause to the start menu (resume, switch 6-max / heads-up, review, settings)
   s  settings (bot styles, solver, speed)
   w  who: pick a seat for full stats (session vs all-time, style); for you, p opens progress
-  t  toggle sidebar (hand log + session line)      ?  this help
+  t  toggle sidebar (session line, stats table, hand log)      ?  this help
   i  hints (equity, pot odds, solver mix)   g  range viewer      ctrl+q  quit
-  u  seat HUD: VPIP/PFR · AF · n under each bot (all-time; ~ = session numbers while n<20)
+
+  stats table (sidebar): vpip = % of hands played · pfr = % raised preflop · 3b = % 3-bet
+    af = aggression (bets+raises per call) · hands = sample size, all-time (~ = this session, < 20 all-time)
 
 Amounts are in big blinds.  esc closes this screen."""
 
@@ -120,6 +122,7 @@ class TableScreen(Screen):
                 yield HintPanel(id="hint")
             with Vertical(id="sidebar"):
                 yield Static(id="hero")
+                yield Static(id="stats")
                 yield LogPanel(id="log")
         yield WinBanner(id="win")
         yield ReviewStatus()
@@ -130,6 +133,7 @@ class TableScreen(Screen):
         self.query_one("#sidebar").display = self.app.sidebar_on
         self.names: list[str] = []
         self.hud_data: dict[str, dict[str, Any]] = {}
+        self.stats_plain = ""
         self._hud_tok = 0
         self.hand_no = 0
         self.ctl.subscribe(lambda m: self.app.call_from_thread(self._on_msg, m))
@@ -187,7 +191,7 @@ class TableScreen(Screen):
         self._redraw()
 
     def refresh_hud(self) -> None:
-        """Recompute seat HUD + detail-screen data off the UI thread (store scan)."""
+        """Recompute sidebar stats table + detail-screen data off the UI thread (store scan)."""
         self._hud_tok += 1
         tok = self._hud_tok
         if self.names:
@@ -203,13 +207,41 @@ class TableScreen(Screen):
     def _hud_done(self, tok: int, data: dict[str, dict[str, Any]]) -> None:
         if tok == self._hud_tok:
             self.hud_data = data
-            self.show_hud()
             self._hero_line()
+            self._stats_table()
 
-    def show_hud(self) -> None:
-        lines = {int(s): d["line"] for s, d in self.hud_data.items() if int(s) != HERO} if self.app.hud_on else {}
-        tv = self.query_one("#table", TableView)
-        tv.show(tv.state, tv.message, tv.thinking, tv.acting, hud=lines)
+    def _stats_table(self) -> None:
+        """Sidebar table: one row per player, aligned columns. All-time numbers; '~' = session only (< 20 hands)."""
+        from rich.table import Table
+        from tinyfelt.stats.hud import MIN_ALL_TIME
+        t = Table(box=None, padding=(0, 1), pad_edge=False, show_edge=False, expand=False,
+                  header_style=DIM)
+        t.add_column("", style=TEXT, no_wrap=True, max_width=8)
+        for col in ("vpip", "pfr", "3b", "af", "hands"):
+            t.add_column(col, justify="right", no_wrap=True)
+        pct = lambda x: "-" if x is None else f"{x * 100:.0f}"  # noqa: E731
+        any_session = False
+        for seat in sorted(self.hud_data, key=int):
+            e = self.hud_data[seat]
+            d, mark = (e["all"], "") if e["all"]["hands"] >= MIN_ALL_TIME else (e["session"], "~")
+            any_session |= bool(mark)
+            name = "you" if int(seat) == HERO else e["name"]
+            style = ACCENT if int(seat) == HERO else TEXT
+            if not d["hands"]:
+                t.add_row(Text(name, style=style), "-", "-", "-", "-", "0")
+                continue
+            af = "-" if d.get("af") is None else f"{d['af']:.1f}"
+            t.add_row(Text(name, style=style), pct(d.get("vpip")), pct(d.get("pfr")), pct(d.get("3bet")), af,
+                      f"{mark}{d['hands']}")
+        foot = Text("all-time · ~ this session only · w for more", style=DIM) if any_session else \
+            Text("all-time · w for more", style=DIM)
+        from rich.console import Group
+        self.query_one("#stats", Static).update(Group(t, foot, Text("")))
+        from rich.console import Console
+        con = Console(width=40)
+        with con.capture() as cap:
+            con.print(t)
+        self.stats_plain = cap.get()  # plain text of the table (tests, accessibility)
 
     def _hero_line(self) -> None:
         hs = self.ctl.histories()
@@ -447,6 +479,7 @@ TableView { height: 1fr; }
 #actions { height: 5; padding: 1 0 0 2; }
 #custom { margin: 0 2; border: none; border-bottom: solid $t-line; background: $t-bg; padding: 0; height: 2; }
 #custom:focus { border-bottom: solid $t-accent; }
+#stats { height: auto; }
 #log { height: 1fr; background: $t-bg; scrollbar-size-vertical: 1; scrollbar-color: $t-line; scrollbar-background: $t-bg; }
 #hero { height: auto; margin-bottom: 1; }
 DataTable { background: $t-bg; color: $t-text; scrollbar-size-vertical: 1; }
@@ -491,18 +524,17 @@ class PokerApp(App[None]):
     ENABLE_COMMAND_PALETTE = False
     CSS = CSS
     BINDINGS = [Binding("ctrl+q", "quit", "quit", show=False), Binding("i", "toggle_hints", "hints"),
-                Binding("u", "toggle_hud", "HUD", show=False), Binding("g", "range_view", "ranges", show=False)]
+                Binding("g", "range_view", "ranges", show=False)]
 
     def __init__(self, settings: Settings | None = None, seed: int | None = None, save_dir: str | None = None,
                  use_solver: bool = True, controller: Any = None, splash: bool = False,
-                 persist: bool = True, hints: bool = False, hud: bool = True, sidebar: bool = True, menu: bool = False) -> None:
+                 persist: bool = True, hints: bool = False, sidebar: bool = True, menu: bool = False) -> None:
         """seed None = random. save_dir = optional jsonl export. persist: write settings-screen changes to config.toml."""
         super().__init__()
         self.splash = splash
         self.menu = menu
         self.persist = persist
         self.hints_on = hints
-        self.hud_on = hud
         self.sidebar_on = sidebar
         settings = settings or Settings()
         self.four_color = settings.four_color
@@ -634,14 +666,6 @@ class PokerApp(App[None]):
         self.save_flag("hints", self.hints_on)
         self.screen.refresh_hint()
         self.notify(f"Hints {'on' if self.hints_on else 'off'}", timeout=1.5)
-
-    def action_toggle_hud(self) -> None:
-        if not isinstance(self.screen, TableScreen):
-            return
-        self.hud_on = not self.hud_on
-        self.save_flag("hud", self.hud_on)
-        self.screen.show_hud()
-        self.notify(f"HUD {'on' if self.hud_on else 'off'}", timeout=1.5)
 
     def action_range_view(self) -> None:
         scr = self.screen

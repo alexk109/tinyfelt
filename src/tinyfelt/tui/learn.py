@@ -1,4 +1,4 @@
-"""Learning aids on the table screen: hint panel (key i). The opponent HUD now lives on the seats (table_layout).
+"""Learning aids on the table screen: hint panel (key i). Opponent stats live in the sidebar stats table.
 
 Thin renderers over the controller: all numbers come from `ctl.hint()`, computed in worker
 threads so the UI never blocks. Colours come from theme tokens only."""
