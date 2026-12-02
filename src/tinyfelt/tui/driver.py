@@ -13,7 +13,8 @@ from tinyfelt.engine.events import Event
 from tinyfelt.engine.hand import Action
 from tinyfelt.engine.rules import TableRules
 from tinyfelt.game.game import Game
-from tinyfelt.solver.client import DEFAULT_BINARY, SolverClient
+from tinyfelt.solver.client import SolverClient
+from tinyfelt.solver.locate import find_binary
 
 STYLES = list(DIFFICULTY) + [p.lower() for p in PRESETS]
 from tinyfelt.config import DEFAULT_MIX
@@ -25,7 +26,7 @@ HERO = 0
 
 
 def solver_available(path: str | None = None) -> bool:
-    return Path(path or DEFAULT_BINARY).exists()
+    return find_binary(path).exists()
 
 
 @dataclass

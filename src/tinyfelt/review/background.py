@@ -10,6 +10,7 @@ import os
 import threading
 from typing import Any, Callable
 
+from tinyfelt import osutil
 from tinyfelt.solver.client import SolverClient
 from tinyfelt.store import Store
 
@@ -109,26 +110,19 @@ def spawn_detached() -> None:
         return
     try:
         subprocess.Popen([sys.executable, "-m", "tinyfelt.review.background"], stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-                         env=os.environ.copy())
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=os.environ.copy(),
+                         **osutil.detached_kwargs())
     except OSError:
         pass
 
 
 def main() -> None:
-    import fcntl
-
     from tinyfelt.config import load_config
     cfg = load_config()
     lock = open(os.path.join(os.path.dirname(str(cfg.resolved_db_path)), "review.lock"), "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    if not osutil.try_lock(lock):
         return  # another reviewer is running
-    try:
-        os.nice(19)
-    except OSError:
-        pass
+    osutil.lower_priority()
     store = Store.open(cfg.resolved_db_path)
     client = SolverClient(binary=cfg.solver_path or None, timeout_s=20)
     if not os.path.exists(client.binary):

@@ -10,6 +10,8 @@ from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
 
+from tinyfelt import osutil
+
 log = logging.getLogger(__name__)
 
 DEFAULT_MIX = ["rec", "fish", "reg", "rec", "pro"]
@@ -28,7 +30,7 @@ DEFAULT_TOML = """\
 # solver = true           # use the solver for bots/review
 # perf = "auto"          # compute tier: auto|low|medium|high (solver/flop/equity budgets)
 # flop_nearest = false   # HU flop: nearest presolved texture if the exact flop is not stored (approximate)
-# solver_path = ""        # path to solver-cli binary ("" = default build)
+# solver_path = ""        # path to solver-cli binary ("" = auto: <home>/bin, dev build, PATH; `tinyfelt setup` sets it)
 # four_color = true       # 4-colour deck (false = 2-colour)
 # card_back = "harlequin" # harlequin|checker|monogram|plain
 # hints = false           # in-hand hints panel (toggle with i)
@@ -46,11 +48,15 @@ DEFAULT_TOML = """\
 
 
 def home_dir() -> Path:
-    """TINYFELT_HOME (preferred) / POKER_TRAINER_HOME (legacy) / ~/.tinyfelt.
+    """TINYFELT_HOME (preferred) / POKER_TRAINER_HOME (legacy) / %APPDATA%\\tinyfelt (Windows) / ~/.tinyfelt.
     Migrates a legacy ~/.poker-trainer to ~/.tinyfelt when only the old one exists."""
     env = os.environ.get("TINYFELT_HOME") or os.environ.get("POKER_TRAINER_HOME")
     if env:
         return Path(env)
+    if osutil.is_windows():  # %APPDATA%\\tinyfelt unless a ~/.tinyfelt already exists
+        appdata = os.environ.get("APPDATA")
+        if appdata and not (Path.home() / ".tinyfelt").exists():
+            return Path(appdata) / "tinyfelt"
     new, old = Path.home() / ".tinyfelt", Path.home() / ".poker-trainer"
     if old.exists() and not new.exists():
         try:

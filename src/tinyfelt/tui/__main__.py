@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from tinyfelt import __version__
 from tinyfelt.config import CARD_BACKS, load_config
 
 from .driver import SPEEDS, STYLES, Settings
@@ -31,10 +32,13 @@ def cmd_import(argv: list[str]) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] in ("import", "review", "sim", "bench", "progress", "presolve"):
+    if argv and argv[0] in ("import", "review", "sim", "bench", "progress", "presolve", "setup"):
         cmd, rest = argv[0], argv[1:]
         if cmd == "import":
             return cmd_import(rest)
+        if cmd == "setup":
+            from tinyfelt.setup_cmd import main as setmain
+            raise SystemExit(setmain(rest))
         if cmd == "review":
             from tinyfelt.review.__main__ import main as rmain
             return rmain(rest)
@@ -50,10 +54,13 @@ def main(argv: list[str] | None = None) -> None:
         from tinyfelt.sim.selfplay import main as smain
         return smain(rest)
 
+    from tinyfelt import osutil
+    osutil.ensure_truecolor()
     from .app import PokerApp
     cfg = load_config()
     ap = argparse.ArgumentParser(prog="tinyfelt", description="Terminal NLHE trainer. Subcommands: "
-                                 "import FILES, review [...], sim [...]. Defaults come from ~/.tinyfelt/config.toml.")
+                                 "setup, import FILES, review [...], sim [...], bench, progress, presolve. Defaults come from ~/.tinyfelt/config.toml.")
+    ap.add_argument("--version", action="version", version=f"tinyfelt {__version__}")
     ap.add_argument("--difficulty", choices=STYLES, help="one difficulty for all bots (default: config / mixed)")
     ap.add_argument("--profiles", help="comma-separated styles for seats 1-5 (difficulties or TAG/LAG/...)")
     ap.add_argument("--seed", type=int, default=None, help="fixed seed to replay a deal sequence (default: random)")

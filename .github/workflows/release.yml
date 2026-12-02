@@ -1,0 +1,30 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, target: linux-x86_64, bin: solver-cli, asset: solver-cli-linux-x86_64}
+          - {os: windows-latest, target: windows-x86_64, bin: solver-cli.exe, asset: solver-cli-windows-x86_64.exe}
+          - {os: macos-latest, target: macos-arm64, bin: solver-cli, asset: solver-cli-macos-arm64}
+          - {os: macos-15-intel, target: macos-x86_64, bin: solver-cli, asset: solver-cli-macos-x86_64}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: solver-cli
+          key: ${{ matrix.target }}
+      - run: cargo build --release --manifest-path solver-cli/Cargo.toml
+      - shell: bash
+        run: cp "solver-cli/target/release/${{ matrix.bin }}" "${{ matrix.asset }}"
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.asset }}

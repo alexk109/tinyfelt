@@ -12,9 +12,12 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
+from tinyfelt.osutil import no_window_kwargs
+from tinyfelt.solver.locate import dev_build as _dev_build, find_binary
+
 log = logging.getLogger(__name__)
 
-DEFAULT_BINARY = Path(__file__).resolve().parents[3] / "solver-cli" / "target" / "release" / "solver-cli"
+DEFAULT_BINARY = _dev_build()
 _KEY_FIELDS = ("board", "oop_range", "ip_range", "pot", "eff_stack", "sizes", "action_path",
                "max_iterations", "target_exploitability_pct", "dump_nodes", "dump_depth", "rake_rate", "rake_cap")
 
@@ -31,7 +34,7 @@ class SolverClient:
         self.max_mb = max_mb  # on-disk cache limit (LRU by mtime); 0 = unlimited
         self._writes = 0
         self.threads = threads  # 0 = all cores, else RAYON_NUM_THREADS
-        self.binary = str(binary or DEFAULT_BINARY)
+        self.binary = str(binary or find_binary())
         self.timeout_s = timeout_s
         self.cache_dir = Path(cache_dir) if cache_dir else None
         self.lru_size = lru_size
@@ -129,7 +132,7 @@ class SolverClient:
         self.stats["misses"] += 1
         try:
             proc = subprocess.run([self.binary], input=json.dumps(request, separators=(",", ":")),
-                                  capture_output=True, text=True, timeout=timeout_s, env=self._env())
+                                  capture_output=True, text=True, timeout=timeout_s, env=self._env(), **no_window_kwargs())
         except subprocess.TimeoutExpired:  # run() kills the child on timeout
             self.stats["timeouts"] += 1
             self.last_fail = "timeout"
