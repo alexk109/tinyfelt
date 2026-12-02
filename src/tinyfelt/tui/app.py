@@ -31,6 +31,7 @@ from .review_status import ReviewStatus
 from .session_review import SessionReviewScreen
 from .settings import SettingsScreen
 from .logos import logo_mark
+from .ui import display_name, display_names
 from .splash import SplashScreen
 from .widgets import ActionBar, LogPanel, Preset, TableView, WinBanner
 
@@ -203,7 +204,7 @@ class TableScreen(Screen):
 
     def _hand_started(self, m: dict[str, Any]) -> None:
         self.events = list(m["events"])
-        self.names = m["names"]
+        self.names = display_names(m["names"])
         self.hand_no = m["hand_no"]
         self.thinking = None
         log = self.query_one("#log", LogPanel)
@@ -242,9 +243,9 @@ class TableScreen(Screen):
         """Sidebar table: one row per player, aligned columns. All-time numbers; '~' = session only (< 20 hands)."""
         from rich.table import Table
         from tinyfelt.stats.hud import MIN_ALL_TIME
-        t = Table(box=None, padding=(0, 1), pad_edge=False, show_edge=False, expand=False,
+        t = Table(box=None, padding=(0, 1, 0, 0), pad_edge=False, show_edge=False, expand=False,
                   header_style=th.DIM)
-        t.add_column("", style=th.TEXT, no_wrap=True, max_width=6, overflow="crop")
+        t.add_column("", style=th.TEXT, no_wrap=True, max_width=8, overflow="crop")
         t.add_column("", no_wrap=True, min_width=3)             # position: tells two "rec"s apart
         for col in ("vpip", "pfr", "3b", "af", "hands"):
             t.add_column(col, justify="right", no_wrap=True, min_width=len(col))
@@ -267,7 +268,7 @@ class TableScreen(Screen):
                 row_style = th.FAINT
             else:
                 row_style = th.ACCENT if i == HERO else th.TEXT
-            name = "you" if i == HERO else e["name"]
+            name = "you" if i == HERO else display_name(e["name"], i)
             cells = ([pct(d.get("vpip")), pct(d.get("pfr")), pct(d.get("3bet")),
                       "-" if d.get("af") is None else f"{d['af']:.1f}", f"{mark}{d['hands']}"]
                      if d["hands"] else ["-", "-", "-", "-", "0"])
@@ -511,7 +512,7 @@ class TableScreen(Screen):
             if e is None:
                 self.notify("Stats still loading", timeout=1.5)
             else:
-                self.app.push_screen(PlayerScreen(e, seat == HERO))
+                self.app.push_screen(PlayerScreen({**e, "name": self.names[seat]}, seat == HERO))
         self.app.push_screen(SeatPicker(self.names, HERO), picked)
 
 

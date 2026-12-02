@@ -78,3 +78,36 @@ def keys_line(*pairs: tuple[str, str]) -> Text:
         out.append(" " + what, style=th.DIM)
     return out
 
+
+
+# --------------------------------------------------------------------------- who's at the table
+# Bots are their style profile underneath ("rec", "TAG"); on screen they get a first name from a card-room pool
+# (a nod to poker's legends; first names only) plus a plain difficulty word. Names are display-only and stable:
+# a seat + style always shows the same person, so stats, replays and logs agree. Each seat draws from its own
+# slice of the pool, so two players at one table never share a name.
+PERSONAS = [
+    ["Doyle", "Amarillo", "Puggy", "Chip", "Benny", "Sailor"],
+    ["Stu", "Johnny", "Gus", "Barry", "Huck", "Scotty"],
+    ["Phil", "Erik", "Fedor", "Patrik", "Dan", "Bryn"],
+    ["Vanessa", "Annette", "Kathy", "Liv", "Maria", "Jen"],
+    ["Howard", "Ted", "Mike", "Chris", "Sam", "Tony"],
+    ["Linda", "Kara", "Vicky", "Lena", "Wendy", "Zoe"],
+]
+STYLE_LABELS = {"fish": "fish", "rec": "casual", "reg": "grinder", "pro": "pro", "gto": "solver",
+                "tag": "tight", "lag": "loose", "nit": "nit", "station": "station", "maniac": "maniac"}
+
+
+def style_label(raw: str) -> str:
+    """'rec' -> 'casual': difficulty words that don't look alike (rec/reg did)."""
+    return STYLE_LABELS.get(raw.lower(), raw.lower())
+
+
+def display_name(raw: str, seat: int) -> str:
+    if raw.lower() not in STYLE_LABELS:           # "You", or an already-human name
+        return raw
+    group = PERSONAS[seat % len(PERSONAS)]
+    return group[sum(map(ord, raw.lower())) % len(group)]
+
+
+def display_names(raw: list[str]) -> list[str]:
+    return [display_name(n, s) for s, n in enumerate(raw)]

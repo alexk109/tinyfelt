@@ -15,6 +15,7 @@ from tinyfelt.perf import TIERS
 from dataclasses import replace
 
 from . import theme as th
+from .ui import style_label
 from .driver import SPEEDS, STYLES, Settings
 
 STACK_OPTS = [20, 25, 30, 40, 50, 60, 75, 100, 125, 150, 200]
@@ -110,7 +111,8 @@ class SettingsScreen(ModalScreen[Settings | None]):
             out.append("❯ " if cur else "  ", style=th.ACCENT)
             out.append(f"{label:<12}", style=f"bold {th.ACCENT}" if cur else th.TEXT)
             out.append("‹ " if cur and len(opts) > 1 else "  ", style=th.DIM)   # same column for every value
-            out.append(opts[i], style=f"bold {th.ACCENT}" if cur else th.TEXT)
+            shown = style_label(opts[i]) if r < len(self.s.styles) else opts[i]   # seats: casual, not "rec"
+            out.append(shown, style=f"bold {th.ACCENT}" if cur else th.TEXT)
             if len(opts) > 1:
                 out.append(" ›" if cur else "", style=th.DIM)
             out.append("\n")

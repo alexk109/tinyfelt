@@ -10,6 +10,7 @@ from textual.screen import ModalScreen, Screen
 from textual.widgets import Footer, OptionList, Static
 
 from . import theme as th
+from .ui import style_label
 
 ROWS: list[tuple[str, str, str]] = [   # (label, stats key, kind)
     ("VPIP", "vpip", "pct"), ("PFR", "pfr", "pct"), ("3bet", "3bet", "pct"), ("AF", "af", "num"),
@@ -29,7 +30,7 @@ def render_player(entry: dict[str, Any], hero: bool) -> Text:
     t.append("You" if hero else entry["name"], style=f"bold {th.ACCENT}")
     prof = entry.get("profile")
     if prof and not hero:
-        t.append(f"   style {prof['name']}", style=th.TEXT)
+        t.append(f"   {style_label(prof['name'])}", style=th.TEXT)
         t.append(f"   target VPIP/PFR {prof['vpip_target'] * 100:.0f}/{prof['pfr_target'] * 100:.0f}"
                  f" · aggression {prof['aggression']:.1f} · c-bet {prof['cbet_freq'] * 100:.0f}%", style=th.DIM)
     t.append("\n\n")

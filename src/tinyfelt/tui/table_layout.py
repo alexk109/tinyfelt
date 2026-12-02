@@ -10,6 +10,7 @@ from rich.style import Style
 from rich.text import Text
 
 from . import theme as th
+from .ui import style_label
 from .render import (SUIT_SYM, SeatState, TableState, _suit_color, amt, cap, card_face, pixel_lines, unit)
 
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
@@ -228,6 +229,7 @@ def seat_block(s: SeatState | None, seat: int, tier: Tier, hero: bool, button: b
         l3.append(cap("all-in"), style="bold " + main)
     elif acting:
         l3.append(cap("your turn" if hero else "to act"), style=("bold " + acc) if hero else dim)
+    diff = Text(style_label(s.style), style=dim) if (s.style and not hero) else None   # difficulty, under the name
     if hero or tier.bot_cards:
         cw, ch = tier.hero_card if hero else (5, 4)
         if folded:                       # folded hands stay put, just go dark (no gaps around the table)
@@ -240,9 +242,9 @@ def seat_block(s: SeatState | None, seat: int, tier: Tier, hero: bool, button: b
             cards = hcat([big_card(None, cw, ch, back=True) for _ in range(2)])
         l2.append("  ")
         l2.append_text(l3)
-        lines = cards + [l1, l2]
+        lines = cards + [l1] + ([diff] if diff else []) + [l2]
     else:
-        lines = [l1, l2, l3 if l3.plain else (Text("") if folded else inline_cards(s))]
+        lines = [l1] + ([diff] if diff else []) + [l2, l3 if l3.plain else (Text("") if folded else inline_cards(s))]
     w = max(max(l.cell_len for l in lines), (15 if hero else 19) if (hero or tier.bot_cards) else 11)
     return centre(lines, w)
 

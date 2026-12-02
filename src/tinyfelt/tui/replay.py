@@ -15,6 +15,7 @@ from textual.worker import get_current_worker
 from tinyfelt.review import review_hand
 
 from . import theme as th
+from .ui import display_names
 from .render import (cards_plain, describe_event, fmt_bb, hero_hole, hero_result, hist_board,
                      next_actor, table_state)
 from .widgets import LogPanel, TableView
@@ -110,7 +111,7 @@ class ReplayScreen(Screen):
         self.hero = (hist.get("human_seats") or [0])[0]
         self.first = max(i for i, e in enumerate(self.events) if e["type"] == "HoleCardsDealt")
         self.idx = self.first
-        self.names = hist["config"]["names"]
+        self.names = display_names(hist["config"]["names"])
         self.bb = hist["config"]["bb"]
         self.review: Any = None
         self.start_action = start_action

@@ -10,6 +10,7 @@ from rich.style import Style
 from rich.text import Text
 
 from . import theme as th
+from .ui import STYLE_LABELS, display_name
 
 
 SUIT_SYM = {"s": "♠", "h": "♥", "d": "♦", "c": "♣"}
@@ -252,6 +253,7 @@ class SeatState:
     hole: list[str] | None = None      # real cards if known (even if hidden in the UI)
     revealed: bool = False             # show face-up
     last_action: str = ""
+    style: str = ""                    # the bot's style key ("rec"); name is the display name
 
 
 @dataclass
@@ -277,7 +279,8 @@ def table_state(events: list[dict[str, Any]], upto: int | None = None, hero: int
         if t == "HandStarted":
             sb, st.bb = e["blinds"]
             st.button = e["button"]
-            st.seats = [SeatState(s["seat"], s["name"], s["position"], s["stack"]) for s in e["seats"]]
+            st.seats = [SeatState(s["seat"], display_name(s["name"], s["seat"]), s["position"], s["stack"],
+                                  style=s["name"] if s["name"].lower() in STYLE_LABELS else "") for s in e["seats"]]
             n = len(st.seats)
             for s in st.seats:
                 post = sb if (s.position == "SB" or (n == 2 and s.position == "BTN")) else \
@@ -336,7 +339,7 @@ def describe_event(e: dict[str, Any], names: list[str], bb: int = 100, hero: int
         who = "You" if e["seat"] == hero else names[e["seat"]]
         k = e["kind"]
         out = Text()
-        out.append(f"{who:<7}", style="bold " + (th.ACCENT if e["seat"] == hero else th.TEXT))
+        out.append(f"{who:<9}", style="bold " + (th.ACCENT if e["seat"] == hero else th.TEXT))
         if k == "fold":
             out.append("folds", style=th.DIM)
         elif k == "check":
@@ -353,21 +356,21 @@ def describe_event(e: dict[str, Any], names: list[str], bb: int = 100, hero: int
                 out.append(" all-in", style="bold " + th.TEXT)
         return out
     if t == "StreetDealt":
-        out = Text(f"{street_name(e['street']):<7}", style="bold " + th.DIM)
+        out = Text(f"{street_name(e['street']):<9}", style="bold " + th.DIM)
         out.append_text(cards_plain(e["board"]))
         return out
     if t == "Showdown":
         who = "You" if e["seat"] == hero else names[e["seat"]]
-        out = Text(f"{who:<7}", style="bold " + th.TEXT)
+        out = Text(f"{who:<9}", style="bold " + th.TEXT)
         out.append("shows ")
         out.append_text(cards_plain(e["cards"]))
         out.append(f"  {e['hand_desc']}", style=th.DIM)
         return out
     if t == "PotAwarded":
         who = "You" if e["seat"] == hero else names[e["seat"]]
-        return Text(f"{who:<7}wins {fmt_bb(e['amount'], bb)}bb", style="bold " + th.TEXT)
+        return Text(f"{who:<9}wins {fmt_bb(e['amount'], bb)}bb", style="bold " + th.TEXT)
     if t == "RakeTaken":
-        return Text(f"{'Rake':<7}{fmt_bb(e['amount'], bb)}bb", style=th.DIM)
+        return Text(f"{'Rake':<9}{fmt_bb(e['amount'], bb)}bb", style=th.DIM)
     return None
 
 
