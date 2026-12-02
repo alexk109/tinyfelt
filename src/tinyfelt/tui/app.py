@@ -31,6 +31,7 @@ from .review_status import ReviewStatus
 from .session_review import SessionReviewScreen
 from .settings import SettingsScreen
 from .logos import logo_mark
+from .ui import hud_text
 from .splash import SplashScreen
 from .widgets import ActionBar, LogPanel, Preset, TableView, WinBanner
 
@@ -119,9 +120,12 @@ class TableScreen(Screen):
         Binding("escape", "close_input", show=False),
         # shortcuts stay live but out of the footer; the pause menu (m) and help (?) list them
         Binding("h", "history", "history", show=False), Binding("v", "session_review", "review", show=False),
-        Binding("s", "settings", "settings", show=False), Binding("t", "toggle_sidebar", "sidebar", show=False),
+        Binding("s", "settings", "settings", show=False),
         Binding("w", "who", "who", show=False), Binding("p", "progress", "progress", show=False),
-        Binding("m", "menu", "menu"), Binding("question_mark", "help", "keys"),
+        # on-table toggles live in the footer; screens (history, players, progress, settings) live in the menu
+        Binding("i", "app.toggle_hints", "hints"), Binding("u", "app.toggle_hud", "HUD"),
+        Binding("g", "app.range_view", "ranges"), Binding("t", "toggle_sidebar", "log"),
+        Binding("m", "menu", "menu"), Binding("question_mark", "help", "keys", show=False),
     ]
 
     def __init__(self) -> None:
@@ -232,7 +236,8 @@ class TableScreen(Screen):
             self._hero_line()
 
     def show_hud(self) -> None:
-        lines = {int(s): d["line"] for s, d in self.hud_data.items() if int(s) != HERO} if self.app.hud_on else {}
+        lines = ({int(s): hud_text(d) for s, d in self.hud_data.items() if int(s) != HERO}
+                 if self.app.hud_on else {})
         tv = self.query_one("#table", TableView)
         tv.show(tv.state, tv.message, tv.thinking, tv.acting, hud=lines)
 

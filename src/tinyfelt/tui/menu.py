@@ -20,13 +20,11 @@ from .logos import logo, logo_mark
 from .ui import keys_line, option_rows, result_line, spot_name
 
 # pause-menu rows that open a table view: key -> TableScreen action
-TABLE_ACTIONS = {"history": "history", "progress": "progress"}
-ITEMS = [("play", "Play", "6-max or heads-up"),
-         ("progress", "Your progress", "results, leaks and drills"),
-         ("settings", "Settings", "opponents, table, look"), ("quit", "Quit", "")]
-MENU_W = 76                 # label column 32 + description
+TABLE_ACTIONS = {"history": "history", "who": "who", "progress": "progress"}
+ITEMS = [("play", "Play", ""), ("progress", "Progress", ""), ("settings", "Settings", ""), ("quit", "Quit", "")]
+MENU_W = 64                 # label column + description
 BODY_ROWS = 8               # tallest page (home with every row) so steps don't change the height
-PLAY = [("6max", "6-max", "you and five opponents"), ("hu", "Heads-up", "one on one")]
+PLAY = [("6max", "6-max", ""), ("hu", "Heads-up", "")]
 
 
 def last_session_summary(store: Any, exclude: int | None = None) -> dict[str, Any]:
@@ -71,21 +69,19 @@ class MenuScreen(Screen):
         if self.paused:
             settings = getattr(self.app, "settings", None) if self.is_attached else None
             other = "6max" if settings is not None and settings.mode == "hu" else "hu"
-            self.items = [("resume", "Back to the table", ""),
-                          ("history", "This session", "hands so far, replay and review"),
-                          ("progress", "Your progress", "results, leaks and drills"),
-                          ("settings", "Settings", "opponents, table, look"),
-                          (other, f"Switch to {'heads-up' if other == 'hu' else '6-max'}", "ends this table"),
-                          ("quit", "Quit", "")]
+            self.items = [("resume", "Resume", ""), ("history", "Hands", "this session"), ("who", "Players", ""),
+                          ("progress", "Progress", ""),
+                          ("settings", "Settings", ""),
+                          (other, "Heads-up" if other == "hu" else "6-max", "ends this table"), ("quit", "Quit", "")]
         elif self.page == "play":
             self.items = list(PLAY)
         else:
             extra: list[tuple[str, str, str]] = []
             if "leak" in self.info:
-                extra.append(("drill", "Practise your biggest leak", spot_name(self.info["leak"])))
+                extra.append(("drill", "Practise", spot_name(self.info["leak"])))
             if "last" in self.info:
                 last = self.info["last"]
-                extra.append(("review", "Review last session", result_line(last["hands"], last["net_bb"])))
+                extra.append(("review", "Review", "last session · " + result_line(last["hands"], last["net_bb"])))
             self.items = ITEMS[:1] + extra + ITEMS[1:]
         keys = [k for k, *_ in self.items]
         self.cursor = keys.index(keep) if keep in keys else min(self.cursor, len(self.items) - 1)
@@ -138,16 +134,14 @@ class MenuScreen(Screen):
         body = Text()
         if self.page != "home":                         # where you are, so the step is never a surprise
             body.append(self.page.capitalize() + "\n\n", style=f"bold {th.DIM}")
-        body.append_text(option_rows(self.items, self.cursor, label_w=30))
+        body.append_text(option_rows(self.items, self.cursor, label_w=14))
         body.append("\n" * max(0, BODY_ROWS - len(body.plain.splitlines())))   # same height on every page
         self.query_one("#menu-items", Static).update(body)
         width = max(MENU_W, max((r.cell_len for r in rows), default=0) if big else 0)
         for wid in ("#menu-title", "#menu-items", "#menu-keys"):   # a fixed frame: nothing shifts between steps
             self.query_one(wid, Static).styles.width = width
-        keys = [("↑↓", "choose"), ("enter", "go")]
-        if self.paused:
-            keys.append(("esc", "back to the table"))
-        elif self.page != "home":
+        keys = [("↑↓", "move"), ("enter", "select")]
+        if self.paused or self.page != "home":
             keys.append(("esc", "back"))
         self.query_one("#menu-keys", Static).update(keys_line(*keys))
 

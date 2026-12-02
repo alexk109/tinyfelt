@@ -157,15 +157,15 @@ def test_pilot_toggle_i_u_g_and_no_leak():
                 await pilot.pause(0.05)
                 if tv.hud:
                     break
-            assert tv.hud and 0 not in tv.hud and "n=" in tv.hud[1]
-            assert any("n=" in r for r in tv._scene().text_rows())  # HUD line painted on the seat
+            assert tv.hud and 0 not in tv.hud and "VPIP" in tv.hud[1].plain
+            assert any("VPIP" in r for r in tv._scene().text_rows())  # labelled HUD line painted on the seat
             await pilot.press("u")
-            assert not app.hud_on and not any("n=" in r for r in tv._scene().text_rows())
+            assert not app.hud_on and not any("VPIP" in r for r in tv._scene().text_rows())
             await pilot.press("u")
             assert app.hud_on
             ctl = app.controller
             vill = ["".join(ctl.game.engine.hole(s)) for s in range(1, 6)]
-            shown = [str(hint.render())] + tv._scene().text_rows() + list(tv.hud.values())
+            shown = [str(hint.render())] + tv._scene().text_rows() + [getattr(v, "plain", v) for v in tv.hud.values()]
             await pilot.press("g")
             for _ in range(100):
                 await pilot.pause(0.05)
@@ -180,7 +180,7 @@ def test_pilot_toggle_i_u_g_and_no_leak():
             assert isinstance(app.screen, TableScreen)
             await pilot.press("i", "u")
             assert not app.hints_on and not app.hud_on
-            assert not any("n=" in r for r in tv._scene().text_rows())
+            assert not any("VPIP" in r for r in tv._scene().text_rows())
     asyncio.run(run())
 
 

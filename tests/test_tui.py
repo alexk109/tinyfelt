@@ -380,7 +380,8 @@ def test_pause_menu_opens_table_views_and_footer_is_short():
         async with app.run_test(size=(120, 36)) as pilot:
             await pilot.pause(0.5)
             shown = [b for b in app.screen.active_bindings.values() if b.binding.show]
-            assert len(shown) <= 7, [b.binding.description for b in shown]
+            shown_keys = {b.binding.key for b in shown}
+            assert {"f", "c", "r", "i", "u", "g", "t", "m"} <= shown_keys and "question_mark" not in shown_keys
             await pilot.press("m")
             await pilot.pause(0.1)
             app.screen.cursor = [k for k, *_ in app.screen.items].index("history")
@@ -435,8 +436,8 @@ def test_plain_language_helpers():
     assert spot_name("river|SRP|OOP|facing_bet") == "River, out of position, facing a bet"
     assert spot_name("flop|3BP|IP|facing_check|MW") == "Flop, in position, checked to you, 3-bet pot, 3+ players"
     assert spot_question("turn|SRP|IP|facing_bet").startswith("Turn, in position: you face a bet")
-    assert result_line(25, -376.5) == "25 hands · -376.5 bb"                  # early: plain net, no bb/100
-    assert result_line(400, 20.0) == "400 hands · +5.0 bb/100"
+    assert result_line(25, -376.5) == "-376.5 bb · 25 hands"                  # early: plain net, no bb/100
+    assert result_line(400, 20.0) == "+5.0 bb/100 · 400 hands"
 
 
 def test_home_menu_shows_last_session_and_leak(tmp_path):

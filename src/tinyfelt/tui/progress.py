@@ -1,4 +1,4 @@
-"""Your progress (key p): how you're doing, where you lose most, and what to practise next.
+"""Progress (key p): result, EV loss, playing style, and the costliest leaks to practise.
 
 Plain words first (tui/ui.py), numbers second; small samples are labelled early and trends stay hidden
 until there are enough sessions. Enter practises the highlighted leak; r replays its worst hand."""
@@ -39,8 +39,8 @@ class ProgressScreen(Screen):
     BINDINGS = [
         Binding("escape", "app.pop_screen", "back"), Binding("q", "app.pop_screen", "back", show=False),
         Binding("enter", "drill", "practise"), Binding("d", "drill", "practise", show=False),
-        Binding("r", "replay", "replay worst hand"),
-        Binding("t", "cycle_range", "time span"), Binding("m", "mode", "table type"),
+        Binding("r", "replay", "replay worst"),
+        Binding("t", "cycle_range", "period"), Binding("m", "mode", "tables"),
         Binding("1", "range('1')", show=False), Binding("2", "range('2')", show=False),
         Binding("3", "range('3')", show=False),
         Binding("up", "move(-1)", show=False), Binding("down", "move(1)", show=False),
@@ -61,8 +61,6 @@ class ProgressScreen(Screen):
         with VerticalScroll(id="pg-body"):
             yield Static(id="pg-summary")
             yield Static(id="pg-leaks")
-            yield Static(id="pg-next")
-            yield Static(id="pg-style")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -77,7 +75,7 @@ class ProgressScreen(Screen):
 
     def _title(self) -> None:
         self.query_one("#pg-title", Static).update(Text.assemble(
-            ("Your progress", f"bold {th.ACCENT}"),
+            ("Progress", f"bold {th.ACCENT}"),
             (f"    {RANGES[self.range_key][1]} · {MODE_NAMES[MODES[self.mode_i]]}", th.DIM)))
 
     @work(thread=True, exclusive=True, group="progress")
@@ -95,85 +93,70 @@ class ProgressScreen(Screen):
         self.cursor = min(self.cursor, max(0, len(leaks) - 1))
         self.query_one("#pg-summary", Static).update(self._summary(p))
         self._draw_leaks()
-        self.query_one("#pg-style", Static).update(self._style(p))
 
     def _summary(self, p: Any) -> Text:
         if not p.hands:
-            return Text("No hands here yet. Play a session and come back.", style=th.DIM)
-        out = Text()
-        out.append("Result      ", style=th.DIM)
-        out.append(result_line(p.hands, p.net_bb), style=f"bold {th.GOOD if p.net_bb >= 0 else th.BAD}")
-        note = sample_note(p.hands)
-        if note:
-            out.append(f"   ({note})", style=th.DIM)
-        out.append("\n")
-        out.append("Mistakes    ", style=th.DIM)
+            return Text("No hands yet.", style=th.DIM)
+        rows: list[tuple[str, Text]] = []
+        res = Text(result_line(p.hands, p.net_bb), style=f"bold {th.GOOD if p.net_bb >= 0 else th.BAD}")
+        if sample_note(p.hands):
+            res.append(f"   {sample_note(p.hands)}", style=th.DIM)
+        rows.append(("Result", res))
         if p.reviewed:
-            lost = (f"{p.ev_loss_bb:.1f} bb lost" if p.reviewed < EARLY_HANDS        # small sample: the plain total
-                    else f"{p.ev100:.1f} bb lost per 100 hands")
-            out.append(lost, style=f"bold {th.TEXT}")
-            out.append(f"   against the best play · {p.reviewed} of {p.hands} hands checked", style=th.DIM)
+            lost = (f"−{p.ev_loss_bb:.1f} bb" if p.reviewed < EARLY_HANDS else f"−{p.ev100:.1f} bb/100")
+            rows.append(("EV loss", Text.assemble((lost, f"bold {th.TEXT}"),
+                                                  (f"   {p.reviewed}/{p.hands} reviewed", th.DIM))))
         else:
-            out.append("not checked yet", style=th.TEXT)
-            out.append("   hands are checked in the background after a session", style=th.DIM)
+            rows.append(("EV loss", Text("not reviewed yet", style=th.DIM)))
+        s = p.stats or {}
+        if s:
+            rows.append(("Style", Text.assemble(
+                ("VPIP ", th.DIM), (_pct(s.get("vpip")), th.TEXT), ("   PFR ", th.DIM), (_pct(s.get("pfr")), th.TEXT),
+                ("   3-bet ", th.DIM), (_pct(s.get("3bet")), th.TEXT), ("   AF ", th.DIM),
+                ("—" if s.get("af") is None else f"{s['af']:.1f}", th.TEXT),
+                ("   WTSD ", th.DIM), (_pct(s.get("wtsd")), th.TEXT))))
+        d = p.drills or {}
+        if d.get("spots"):
+            rows.append(("Drills", Text.assemble((f"{d['spots']} spots", th.TEXT),
+                                                 (f"   best play {_pct(d['pct_best'])}", th.DIM))))
         pts = [pt for pt in p.series if pt.hands]
         if len(pts) >= MIN_TREND_POINTS and p.hands >= EARLY_HANDS:
-            out.append("\nTrend       ", style=th.DIM)
-            out.append(sparkline([pt.bb100 for pt in pts]), style=th.ACCENT)
-            out.append(f"   result per {'session' if len(self.store.sessions()) >= 4 else '50 hands'}", style=th.DIM)
+            rows.append(("Trend", Text(sparkline([pt.bb100 for pt in pts]), style=th.ACCENT)))
+        out = Text()
+        for i, (label, val) in enumerate(rows):
+            if i:
+                out.append("\n")
+            out.append(f"{label:<10}", style=th.DIM)
+            out.append_text(val)
         return out
 
     def _draw_leaks(self) -> None:
         box = self.query_one("#pg-leaks", Static)
-        nxt = self.query_one("#pg-next", Static)
+        head = Text.assemble(("\n", ""), ("Leaks", f"bold {th.TEXT}"), ("\n", ""))
         if not self.leaks:
-            box.update(Text.assemble(("\n", ""), ("Where you lose most", f"bold {th.TEXT}"), ("\n", ""),
-                                     ("Nothing yet: once hands are checked, your costliest spots show up here.",
-                                      th.DIM)))
-            nxt.update("")
+            head.append("none yet", style=th.DIM)
+            box.update(head)
             return
         items = []
         for lk in self.leaks:
-            desc = f"{lk['count']} hand{'s' if lk['count'] != 1 else ''} · −{lk['total_ev_loss_bb']:.1f} bb"
+            desc = f"−{lk['total_ev_loss_bb']:.1f} bb · {lk['count']} hand{'s' if lk['count'] != 1 else ''}"
             word = TREND_WORDS.get(lk["trend"], "")
             if word:
                 desc += f" · {word}"
             items.append((lk["spot_key"], spot_name(lk["spot_key"]), desc))
-        body = Text.assemble(("\n", ""), ("Where you lose most", f"bold {th.TEXT}"), ("\n", ""))
-        body.append_text(option_rows(items, self.cursor, label_w=48))
-        box.update(body)
-        lk = self.leaks[self.cursor]
-        ex = lk["examples"][0] if lk["examples"] else None
-        t = Text.assemble(("\n", ""), ("Next   ", th.DIM))
-        t.append("enter", style=f"bold {th.ACCENT}")
-        t.append(" practise this spot (10 hands)", style=th.TEXT)
-        if ex:
-            t.append("    r", style=f"bold {th.TEXT}")
-            t.append(" replay the worst one  ", style=th.DIM)
+        head.append_text(option_rows(items, self.cursor, label_w=48))
+        ex = self.leaks[self.cursor]["examples"][0] if self.leaks[self.cursor]["examples"] else None
+        if ex:                                       # detail for the highlighted leak only
+            head.append("\n  worst   ", style=th.DIM)
             if ex.get("hand_no") is not None:
-                t.append(f"hand {ex['hand_no']} ", style=th.DIM)
+                head.append(f"hand {ex['hand_no']}  ", style=th.DIM)
             if ex.get("hole"):
-                t.append_text(cards_plain(ex["hole"]))
-            t.append(f"  −{ex['ev_loss_bb']:.1f} bb", style=th.DIM)
-        d = self.progress.drills if self.progress else {}
-        if d.get("spots"):
-            t.append(f"\n       practised {d['spots']} spots so far · best play {_pct(d['pct_best'])} of the time",
-                     style=th.DIM)
-        nxt.update(t)
-
-    def _style(self, p: Any) -> Text:
-        s = p.stats or {}
-        if not p.hands or not s:
-            return Text("")
-        out = Text.assemble(("\n", ""), ("How you play", f"bold {th.TEXT}"), ("\n", ""))
-        rows = [("play the hand", _pct(s.get("vpip")), "of hands, you put money in before the flop"),
-                ("raise first", _pct(s.get("pfr")), "of hands, you raise before the flop"),
-                ("go to showdown", _pct(s.get("wtsd")), "of the flops you see")]
-        for label, val, what in rows:
-            out.append(f"  {label:<16}", style=th.DIM)
-            out.append(f"{val:>5}", style=f"bold {th.TEXT}")
-            out.append(f"   {what}\n", style=th.DIM)
-        return out
+                head.append_text(cards_plain(ex["hole"]))
+            if ex.get("board"):
+                head.append("  ")
+                head.append_text(cards_plain(ex["board"]))
+            head.append(f"   −{ex['ev_loss_bb']:.1f} bb", style=th.TEXT)
+        box.update(head)
 
     # ------------------------------------------------------------------ actions
     def action_move(self, d: int) -> None:

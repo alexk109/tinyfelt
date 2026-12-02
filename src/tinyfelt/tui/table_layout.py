@@ -204,7 +204,7 @@ def plate_bg(kind: str) -> str | None:
 
 
 def seat_block(s: SeatState | None, seat: int, tier: Tier, hero: bool, button: bool, acting: bool,
-               thinking: bool, frame: int, bb: int, hud: str = "") -> list[Text]:
+               thinking: bool, frame: int, bb: int, hud: "str | Text" = "") -> list[Text]:
     if s is None:
         return [Text("")]
     folded = s.folded
@@ -244,7 +244,13 @@ def seat_block(s: SeatState | None, seat: int, tier: Tier, hero: bool, button: b
     else:
         lines = [l1, l2, l3 if l3.plain else (Text("") if folded else inline_cards(s))]
     if hud and not hero:
-        lines.append(Text(hud, style=th.FAINT if folded and plate_kind(s, hero, acting) == "dark" else dim))
+        if isinstance(hud, Text):                       # labelled HUD (tui/ui.hud_text)
+            line = hud.copy()
+            if folded:
+                line.stylize(th.FAINT)
+            lines.append(line)
+        else:
+            lines.append(Text(hud, style=th.FAINT if folded and plate_kind(s, hero, acting) == "dark" else dim))
     w = max(max(l.cell_len for l in lines), (15 if hero else 19) if (hero or tier.bot_cards) else 11)
     return centre(lines, w)
 
@@ -388,7 +394,7 @@ def tiers() -> list[Tier]:
 
 
 def render_scene(st: TableState | None, w: int, h: int, message: str = "", thinking: int | None = None,
-                 acting: int | None = None, frame: int = 0, hud: dict[int, str] | None = None) -> Canvas:
+                 acting: int | None = None, frame: int = 0, hud: "dict[int, str | Text] | None" = None) -> Canvas:
     cv = Canvas(w, h, th.BG)
     if st is None or not st.seats or w < 20 or h < 8:
         return cv
