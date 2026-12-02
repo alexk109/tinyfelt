@@ -5,3 +5,4 @@ solver-cli/target/
 hands/
 .solver_cache/
 bench_results/
+.claude/worktrees/
