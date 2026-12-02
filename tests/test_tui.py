@@ -398,7 +398,7 @@ def test_random_style_and_minimal_look():
     try:
         theme.set_theme("minimal")
         back = [l.plain for l in card_face(None, 5, 4, back=True)]
-        assert back[0] == "╭───╮" and "◆" in back[2]                        # Quiet Hours back
+        assert back[0] == "╭───╮" and "◆" in back[1]                        # Quiet Hours back, ◆ up top
         assert card_face("Th", 7, 5)[1].plain.startswith("│10")
 
         async def run():

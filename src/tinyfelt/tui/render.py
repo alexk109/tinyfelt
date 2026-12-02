@@ -171,7 +171,7 @@ def outline_card(card: str | None, w: int, h: int, back: bool = False, ghost: bo
         rows = [Text("╭" + "─" * inner + "╮", style=e)]
         for j in range(h - 2):
             left = (inner - 1) // 2
-            mid = "◆" if j == (h - 2) // 2 else " "
+            mid = "◆" if j == (h - 3) // 2 else " "       # optical centre: upper middle row
             rows.append(Text.assemble(("│", e), (" " * left + mid + " " * (inner - 1 - left), m), ("│", e)))
         return rows + [Text("╰" + "─" * inner + "╯", style=e)]
     if ghost or not card:

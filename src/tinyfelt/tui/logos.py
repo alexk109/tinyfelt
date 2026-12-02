@@ -3,7 +3,7 @@
 ``logo()`` is the splash lock-up; ``logo_mark()`` the one-line mark used in the header.
   arcade  — 7-2 offsuit as pixel cards, split apart with a little offset, over a pixel TINYFELT marquee
   ukiyo   — a washi moon behind a vermilion hanko seal carved with the name
-  ledger  — the house rubber stamp: THE BACK ROOM · T I N Y F E L T · HOUSE LEDGER
+  ledger  — the house rubber stamp: T I N Y F E L T
   minimal — a single outlined card mark (t · ◆ · f) beside the wordmark
 """
 from __future__ import annotations
@@ -114,9 +114,7 @@ def ukiyo_logo() -> list[Text]:
         if 1 <= j <= 4:
             line.append_text(seal[j - 1])
         rows.append(line)
-    rows += [Text(""), Text.assemble(("tinyfelt", f"bold {th.TEXT}")),
-             Text("a quiet game of cards", style=th.DIM)]
-    return rows
+    return rows                                               # the seal already says the name
 
 
 # --------------------------------------------------------------------------- ledger: house stamp
@@ -124,11 +122,11 @@ def ledger_logo() -> list[Text]:
     t = th.TOKENS
     ox, iv = t["ink_h"], t["card"]
     st = Style(color=ox, bgcolor=iv)
-    w = 28
-    lines = ["·  THE  BACK  ROOM  ·", "", "T I N Y F E L T", "", "HOUSE LEDGER · EST. 1952"]
+    w = 23
+    lines = ["", "T I N Y F E L T", ""]
     rows = [Text("┏" + "━" * w + "┓", style=st)]
     for i, l in enumerate(lines):
-        rows.append(Text.assemble(("┃", st), (l.center(w), st + Style(bold=i == 2)), ("┃", st)))
+        rows.append(Text.assemble(("┃", st), (l.center(w), st + Style(bold=True)), ("┃", st)))
     rows.append(Text("┗" + "━" * w + "┛", style=st))
     return rows
 
@@ -141,8 +139,7 @@ def minimal_logo() -> list[Text]:
     card = [Text("╭─────╮", style=o), Text.assemble(("│", o), ("t    ", ink), ("│", o)),
             Text.assemble(("│", o), ("  ", ""), ("◆", acc), ("  ", ""), ("│", o)),
             Text.assemble(("│", o), ("    f", ink), ("│", o)), Text("╰─────╯", style=o)]
-    side = [Text(""), Text("tinyfelt", style=f"bold {th.TEXT}"), Text(""), Text("a pocket poker trainer", style=th.DIM),
-            Text("")]
+    side = [Text(""), Text(""), Text("tinyfelt", style=f"bold {th.TEXT}"), Text(""), Text("")]
     return [Text.assemble(c, "   ", s) for c, s in zip(card, side)]
 
 
