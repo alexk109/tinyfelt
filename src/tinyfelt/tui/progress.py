@@ -22,7 +22,7 @@ from . import theme as th
 from .drill import DrillScreen
 from .render import cards_plain
 from .replay import ReplayScreen
-from .ui import EARLY_HANDS, option_rows, result_line, sample_note, spot_name
+from .ui import EARLY_HANDS, glossary, option_rows, result_line, sample_note, spot_name
 
 RANGES = {"1": (7, "last 7 days"), "2": (30, "last 30 days"), "3": (None, "all time")}
 MODES = [None, "6max", "hu"]
@@ -61,6 +61,7 @@ class ProgressScreen(Screen):
         with VerticalScroll(id="pg-body"):
             yield Static(id="pg-summary")
             yield Static(id="pg-leaks")
+            yield Static(id="pg-terms")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -93,12 +94,17 @@ class ProgressScreen(Screen):
         self.cursor = min(self.cursor, max(0, len(leaks) - 1))
         self.query_one("#pg-summary", Static).update(self._summary(p))
         self._draw_leaks()
+        terms = ["bb", "EV loss", "VPIP", "PFR", "3-bet", "AF", "WTSD"] if p.hands else []
+        if leaks:
+            terms += ["in position", "out of position"]
+        self.query_one("#pg-terms", Static).update(
+            Text.assemble(("\n", ""), ("Terms", f"bold {th.DIM}"), ("\n", "")) + glossary(terms) if terms else "")
 
     def _summary(self, p: Any) -> Text:
         if not p.hands:
             return Text("No hands yet.", style=th.DIM)
         rows: list[tuple[str, Text]] = []
-        res = Text(result_line(p.hands, p.net_bb), style=f"bold {th.GOOD if p.net_bb >= 0 else th.BAD}")
+        res = Text.assemble((result_line(p.hands, p.net_bb), f"bold {th.GOOD if p.net_bb >= 0 else th.BAD}"))
         if sample_note(p.hands):
             res.append(f"   {sample_note(p.hands)}", style=th.DIM)
         rows.append(("Result", res))
@@ -153,7 +159,7 @@ class ProgressScreen(Screen):
             if ex.get("hole"):
                 head.append_text(cards_plain(ex["hole"]))
             if ex.get("board"):
-                head.append("  ")
+                head.append("  on ", style=th.DIM)
                 head.append_text(cards_plain(ex["board"]))
             head.append(f"   −{ex['ev_loss_bb']:.1f} bb", style=th.TEXT)
         box.update(head)

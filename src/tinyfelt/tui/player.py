@@ -10,7 +10,7 @@ from textual.screen import ModalScreen, Screen
 from textual.widgets import Footer, OptionList, Static
 
 from . import theme as th
-from .ui import style_label
+from .ui import glossary, style_label
 
 ROWS: list[tuple[str, str, str]] = [   # (label, stats key, kind)
     ("VPIP", "vpip", "pct"), ("PFR", "pfr", "pct"), ("3bet", "3bet", "pct"), ("AF", "af", "num"),
@@ -39,8 +39,8 @@ def render_player(entry: dict[str, Any], hero: bool) -> Text:
         t.append(f"{label:<16}", style=th.DIM)
         t.append(f"{fmt_stat(entry['session'].get(key), kind):>10}", style=th.TEXT)
         t.append(f"{fmt_stat(entry['all'].get(key), kind):>10}\n", style=th.TEXT)
-    if hero:
-        t.append("\np  open the progress screen (results over time, leaks, drills)", style=th.DIM)
+    t.append("\n")
+    t.append_text(glossary(["VPIP", "PFR", "3-bet", "AF", "c-bet", "WTSD", "W$SD", "bb/100"]))
     return t
 
 

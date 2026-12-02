@@ -111,3 +111,30 @@ def display_name(raw: str, seat: int) -> str:
 
 def display_names(raw: list[str]) -> list[str]:
     return [display_name(n, s) for s, n in enumerate(raw)]
+
+
+# --------------------------------------------------------------------------- terms
+GLOSSARY = {
+    "bb": "big blinds: amounts are measured in units of the big blind",
+    "bb/100": "big blinds won or lost per 100 hands (the standard win rate)",
+    "EV loss": "chips given up versus the best play, judged by the solver or by equity",
+    "VPIP": "voluntarily put money in pot: % of hands you call or raise before the flop",
+    "PFR": "preflop raise: % of hands you raise before the flop",
+    "3-bet": "% of chances you re-raise a raise before the flop",
+    "AF": "aggression factor: bets and raises divided by calls (higher = more aggressive)",
+    "c-bet": "continuation bet: the preflop raiser bets the flop",
+    "WTSD": "went to showdown: % of the flops you see that reach a showdown",
+    "W$SD": "won money at showdown: % of showdowns you win",
+    "in position": "you act after your opponent on this street",
+    "out of position": "you act before your opponent on this street",
+}
+
+
+def glossary(terms: list[str]) -> Text:
+    """A quiet key for the terms a page uses (off-table pages only)."""
+    out = Text()
+    w = max(len(t) for t in terms) + 3
+    for t in terms:
+        out.append(f"{t:<{w}}", style=th.TEXT)
+        out.append(GLOSSARY[t] + "\n", style=th.DIM)
+    return out
