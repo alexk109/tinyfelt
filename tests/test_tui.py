@@ -273,3 +273,13 @@ def test_settings_from_menu_keeps_and_switches_style():
         asyncio.run(run())
     finally:
         theme.set_theme(theme.DEFAULT_THEME)
+
+
+def test_ensure_truecolor():
+    from tinyfelt.tui.__main__ import ensure_truecolor
+    wt = {"WT_SESSION": "x", "TERM": "xterm-256color"}
+    assert ensure_truecolor(wt) and wt["COLORTERM"] == "truecolor"        # Windows Terminal under WSL
+    assert not ensure_truecolor({"WT_SESSION": "x", "COLORTERM": "8bit"})  # explicit setting wins
+    assert not ensure_truecolor({"WT_SESSION": "x", "TEXTUAL_COLOR_SYSTEM": "256"})
+    plain = {"TERM": "xterm"}
+    assert not ensure_truecolor(plain) and "COLORTERM" not in plain        # unknown terminal: leave it

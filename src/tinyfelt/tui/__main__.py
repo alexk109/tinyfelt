@@ -9,6 +9,23 @@ from tinyfelt.config import CARD_BACKS, THEMES, load_config
 from .driver import SPEEDS, STYLES, Settings
 
 
+TRUECOLOR_TERMS = {"vscode", "iTerm.app", "WezTerm", "ghostty", "Tabby", "Hyper"}
+
+
+def ensure_truecolor(env: dict[str, str] | None = None) -> bool:
+    """Turn on 24-bit colour for terminals that support it but don't advertise it (e.g. Windows Terminal under
+    WSL leaves COLORTERM empty, so Textual falls back to 16 colours and every style turns into ANSI teal/maroon).
+    Respects an explicit TEXTUAL_COLOR_SYSTEM or COLORTERM. Returns True if it changed anything."""
+    import os
+    env = os.environ if env is None else env
+    if env.get("TEXTUAL_COLOR_SYSTEM") or env.get("COLORTERM"):
+        return False
+    if env.get("WT_SESSION") or env.get("TERM_PROGRAM") in TRUECOLOR_TERMS:
+        env["COLORTERM"] = "truecolor"
+        return True
+    return False
+
+
 def cmd_import(argv: list[str]) -> None:
     from pathlib import Path
 
@@ -90,6 +107,7 @@ def main(argv: list[str] | None = None) -> None:
         s.perf = a.perf
     if a.mode:
         s.mode = a.mode
+    ensure_truecolor()
     PokerApp(s, a.seed, a.export_jsonl, s.solver, splash=True, hints=cfg.hints, hud=cfg.hud, sidebar=cfg.sidebar, menu=a.mode is None).run()
 
 
