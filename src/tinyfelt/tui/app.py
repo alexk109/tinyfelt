@@ -493,6 +493,7 @@ HelpScreen, SettingsScreen, RebuyScreen { align: center middle; background: $t-b
 #menu { align: center middle; width: 100%; height: 100%; }
 #menu > Static { width: auto; height: auto; }
 #menu-title { margin-bottom: 2; }
+#menu-keys { margin-top: 1; }
 #splash { align: center middle; width: 100%; height: 100%; }
 #splash > Static { width: auto; height: auto; content-align: center middle; }
 #splash-art { width: auto; height: auto; align: center middle; }
@@ -565,7 +566,8 @@ class PokerApp(App[None]):
             w.refresh()
 
     def on_mount(self) -> None:
-        self.push_screen(SplashScreen() if self.splash else (MenuScreen() if self.menu else TableScreen()))
+        # the home menu is the start screen (logo on top); the splash only fronts a direct-to-table start
+        self.push_screen(MenuScreen() if self.menu else (SplashScreen() if self.splash else TableScreen()))
         self._start_reviewer()
 
     def _start_reviewer(self) -> None:

@@ -1,7 +1,14 @@
-"""Start menu shown after the splash: 6-max / heads-up / review / settings / quit (arrows + Enter)."""
+"""Home (after the splash) and the pause menu (m at the table).
+
+Home says where you stand and offers the next useful thing: play, practise your biggest leak, review the
+last session, see progress. The pause menu is short: back to the table, this session, progress, settings,
+an explicit mode switch (which ends the table) and quit. Each row carries a quiet one-line description."""
 from __future__ import annotations
 
+from typing import Any
+
 from rich.text import Text
+from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
@@ -9,55 +16,142 @@ from textual.screen import Screen
 from textual.widgets import Static
 
 from . import theme as th
+from .logos import logo, logo_mark
+from .ui import keys_line, option_rows, result_line, spot_name
 
-# table views reachable from the pause menu: (key, label, TableScreen action, shortcut shown in dim)
-TABLE_ACTIONS = {"history": ("history", "h"), "session_review": ("session_review", "v"),
-                 "progress": ("progress", "p"), "who": ("who", "w"), "ranges": ("range_view", "g")}
-PAUSE_ITEMS = [("resume", "resume"), ("history", "hand history"), ("session_review", "review this session"),
-               ("progress", "progress · leaks · drills"), ("who", "player stats"), ("ranges", "ranges")]
-ITEMS = [("6max", "6-max"), ("hu", "heads-up"), ("review", "review"), ("settings", "settings"), ("quit", "quit")]
+# pause-menu rows that open a table view: key -> TableScreen action
+TABLE_ACTIONS = {"history": "history", "progress": "progress"}
+ITEMS = [("play", "Play", "6-max or heads-up"),
+         ("progress", "Your progress", "results, leaks and drills"),
+         ("settings", "Settings", "opponents, table, look"), ("quit", "Quit", "")]
+MENU_W = 76                 # label column 32 + description
+BODY_ROWS = 8               # tallest page (home with every row) so steps don't change the height
+PLAY = [("6max", "6-max", "you and five opponents"), ("hu", "Heads-up", "one on one")]
+
+
+def last_session_summary(store: Any, exclude: int | None = None) -> dict[str, Any]:
+    """Facts for the home screen: last finished session (hands, bb/100) and the costliest leak."""
+    from tinyfelt.progress.leaks import leak_report
+    from .render import hero_result
+    out: dict[str, Any] = {}
+    done = [s for s in store.sessions() if s["n_hands"] and s["id"] != exclude]
+    if done:
+        hs = list(store.iter_hands(done[-1]["id"]))
+        net_bb = sum(hero_result(h) for h in hs) / 100
+        out["last"] = {"hands": len(hs), "net_bb": net_bb}
+    leaks = leak_report(store, None, None, top=1)
+    if leaks:
+        out["leak"] = leaks[0]["spot_key"]
+    return out
 
 
 class MenuScreen(Screen):
     BINDINGS = [
         Binding("up", "move(-1)", show=False), Binding("down", "move(1)", show=False),
         Binding("k", "move(-1)", show=False), Binding("j", "move(1)", show=False),
-        Binding("enter", "choose", "select"), Binding("q", "choose_quit", show=False),
-        Binding("escape", "resume", show=False), Binding("m", "resume", show=False),
+        Binding("enter", "choose", "select", show=False), Binding("q", "choose_quit", show=False),
+        Binding("escape", "back", show=False), Binding("m", "resume", show=False),
+        Binding("backspace", "back", show=False), Binding("left", "back", show=False),
+        Binding("right", "choose", show=False),
     ]
 
     def __init__(self, paused: bool = False) -> None:
-        """paused: opened from a live table (adds "resume"; Esc/m return to the table)."""
+        """paused: opened from a live table (Esc / m return to it)."""
         super().__init__()
         self.paused = paused
-        self.items = (PAUSE_ITEMS + [i for i in ITEMS if i[0] != "review"]) if paused else list(ITEMS)
+        self.page = "home"                 # home | play (a step inside the same screen: the logo stays put)
+        self.info: dict[str, Any] = {}
+        self.items: list[tuple[str, str, str]] = []
         self.cursor = 0
+        self._build()
+
+    # ------------------------------------------------------------------ content
+    def _build(self) -> None:
+        keep = self.items[self.cursor][0] if self.items else None
+        if self.paused:
+            settings = getattr(self.app, "settings", None) if self.is_attached else None
+            other = "6max" if settings is not None and settings.mode == "hu" else "hu"
+            self.items = [("resume", "Back to the table", ""),
+                          ("history", "This session", "hands so far, replay and review"),
+                          ("progress", "Your progress", "results, leaks and drills"),
+                          ("settings", "Settings", "opponents, table, look"),
+                          (other, f"Switch to {'heads-up' if other == 'hu' else '6-max'}", "ends this table"),
+                          ("quit", "Quit", "")]
+        elif self.page == "play":
+            self.items = list(PLAY)
+        else:
+            extra: list[tuple[str, str, str]] = []
+            if "leak" in self.info:
+                extra.append(("drill", "Practise your biggest leak", spot_name(self.info["leak"])))
+            if "last" in self.info:
+                last = self.info["last"]
+                extra.append(("review", "Review last session", result_line(last["hands"], last["net_bb"])))
+            self.items = ITEMS[:1] + extra + ITEMS[1:]
+        keys = [k for k, *_ in self.items]
+        self.cursor = keys.index(keep) if keep in keys else min(self.cursor, len(self.items) - 1)
+
+    @property
+    def is_attached(self) -> bool:
+        try:
+            self.app
+            return True
+        except Exception:
+            return False
 
     def compose(self) -> ComposeResult:
         with Vertical(id="menu"):
-            yield Static(Text("t i n y f e l t", style=f"bold {th.TEXT}"), id="menu-title")
+            yield Static(id="menu-title")
             yield Static(id="menu-items")
+            yield Static(id="menu-keys")
 
     def on_mount(self) -> None:
+        self._build()
+        self._draw()
+        if not self.paused:
+            self._load_info()
+
+    @work(thread=True, exclusive=True, group="menu-info")
+    def _load_info(self) -> None:
+        ctl = getattr(self.app, "controller", None)
+        store = getattr(ctl, "store", lambda: None)()
+        if store is None:
+            return
+        try:
+            info = last_session_summary(store, getattr(ctl, "session_id", lambda: None)())
+        except Exception:
+            return
+        self.app.call_from_thread(self._got_info, info)
+
+    def _got_info(self, info: dict[str, Any]) -> None:
+        self.info = info
+        self._build()
         self._draw()
 
     def restyle(self) -> None:
-        self.query_one("#menu-title", Static).update(Text("t i n y f e l t", style=f"bold {th.TEXT}"))
         self._draw()
 
     def _draw(self) -> None:
-        out = Text()
-        for i, (_, label) in enumerate(self.items):
-            cur = i == self.cursor
-            out.append("❯ " if cur else "  ", style=th.ACCENT)
-            out.append(label, style=f"bold {th.ACCENT}" if cur else th.TEXT)
-            key = self.items[i][0]
-            if self.paused and key in TABLE_ACTIONS:
-                out.append(f"  {TABLE_ACTIONS[key][1]}", style=th.DIM)
-            out.append("\n")
-        out.append("\n↑↓ move   enter select" + ("   esc resume" if self.paused else ""), style=th.DIM)
-        self.query_one("#menu-items", Static).update(out)
+        rows = logo()
+        big = not self.paused and self.app.size.height >= len(rows) + 7 + 9    # same choice on every page
+        title = Text("\n", no_wrap=True).join(rows) if big else logo_mark()
+        self.query_one("#menu-title", Static).update(title)
+        body = Text()
+        if self.page != "home":                         # where you are, so the step is never a surprise
+            body.append(self.page.capitalize() + "\n\n", style=f"bold {th.DIM}")
+        body.append_text(option_rows(self.items, self.cursor, label_w=30))
+        body.append("\n" * max(0, BODY_ROWS - len(body.plain.splitlines())))   # same height on every page
+        self.query_one("#menu-items", Static).update(body)
+        width = max(MENU_W, max((r.cell_len for r in rows), default=0) if big else 0)
+        for wid in ("#menu-title", "#menu-items", "#menu-keys"):   # a fixed frame: nothing shifts between steps
+            self.query_one(wid, Static).styles.width = width
+        keys = [("↑↓", "choose"), ("enter", "go")]
+        if self.paused:
+            keys.append(("esc", "back to the table"))
+        elif self.page != "home":
+            keys.append(("esc", "back"))
+        self.query_one("#menu-keys", Static).update(keys_line(*keys))
 
+    # ------------------------------------------------------------------ actions
     @property
     def current(self) -> str:
         return self.items[self.cursor][0]
@@ -73,20 +167,42 @@ class MenuScreen(Screen):
         if self.paused:
             self.app.pop_screen()
 
+    def action_back(self) -> None:
+        if self.page != "home":
+            self.page = "home"
+            self.items = []
+            self._build()
+            self.cursor = [k for k, *_ in self.items].index("play")
+            self._draw()
+        else:
+            self.action_resume()
+
+    def go(self, page: str) -> None:
+        self.page, self.items, self.cursor = page, [], 0
+        self._build()
+        self._draw()
+
     def action_choose(self) -> None:
         k = self.current
         if k == "resume":
             self.action_resume()
-        elif k in TABLE_ACTIONS:
+        elif k == "play":
+            self.go("play")
+        elif self.paused and k in TABLE_ACTIONS:
             table = self.app.screen_stack[-2]
             self.app.pop_screen()
-            action = TABLE_ACTIONS[k][0]
+            action = TABLE_ACTIONS[k]
             target = table if hasattr(table, f"action_{action}") else self.app
             getattr(target, f"action_{action}")()
         elif k in ("6max", "hu"):
             self.app.start_mode(k)
+        elif k == "drill" and "leak" in self.info:
+            from .drill import DrillScreen
+            self.app.push_screen(DrillScreen(self.info["leak"]))
         elif k == "review":
             self.app.open_last_review()
+        elif k == "progress":
+            self.app.open_progress()
         elif k == "settings":
             self.app.open_settings()
         else:
