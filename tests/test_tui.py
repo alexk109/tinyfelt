@@ -507,3 +507,29 @@ def test_small_terminal_keeps_your_cards_and_clear_chips():
             assert "p1" in text and "p2" in text                 # no chip painted over a name
     finally:
         theme.set_theme(theme.DEFAULT_THEME)
+
+
+def test_pause_menu_main_menu_returns_home_and_play_again():
+    import asyncio
+    from tinyfelt.tui.app import PokerApp, TableScreen
+    from tinyfelt.tui.driver import Settings
+    from tinyfelt.tui.menu import MenuScreen
+
+    async def run():
+        app = PokerApp(Settings(solver=False, speed="instant"), seed=3, use_solver=False, persist=False)
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.pause(0.5)
+            old_ctl = app.controller
+            await pilot.press("m")
+            await pilot.pause(0.1)
+            app.screen.cursor = [k for k, *_ in app.screen.items].index("home")
+            await pilot.press("enter")
+            await pilot.pause(0.3)
+            assert isinstance(app.screen, MenuScreen) and not app.screen.paused
+            assert not any(isinstance(s, TableScreen) for s in app.screen_stack)
+            assert app.controller is not old_ctl
+            app.start_mode("6max")
+            await pilot.pause(0.5)
+            assert isinstance(app.screen, TableScreen)
+            assert sum(isinstance(s, TableScreen) for s in app.screen_stack) == 1
+    asyncio.run(run())

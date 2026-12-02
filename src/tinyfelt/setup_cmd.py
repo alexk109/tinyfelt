@@ -18,7 +18,7 @@ from tinyfelt import osutil
 from tinyfelt.config import config_path, home_dir, load_config, save_config_values
 from tinyfelt.solver.locate import REPO_ROOT, bin_dir, find_binary
 
-REPO = "alexk109/poker-trainer"
+REPO = "alexk109/tinyfelt"
 CLONE_URL = f"git@github.com:{REPO}.git"
 
 

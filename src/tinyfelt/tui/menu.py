@@ -74,7 +74,8 @@ class MenuScreen(Screen):
             self.items = [("resume", "Resume", ""), ("history", "Hands", "this session"), ("who", "Players", ""),
                           ("progress", "Progress", ""),
                           ("settings", "Settings", ""),
-                          (other, "Heads-up" if other == "hu" else "6-max", "ends this table"), ("quit", "Quit", "")]
+                          (other, "Heads-up" if other == "hu" else "6-max", "ends this table"),
+                          ("home", "Main menu", "ends this session"), ("quit", "Quit", "")]
         elif self.page == "play":
             self.items = list(PLAY)
         else:
@@ -184,6 +185,8 @@ class MenuScreen(Screen):
             self.action_resume()
         elif k == "play":
             self.go("play")
+        elif k == "home":
+            self.app.go_home()
         elif self.paused and k in TABLE_ACTIONS:
             table = self.app.screen_stack[-2]
             self.app.pop_screen()

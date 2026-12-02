@@ -10,9 +10,9 @@ solver-backed bots/review, hints, stats, leak reports and drills. Works on Linux
    - Windows (PowerShell): `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
 2. Install tinyfelt (the repo is private, so this uses your SSH key):
    ```
-   uv tool install git+ssh://git@github.com/alexk109/poker-trainer.git
+   uv tool install git+ssh://git@github.com/alexk109/tinyfelt.git
    ```
-   or clone it and run in place: `git clone git@github.com:alexk109/poker-trainer.git && cd poker-trainer && uv run tinyfelt`.
+   or clone it and run in place: `git clone git@github.com:alexk109/tinyfelt.git && cd tinyfelt && uv run tinyfelt`.
    (Python 3.12 is fetched by uv automatically.)
 3. `tinyfelt setup` — gets the solver (see below). Optional; the game runs without it.
 4. `tinyfelt` — play. (`tinyfelt --help` lists flags; `--mode hu` skips the menu.)

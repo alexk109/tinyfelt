@@ -680,6 +680,20 @@ class PokerApp(App[None]):
             self.solver_ok = bool(self.controller.capabilities()["solver"])
         self.switch_screen(TableScreen())
 
+    def go_home(self) -> None:
+        """Leave the table for the home menu: the session ends (hands are already saved; a LAN table is left)
+        and the next Play starts a fresh local session."""
+        while len(self.screen_stack) > 2:
+            self.pop_screen()
+        try:
+            self.controller.close()
+        except Exception:
+            pass
+        self.controller = LocalController(self.settings, *self._ctl_args)
+        self._own_ctl = True
+        self.solver_ok = bool(self.controller.capabilities()["solver"])
+        self.switch_screen(MenuScreen())
+
     def open_analysis(self) -> None:
         from .analysis import AnalysisScreen
         self.push_screen(AnalysisScreen())
