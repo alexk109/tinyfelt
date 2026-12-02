@@ -201,13 +201,14 @@ def test_tui_progress_and_drill_screens():
                 if isinstance(app.screen, ProgressScreen) and app.screen.leaks:
                     break
             assert isinstance(app.screen, ProgressScreen) and app.screen.leaks
-            await pilot.press("m", "m", "m", "1", "3")
+            await pilot.press("m", "m", "m", "1", "3", "t", "t", "t")
             await pilot.pause(0.3)
-            await pilot.press("enter")
+            assert app.screen.range_key == "3"
+            await pilot.press("r")                               # r: replay the worst hand of the leak
             await pilot.pause(0.3)
             assert type(app.screen).__name__ == "ReplayScreen"
             await pilot.press("escape")
-            await pilot.press("d")
+            await pilot.press("enter")                           # enter: practise it
             await pilot.pause(0.3)
             assert isinstance(app.screen, DrillScreen) and app.screen.waiting
             await pilot.press("c")

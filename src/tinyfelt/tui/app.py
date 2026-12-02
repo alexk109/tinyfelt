@@ -484,6 +484,7 @@ Footer FooterKey { background: $t-bg; }
 Footer .footer-key--key { color: $t-dim; background: $t-bg; text-style: none; }
 Footer .footer-key--description { color: $t-dim; background: $t-bg; }
 .title { padding: 1 2 0 2; height: 3; }
+#pg-body { padding: 0 2; }
 .hint { padding: 0 2; color: $t-dim; }
 .sec { padding: 1 0 0 0; color: $t-dim; }
 .modal { background: $t-panel; border: none; padding: 1 3; }
@@ -517,7 +518,7 @@ class PokerApp(App[None]):
     TITLE = "tinyfelt"
     ENABLE_COMMAND_PALETTE = False
     CSS = CSS
-    BINDINGS = [Binding("ctrl+q", "quit", "quit", show=False), Binding("i", "toggle_hints", "hints"),
+    BINDINGS = [Binding("ctrl+q", "quit", "quit", show=False), Binding("i", "toggle_hints", "hints", show=False),
                 Binding("u", "toggle_hud", "HUD", show=False), Binding("g", "range_view", "ranges", show=False)]
 
     def __init__(self, settings: Settings | None = None, seed: int | None = None, save_dir: str | None = None,
