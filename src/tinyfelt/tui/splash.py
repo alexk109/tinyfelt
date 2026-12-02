@@ -1,7 +1,7 @@
-"""Startup splash: a small row of cards drawn in the active style + the wordmark; Enter to start.
+"""Startup splash: the active style's logo (tui/logos.py); Enter to start.
 
-Everything is drawn from theme tokens (no fixed-colour art), so it matches whichever style is chosen.
-The old jester logo asset is no longer used here (a new logo is still to be picked: design/DECISIONS.md)."""
+Everything is drawn from theme tokens (no fixed-colour art), so it matches whichever style is on screen.
+``splash_art`` (a card row) is kept as a fallback helper."""
 from __future__ import annotations
 
 from rich.text import Text
@@ -12,6 +12,7 @@ from textual.screen import Screen
 from textual.widgets import Static
 
 from . import theme as th
+from .logos import logo
 from .render import card_face
 
 SPLASH_CARDS: list[str | None] = [None, "As", "Kh"]   # None = a back in the style's pattern
@@ -48,8 +49,7 @@ class SplashScreen(Screen):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="splash"):
-            yield fixed(splash_art(), "splash-logo")
-            yield fixed(wordmark(), "splash-title")
+            yield fixed(logo(), "splash-logo")              # one logo per style (tui/logos.py)
             yield fixed([Text.assemble(("❯ ", th.ACCENT), ("start", f"bold {th.ACCENT}"), ("     enter", th.DIM))],
                         "splash-go")
 

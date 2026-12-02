@@ -30,6 +30,7 @@ from .progress import ProgressScreen
 from .review_status import ReviewStatus
 from .session_review import SessionReviewScreen
 from .settings import SettingsScreen
+from .logos import logo_mark
 from .splash import SplashScreen
 from .widgets import ActionBar, LogPanel, Preset, TableView, WinBanner
 
@@ -64,23 +65,21 @@ def help_text() -> str:
 
 
 def header_text(hand_no: int, net: int) -> Text:
-    """Top line, in the active style: arcade tiles, a ukiyo seal, or a ledger heading."""
-    t = th.TOKENS
+    """Top line: the style's logo mark, then hand number and session result in its own voice."""
     won = amt(net, 100, signed=True) + unit()
-    kind = th.LOOK.header or th.LOOK.buttons
-    if kind == "plain":
-        return Text.assemble(("◆ ", th.ACCENT), ("tinyfelt", f"bold {th.TEXT}"),
-                             (f"    hand {hand_no}  ·  you {won}", th.DIM))
-    if kind == "pill":
-        return Text.assemble((" TINY FELT ", Style(color=t["btn_ink"], bgcolor=t["btn_fold"], bold=True)), ("  ", ""),
-                             (f" HAND {hand_no} ", Style(color=t["btn_ink"], bgcolor=t["btn_call"], bold=True)),
-                             ("   SESSION ", th.DIM), (won, f"bold {th.ACCENT}"))
-    if kind == "seal":
-        return Text.assemble((" tf ", Style(color=t["on_accent"], bgcolor=th.ACCENT, bold=True)), ("  ", ""),
-                             ("tinyfelt", f"bold {th.TEXT}"), (f"    hand {hand_no}  ·  ", th.DIM),
-                             (won, f"bold {th.TEXT}"))
-    return Text.assemble(("tinyfelt", f"bold {th.TEXT}"), (f"   the back room · hand {hand_no}", th.DIM),
-                         ("      session ", th.DIM), (won, f"bold {th.TEXT}"))
+    t = logo_mark()
+    if th.NAME == "arcade":
+        t.append_text(Text.assemble(("  ", ""), (f" HAND {hand_no} ", Style(color=th.TOKENS["btn_ink"],
+                                    bgcolor=th.TOKENS["btn_call"], bold=True)), ("   SESSION ", th.DIM),
+                                    (won, f"bold {th.ACCENT}")))
+    elif th.NAME == "ledger":
+        t.append_text(Text.assemble((f"   the back room · hand {hand_no}", th.DIM), ("      session ", th.DIM),
+                                    (won, f"bold {th.TEXT}")))
+    elif th.NAME == "ukiyo":
+        t.append_text(Text.assemble((f"    hand {hand_no}  ·  ", th.DIM), (won, f"bold {th.TEXT}")))
+    else:
+        t.append_text(Text(f"    hand {hand_no}  ·  you {won}", style=th.DIM))
+    return t
 
 
 class HelpScreen(ModalScreen[None]):

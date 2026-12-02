@@ -139,8 +139,8 @@ def test_splash_and_logo(tmp_path):
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
             assert isinstance(app.screen, SplashScreen)
-            from tinyfelt.tui.splash import splash_art
-            art = splash_art()
+            from tinyfelt.tui.logos import logo
+            art = logo()
             logo = app.screen.query_one("#splash-logo")
             assert logo.size.width == art[0].cell_len and logo.size.height == len(art)   # art never wraps
             await pilot.press("enter")
@@ -388,5 +388,23 @@ def test_random_style_and_minimal_look():
                 await pilot.pause()
                 assert app.theme_choice == "random" and app.look in theme.THEME_NAMES
         asyncio.run(run())
+    finally:
+        theme.set_theme(theme.DEFAULT_THEME)
+
+
+def test_logo_per_style():
+    from tinyfelt.tui import theme
+    from tinyfelt.tui.logos import LOGOS, logo, logo_mark
+    assert set(LOGOS) == set(theme.THEME_NAMES)
+    try:
+        for name in theme.THEME_NAMES:
+            theme.set_theme(name)
+            rows = logo()
+            assert rows and len({r.cell_len for r in rows}) == 1             # one width: never wraps
+            assert logo_mark().plain.strip()
+        theme.set_theme("ledger")
+        assert any("T I N Y F E L T" in r.plain for r in logo())
+        theme.set_theme("ukiyo")
+        assert any("tiny" in r.plain for r in logo())
     finally:
         theme.set_theme(theme.DEFAULT_THEME)
