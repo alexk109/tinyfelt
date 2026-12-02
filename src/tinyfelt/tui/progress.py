@@ -39,7 +39,7 @@ class ProgressScreen(Screen):
     BINDINGS = [
         Binding("escape", "app.pop_screen", "back"), Binding("q", "app.pop_screen", "back", show=False),
         Binding("enter", "drill", "practise"), Binding("d", "drill", "practise", show=False),
-        Binding("r", "replay", "replay worst"), Binding("v", "queue", "to review"),
+        Binding("r", "replay", "replay worst"), Binding("f", "preflop", "preflop"), Binding("v", "queue", "to review", show=False),
         Binding("t", "cycle_range", "period"), Binding("m", "mode", "tables", show=False),
         Binding("1", "range('1')", show=False), Binding("2", "range('2')", show=False),
         Binding("3", "range('3')", show=False),
@@ -191,6 +191,10 @@ class ProgressScreen(Screen):
         lk = self._selected()
         if lk is not None:
             self.app.push_screen(DrillScreen(lk["spot_key"], names=self.names))
+
+    def action_preflop(self) -> None:
+        from .preflop import PreflopScreen
+        self.app.push_screen(PreflopScreen(self.store, self.mode_i, self.range_key))
 
     def action_queue(self) -> None:
         from .queue import ReviewQueueScreen
