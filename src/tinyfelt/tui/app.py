@@ -24,7 +24,7 @@ from .player import PlayerScreen, SeatPicker
 from .logo import set_card_back
 from .range_view import RangeScreen, live_loader, replay_loader
 from .menu import MenuScreen
-from .render import (amt, unit, ledger_entries, set_deck, cards_plain, describe_event, fmt_bb, hero_result, parse_bb, preset_sizes, table_state)
+from .render import (amt, unit, set_deck, cards_plain, describe_event, fmt_bb, hero_result, parse_bb, preset_sizes, table_state)
 from .replay import HistoryScreen, ReplayScreen
 from .progress import ProgressScreen
 from .review_status import ReviewStatus
@@ -152,8 +152,7 @@ class TableScreen(Screen):
 
     def on_mount(self) -> None:
         self.query_one("#custom").display = False
-        self.names: list[str] = []
-        self.show_sidebar()
+        self.query_one("#sidebar").display = self.app.sidebar_on
         self.names: list[str] = []
         self.hud_data: dict[str, dict[str, Any]] = {}
         self._hud_tok = 0
@@ -250,17 +249,8 @@ class TableScreen(Screen):
 
     def _redraw(self, message: str = "") -> None:
         st = table_state(self.events, hero=HERO, to_act=HERO if self.hero_turn else None)
-        led = ledger_entries(self.events, self.names, HERO) if th.LOOK.layout == "ledger" else None
-        self.query_one("#table", TableView).show(st, message, self.thinking, st.to_act, ledger=led)
+        self.query_one("#table", TableView).show(st, message, self.thinking, st.to_act)
         self._header()
-
-    def show_sidebar(self) -> None:
-        """The hand log sidebar, unless the style writes the hand up itself (ledger)."""
-        self.query_one("#sidebar").display = self.app.sidebar_on and th.LOOK.layout != "ledger"
-
-    def restyle(self) -> None:
-        self.show_sidebar()
-        self._redraw()
 
     def _header(self) -> None:
         net = sum(hero_result(h) for h in self.ctl.histories())
@@ -455,7 +445,7 @@ class TableScreen(Screen):
     def action_toggle_sidebar(self) -> None:
         self.app.sidebar_on = not self.app.sidebar_on
         self.app.save_flag("sidebar", self.app.sidebar_on)
-        self.show_sidebar()
+        self.query_one("#sidebar").display = self.app.sidebar_on
 
     def action_who(self) -> None:
         if not self.names:

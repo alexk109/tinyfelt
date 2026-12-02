@@ -428,29 +428,3 @@ def test_logo_per_style():
         assert any("tiny" in r.plain for r in logo())
     finally:
         theme.set_theme(theme.DEFAULT_THEME)
-
-
-def test_ledger_layout_and_rows():
-    from tinyfelt.tui import theme
-    from tinyfelt.tui.render import ledger_entries, table_state
-    from tinyfelt.tui.table_layout import ledger_table, render_scene
-    h = _hist()
-    names = [s["name"] for s in h["events"][0]["seats"]]
-    rows = ledger_entries(h["events"], names, hero=0)
-    assert rows and all(r.who for r in rows)
-    assert any(r.entry == "fold" for r in rows)
-    st = table_state(h["events"], hero=0)
-    try:
-        theme.set_theme("ledger")
-        table = ledger_table(rows, 100, 3)
-        assert table[0].plain.startswith("─") and "AMOUNT" in table[1].plain and len(table) == 2 + min(3, len(rows))
-        assert all(t.cell_len == 100 for t in table)
-        for w, hh in ((80, 24), (140, 40)):
-            cv = render_scene(st, w, hh, acting=0, ledger=rows)
-            text = "\n".join(cv.text_rows())
-            assert len(cv.rows) == hh and "pot" in text and "You" in text
-        assert "STREET" in "\n".join(render_scene(st, 140, 40, acting=0, ledger=rows).text_rows())
-        theme.set_theme("ukiyo")                                         # other looks ignore the ledger
-        assert "STREET" not in "\n".join(render_scene(st, 140, 40, acting=0, ledger=rows).text_rows())
-    finally:
-        theme.set_theme(theme.DEFAULT_THEME)
