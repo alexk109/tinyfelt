@@ -215,9 +215,34 @@ def test_pause_menu_resume_and_switch_mode():
             assert app.screen is table  # resumed the same table
             await pilot.press("m")
             await pilot.pause(0.1)
-            await pilot.press("down", "down", "enter")  # resume, 6-max, heads-up -> heads-up
+            menu = app.screen
+            menu.cursor = [k for k, _ in menu.items].index("hu")
+            await pilot.press("enter")
             await pilot.pause(0.5)
             assert isinstance(app.screen, TableScreen) and app.screen is not table
             assert sum(isinstance(s, TableScreen) for s in app.screen_stack) == 1
             assert app.settings.mode == "hu"
+    asyncio.run(run())
+
+
+
+def test_pause_menu_opens_table_views_and_footer_is_short():
+    import asyncio
+    from textual.widgets import Footer
+    from tinyfelt.tui.app import PokerApp, TableScreen
+    from tinyfelt.tui.driver import Settings
+    from tinyfelt.tui.replay import HistoryScreen
+
+    async def run():
+        app = PokerApp(Settings(solver=False, speed="instant"), seed=3, use_solver=False, persist=False)
+        async with app.run_test(size=(120, 36)) as pilot:
+            await pilot.pause(0.5)
+            shown = [b for b in app.screen.active_bindings.values() if b.binding.show]
+            assert len(shown) <= 7, [b.binding.description for b in shown]
+            await pilot.press("m")
+            await pilot.pause(0.1)
+            app.screen.cursor = [k for k, _ in app.screen.items].index("history")
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, HistoryScreen)
     asyncio.run(run())

@@ -10,6 +10,11 @@ from textual.widgets import Static
 
 from .theme import ACCENT, DIM, TEXT
 
+# table views reachable from the pause menu: (key, label, TableScreen action, shortcut shown in dim)
+TABLE_ACTIONS = {"history": ("history", "h"), "session_review": ("session_review", "v"),
+                 "progress": ("progress", "p"), "who": ("who", "w"), "ranges": ("range_view", "g")}
+PAUSE_ITEMS = [("resume", "resume"), ("history", "hand history"), ("session_review", "review this session"),
+               ("progress", "progress · leaks · drills"), ("who", "player stats"), ("ranges", "ranges")]
 ITEMS = [("6max", "6-max"), ("hu", "heads-up"), ("review", "review"), ("settings", "settings"), ("quit", "quit")]
 
 
@@ -25,7 +30,7 @@ class MenuScreen(Screen):
         """paused: opened from a live table (adds "resume"; Esc/m return to the table)."""
         super().__init__()
         self.paused = paused
-        self.items = ([("resume", "resume")] if paused else []) + ITEMS
+        self.items = (PAUSE_ITEMS + [i for i in ITEMS if i[0] != "review"]) if paused else list(ITEMS)
         self.cursor = 0
 
     def compose(self) -> ComposeResult:
@@ -42,6 +47,9 @@ class MenuScreen(Screen):
             cur = i == self.cursor
             out.append("❯ " if cur else "  ", style=ACCENT)
             out.append(label, style=f"bold {ACCENT}" if cur else TEXT)
+            key = self.items[i][0]
+            if self.paused and key in TABLE_ACTIONS:
+                out.append(f"  {TABLE_ACTIONS[key][1]}", style=DIM)
             out.append("\n")
         out.append("\n↑↓ move   enter select" + ("   esc resume" if self.paused else ""), style=DIM)
         self.query_one("#menu-items", Static).update(out)
@@ -65,6 +73,12 @@ class MenuScreen(Screen):
         k = self.current
         if k == "resume":
             self.action_resume()
+        elif k in TABLE_ACTIONS:
+            table = self.app.screen_stack[-2]
+            self.app.pop_screen()
+            action = TABLE_ACTIONS[k][0]
+            target = table if hasattr(table, f"action_{action}") else self.app
+            getattr(target, f"action_{action}")()
         elif k in ("6max", "hu"):
             self.app.start_mode(k)
         elif k == "review":

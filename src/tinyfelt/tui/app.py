@@ -92,10 +92,11 @@ class TableScreen(Screen):
         Binding("up", "nav(0,-1)", show=False), Binding("down", "nav(0,1)", show=False),
         Binding("enter", "confirm", "confirm", show=False), Binding("space", "confirm", show=False),
         Binding("escape", "close_input", show=False),
-        Binding("h", "history", "history"), Binding("v", "session_review", "review"),
-        Binding("s", "settings", "settings"), Binding("t", "toggle_sidebar", "sidebar"), Binding("w", "who", "who"),
-        Binding("p", "progress", "progress"), Binding("m", "menu", "menu"),
-        Binding("question_mark", "help", "help"),
+        # shortcuts stay live but out of the footer; the pause menu (m) and help (?) list them
+        Binding("h", "history", "history", show=False), Binding("v", "session_review", "review", show=False),
+        Binding("s", "settings", "settings", show=False), Binding("t", "toggle_sidebar", "sidebar", show=False),
+        Binding("w", "who", "who", show=False), Binding("p", "progress", "progress", show=False),
+        Binding("m", "menu", "menu"), Binding("question_mark", "help", "keys"),
     ]
 
     def __init__(self) -> None:
@@ -489,8 +490,8 @@ class PokerApp(App[None]):
     TITLE = "tinyfelt"
     ENABLE_COMMAND_PALETTE = False
     CSS = CSS
-    BINDINGS = [Binding("ctrl+q", "quit", "quit"), Binding("i", "toggle_hints", "hints"),
-                Binding("u", "toggle_hud", "HUD"), Binding("g", "range_view", "ranges")]
+    BINDINGS = [Binding("ctrl+q", "quit", "quit", show=False), Binding("i", "toggle_hints", "hints"),
+                Binding("u", "toggle_hud", "HUD", show=False), Binding("g", "range_view", "ranges", show=False)]
 
     def __init__(self, settings: Settings | None = None, seed: int | None = None, save_dir: str | None = None,
                  use_solver: bool = True, controller: Any = None, splash: bool = False,
