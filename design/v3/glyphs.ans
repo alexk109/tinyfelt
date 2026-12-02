@@ -1,0 +1,11 @@
+[1mGlyph check — anything that shows as ? or a box is unsupported by your font[0m
+
+  Half blocks (2 px / cell) — safe everywhere   ▀ ▄ █ ▌ ▐
+  Quadrants (2x2 px) — safe in modern fonts     ▖ ▗ ▘ ▝ ▙ ▛ ▜ ▟ ▚ ▞
+  Sextants (2x3 px) — Unicode 13, patchy        🬀 🬁 🬂 🬃 🬄 🬅 🬆 🬇 🬈 🬉
+  Braille (2x4 dots, single colour/cell)        ⠁ ⠃ ⠇ ⡇ ⣇ ⣧ ⣷ ⣿ ⢸ ⡸
+  Shades (ANSI-art / BBS)                       ░ ▒ ▓ █
+  Box light / heavy / double / round            ┌─┐ ┏━┓ ╔═╗ ╭─╮ ┆ ┊ ╌
+  Wedges & geometry                             ◢ ◣ ◤ ◥ ◆ ◇ ● ◉ ◍ ⊙ ▲ ▼
+  Ornaments                                     ✠ ❦ ❧ ✦ ✧ ☞ ⁂ ※ ⁘
+  Suits                                         ♠ ♥ ♦ ♣ ♤ ♡ ♢ ♧
