@@ -99,9 +99,9 @@ def make_profile(looseness: float, aggression: float, skill: float = 0.0, name: 
 DIFFICULTY: dict[str, Profile] = {
     "fish": make_profile(0.8, 0.25, 0.0, "fish"),
     "rec": make_profile(0.55, 0.5, 0.3, "rec"),
-    "reg": make_profile(0.3, 0.8, 0.65, "reg"),
-    "pro": make_profile(0.25, 0.85, 0.9, "pro"),
-    "gto": make_profile(0.25, 0.85, 1.0, "gto"),
+    "reg": make_profile(0.3, 0.7, 0.5, "reg"),
+    "pro": make_profile(0.25, 0.9, 0.9, "pro"),
+    "gto": make_profile(0.2, 1.0, 1.0, "gto"),
 }
 
 

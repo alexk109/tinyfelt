@@ -31,13 +31,16 @@ def cmd_import(argv: list[str]) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] in ("import", "review", "sim"):
+    if argv and argv[0] in ("import", "review", "sim", "bench"):
         cmd, rest = argv[0], argv[1:]
         if cmd == "import":
             return cmd_import(rest)
         if cmd == "review":
             from tinyfelt.review.__main__ import main as rmain
             return rmain(rest)
+        if cmd == "bench":
+            from tinyfelt.bench.runner import main as bmain
+            return bmain(rest)
         from tinyfelt.sim.selfplay import main as smain
         return smain(rest)
 

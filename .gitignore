@@ -4,3 +4,4 @@ __pycache__/
 solver-cli/target/
 hands/
 .solver_cache/
+bench_results/
