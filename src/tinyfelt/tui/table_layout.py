@@ -173,10 +173,11 @@ class Tier:
     hero_card: tuple[int, int]
     board_card: tuple[int, int]
     bot_cards: bool        # medium cards for bots (else inline text)
+    compact: bool = False  # very short terminals: no difficulty line, your cards inline too
 
 
 TIERS = [Tier((7, 5), (7, 5), True), Tier((7, 5), (6, 5), True), Tier((7, 5), (5, 4), True),
-         Tier((5, 4), (5, 4), False)]
+         Tier((5, 4), (5, 4), False), Tier((5, 4), (5, 4), False, compact=True)]
 
 
 def plate_kind(s: SeatState | None, hero: bool, acting: bool) -> str:
@@ -229,8 +230,8 @@ def seat_block(s: SeatState | None, seat: int, tier: Tier, hero: bool, button: b
         l3.append(cap("all-in"), style="bold " + main)
     elif acting:
         l3.append(cap("your turn" if hero else "to act"), style=("bold " + acc) if hero else dim)
-    diff = Text(style_label(s.style), style=dim) if (s.style and not hero) else None   # difficulty, under the name
-    if hero or tier.bot_cards:
+    diff = Text(style_label(s.style), style=dim) if (s.style and not hero and not tier.compact) else None
+    if (hero and not tier.compact) or tier.bot_cards:
         cw, ch = tier.hero_card if hero else (5, 4)
         if folded:                       # folded hands stay put, just go dark (no gaps around the table)
             faces = [big_card(c, cw, ch) for c in s.hole] if (s.revealed and s.hole) else \
@@ -243,6 +244,11 @@ def seat_block(s: SeatState | None, seat: int, tier: Tier, hero: bool, button: b
         l2.append("  ")
         l2.append_text(l3)
         lines = cards + [l1] + ([diff] if diff else []) + [l2]
+    elif hero:                                       # compact: your cards always show, status joins the stack line
+        if l3.plain:
+            l2.append("  ")
+            l2.append_text(l3)
+        lines = [l1, l2, inline_cards(s)]
     else:
         lines = [l1] + ([diff] if diff else []) + [l2, l3 if l3.plain else (Text("") if folded else inline_cards(s))]
     w = max(max(l.cell_len for l in lines), (15 if hero else 19) if (hero or tier.bot_cards) else 11)
@@ -426,14 +432,16 @@ def render_scene(st: TableState | None, w: int, h: int, message: str = "", think
         lx = int(round(cx - line.cell_len / 2))
         cv.clear(lx - 1, yy, line.cell_len + 2, 1)
         cv.paint(lx, yy, [line])
-    # seats + bets
+    # seats, then bets (chips go where they cover nothing)
+    rects: list[tuple[int, int, int, int]] = [(bx - 1, top, bx + brow[0].cell_len + 1, top + stack_h)]  # board + pot
+    placed: list[tuple[int, int, int, int, int]] = []
     for i, b in enumerate(blocks):
         bwid, bhei = sizes[i]
         x0, y0 = centres[i][0] - bwid // 2, centres[i][1] - bhei // 2
         x0 = max(0, min(w - bwid, x0))
         y0 = max(0, min(h - bhei, y0))
         s = st.seats[i]
-        card_h = (tier.hero_card[1] if i == hero else 4) if (i == hero or tier.bot_cards) else 0
+        card_h = (tier.hero_card[1] if i == hero else 4) if ((i == hero and not tier.compact) or tier.bot_cards) else 0
         text_rows = bhei - card_h                                # name, stack, HUD: all on the plate
         bg = plate_bg(plate_kind(s, i == hero, acting == i))
         cv.paint(x0, y0, b[:card_h], transparent_space=True)   # cards over the felt, nothing erased
@@ -442,21 +450,29 @@ def render_scene(st: TableState | None, w: int, h: int, message: str = "", think
         else:
             cv.clear(x0 - 1, y0 + bhei - text_rows, bwid + 2, text_rows, bg=th.BG)
         cv.paint(x0, y0 + card_h, b[card_h:])
-        if s.bet:
-            t = bet_text(s, st.bb)
-            dx = cx - centres[i][0]
-            if abs(dx) > 0.3 * rx and tier.bot_cards:
-                bxx = centres[i][0] + int(math.copysign(bwid / 2 + 2 + t.cell_len / 2, dx))
-                byy = centres[i][1]
-            else:
-                bxx = centres[i][0]
-                byy = y0 + bhei + 1 if centres[i][1] < cy else y0 - 2
-            lx = int(round(bxx - t.cell_len / 2))
-            board_box = (bx - 1, top, bx + brow[0].cell_len + 1, top + stack_h)    # board + pot lines
-            if board_box[0] <= lx + t.cell_len and lx <= board_box[2] and board_box[1] <= byy < board_box[3]:
-                side = 1 if x0 + bwid + 2 + t.cell_len < w else -1                  # would cover the board:
-                lx = x0 + bwid + 2 if side > 0 else x0 - t.cell_len - 2              # sit beside the seat instead
-                byy = y0 + bhei - 1
-            cv.clear(lx - 1, byy, t.cell_len + 2, 1)
-            cv.paint(lx, byy, [t])
+        rects.append((x0 - 1, y0, x0 + bwid + 1, y0 + bhei))
+        placed.append((i, x0, y0, bwid, bhei))
+    for i, x0, y0, bwid, bhei in placed:
+        s = st.seats[i]
+        if not s.bet:
+            continue
+        t = bet_text(s, st.bb)
+        tw = t.cell_len
+        dx = cx - centres[i][0]
+        toward = 1 if dx >= 0 else -1
+        cands = []
+        if abs(dx) > 0.3 * rx and tier.bot_cards:                # side seats: toward the middle first
+            cands.append((centres[i][0] + int(math.copysign(bwid / 2 + 2 + tw / 2, dx)) - tw // 2, centres[i][1]))
+        cands.append((centres[i][0] - tw // 2, y0 + bhei + 1 if centres[i][1] < cy else y0 - 2))
+        cands.append((x0 + bwid + 2 if toward > 0 else x0 - tw - 2, y0 + bhei - 1))
+        cands.append((x0 - tw - 2 if toward > 0 else x0 + bwid + 2, y0 + bhei - 1))
+        cands.append((x0 + bwid + 2 if toward > 0 else x0 - tw - 2, y0))
+
+        def free(lx: int, ly: int) -> bool:
+            return 0 <= lx and lx + tw <= w and 0 <= ly < h and not any(
+                a <= lx + tw and lx <= c and b2 <= ly < d for a, b2, c, d in rects)
+        lx, ly = next((c for c in cands if free(*c)), cands[0])
+        rects.append((lx - 1, ly, lx + tw + 1, ly + 1))
+        cv.clear(lx - 1, ly, tw + 2, 1)
+        cv.paint(lx, ly, [t])
     return cv

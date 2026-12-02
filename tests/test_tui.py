@@ -487,3 +487,34 @@ def test_replay_arrows_step_and_show_in_footer():
             await pilot.press("right")
             assert sc.idx == i + 1
     asyncio.run(run())
+
+
+def test_sidebar_steps_aside_on_small_terminals():
+    async def run():
+        app = PokerApp(Settings(speed="instant", solver=False), seed=2, save_dir=None, use_solver=False, persist=False)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause(0.3)
+            assert app.sidebar_on and not app.screen.query_one("#sidebar").display
+        app2 = PokerApp(Settings(speed="instant", solver=False), seed=2, save_dir=None, use_solver=False, persist=False)
+        async with app2.run_test(size=(140, 40)) as pilot:
+            await pilot.pause(0.3)
+            assert app2.screen.query_one("#sidebar").display
+    asyncio.run(run())
+
+
+def test_small_terminal_keeps_your_cards_and_clear_chips():
+    from tinyfelt.tui import theme
+    from tinyfelt.tui.render import SeatState, TableState
+    from tinyfelt.tui.table_layout import render_scene
+    seats = [SeatState(i, f"p{i}", "BTN", 9000, bet=(50 if i == 1 else 100 if i == 2 else 0),
+                       hole=["3d", "8s"] if i == 0 else None, revealed=i == 0, style="" if i == 0 else "rec")
+             for i in range(6)]
+    st = TableState(seats, pot=150, street="preflop", hero=0)
+    try:
+        for name in theme.THEME_NAMES:
+            theme.set_theme(name)
+            text = "\n".join(render_scene(st, 78, 15, acting=0).text_rows()).lower()
+            assert "3♦" in text and "8♠" in text                 # your hand always shows (arcade: caps)
+            assert "p1" in text and "p2" in text                 # no chip painted over a name
+    finally:
+        theme.set_theme(theme.DEFAULT_THEME)

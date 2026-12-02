@@ -70,6 +70,9 @@ class RebuyScreen(ModalScreen[bool]):
         self.dismiss(ok)
 
 
+SIDEBAR_MIN_WIDTH = 112   # below this the 40-col sidebar would squeeze the table under its smallest layout
+
+
 class TableScreen(Screen):
     AUTO_FOCUS = ""
     DEFAULT_CSS = "TableScreen { layers: base overlay; }"
@@ -121,7 +124,7 @@ class TableScreen(Screen):
 
     def on_mount(self) -> None:
         self.query_one("#custom").display = False
-        self.query_one("#sidebar").display = self.app.sidebar_on
+        self.show_sidebar()
         self.names: list[str] = []
         self.hud_data: dict[str, dict[str, Any]] = {}
         self.stats_plain = ""
@@ -458,7 +461,16 @@ class TableScreen(Screen):
     def action_toggle_sidebar(self) -> None:
         self.app.sidebar_on = not self.app.sidebar_on
         self.app.save_flag("sidebar", self.app.sidebar_on)
-        self.query_one("#sidebar").display = self.app.sidebar_on
+        self.show_sidebar()
+        if self.app.sidebar_on and not self.query_one("#sidebar").display:
+            self.notify("Not enough room for the log at this window size", timeout=2)
+
+    def show_sidebar(self) -> None:
+        """The log/stats sidebar, when it's switched on and the window leaves the table enough room."""
+        self.query_one("#sidebar").display = self.app.sidebar_on and self.app.size.width >= SIDEBAR_MIN_WIDTH
+
+    def on_resize(self, _ev: Any) -> None:
+        self.show_sidebar()
 
     def action_who(self) -> None:
         if not self.names:
