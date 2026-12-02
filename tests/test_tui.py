@@ -2,12 +2,12 @@ import asyncio
 
 import pytest
 
-from poker_trainer.tui.app import PokerApp, TableScreen
-from poker_trainer.tui.driver import Settings
-from poker_trainer.tui.render import fmt_bb, parse_bb, preset_sizes, table_state, card_text, next_actor
-from poker_trainer.tui.replay import HistoryScreen, ReplayScreen
-from poker_trainer.tui.settings import SettingsScreen
-from poker_trainer.tui.session_review import SessionReviewScreen
+from tinyfelt.tui.app import PokerApp, TableScreen
+from tinyfelt.tui.driver import Settings
+from tinyfelt.tui.render import fmt_bb, parse_bb, preset_sizes, table_state, card_text, next_actor
+from tinyfelt.tui.replay import HistoryScreen, ReplayScreen
+from tinyfelt.tui.settings import SettingsScreen
+from tinyfelt.tui.session_review import SessionReviewScreen
 
 
 def test_fmt_bb():
@@ -28,9 +28,9 @@ def test_card_text():
 
 
 def _hist():
-    from poker_trainer.bots.bot import Bot
-    from poker_trainer.bots.base import Profile
-    from poker_trainer.game.game import Game
+    from tinyfelt.bots.bot import Bot
+    from tinyfelt.bots.base import Profile
+    from tinyfelt.game.game import Game
     g = Game(6, [Bot(Profile(name=f"B{i}")) for i in range(6)], seed=3, save_dir=None)
     g.start_hand()
     g.advance()
@@ -105,7 +105,7 @@ async def _wait_turn(pilot, app):
 
 
 def test_controller_filters_private_info():
-    from poker_trainer.tui.controller import filter_event
+    from tinyfelt.tui.controller import filter_event
     h = _hist()
     hole = [e for e in h["events"] if e["type"] == "HoleCardsDealt"]
     assert all((filter_event(e, 0) is None) == (e['seat'] != 0) for e in hole)
@@ -114,7 +114,7 @@ def test_controller_filters_private_info():
 
 
 def test_settings_save_and_speed():
-    from poker_trainer.tui.driver import SPEEDS
+    from tinyfelt.tui.driver import SPEEDS
     assert SPEEDS == {"instant": 0.0, "fast": 0.15, "normal": 0.35, "slow": 0.7}
     assert Settings().speed == "normal"
 
@@ -131,7 +131,7 @@ def test_settings_save_and_speed():
 
 
 def test_splash_and_logo(tmp_path):
-    from poker_trainer.tui.splash import SplashScreen
+    from tinyfelt.tui.splash import SplashScreen
 
     async def run():
         app = PokerApp(Settings(speed="instant", solver=False), seed=2, save_dir=None, use_solver=False, splash=True)
@@ -146,7 +146,7 @@ def test_splash_and_logo(tmp_path):
 
 def test_load_logo(tmp_path, monkeypatch):
     import json
-    from poker_trainer.tui import logo
+    from tinyfelt.tui import logo
     monkeypatch.setattr(logo, "ASSETS", tmp_path)
     assert logo.load_logo("small") is None
     (tmp_path / "logo_small.json").write_text(json.dumps(
@@ -156,8 +156,8 @@ def test_load_logo(tmp_path, monkeypatch):
 
 
 def test_theme_tokens_and_win_banner():
-    from poker_trainer.tui import theme
-    from poker_trainer.tui.widgets import WinBanner
+    from tinyfelt.tui import theme
+    from tinyfelt.tui.widgets import WinBanner
     css = theme.css_vars()
     assert all(f"$t-{k.replace('_', '-')}:" in css for k in theme.TOKENS)
 
@@ -174,7 +174,7 @@ def test_theme_tokens_and_win_banner():
 
 
 def test_table_layout_geometry_and_scene():
-    from poker_trainer.tui.table_layout import (big_card, braille_ellipse, render_scene, seat_angles,
+    from tinyfelt.tui.table_layout import (big_card, braille_ellipse, render_scene, seat_angles,
                                                 seat_centres)
     assert seat_angles(6) == [90, 150, 210, 270, 330, 30]
     for w, h in [(78, 22), (110, 26), (150, 40)]:

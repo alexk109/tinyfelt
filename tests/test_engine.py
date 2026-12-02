@@ -3,8 +3,8 @@ import random
 
 import pytest
 
-from poker_trainer.engine.hand import DECK, Action, HandEngine, replay
-from poker_trainer.engine.positions import position_names
+from tinyfelt.engine.hand import DECK, Action, HandEngine, replay
+from tinyfelt.engine.positions import position_names
 
 
 def rigged(n, button, holes, board):
@@ -115,10 +115,20 @@ def test_replay_equals_original():
 
 def test_chip_conservation_random():
     rng = random.Random(1)
-    for seed in range(2000):
+    for seed in range(300):
         n = rng.randint(2, 6)
         stacks = [rng.choice([100, 250, 1000, 5000, 10000]) for _ in range(n)]
         eng = random_hand(rng, stacks, rng.randrange(n), seed)
         assert sum(eng.stacks) == sum(stacks)
         assert min(eng.stacks) >= 0
         assert sum(e.amount for e in eng.events if e.type == "PotAwarded") <= sum(stacks)
+
+
+@pytest.mark.slow
+def test_chip_conservation_random_long():
+    rng = random.Random(7)
+    for seed in range(3000):
+        n = rng.randint(2, 6)
+        stacks = [rng.choice([100, 250, 1000, 5000, 10000]) for _ in range(n)]
+        eng = random_hand(rng, stacks, rng.randrange(n), seed)
+        assert sum(eng.stacks) == sum(stacks)

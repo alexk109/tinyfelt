@@ -1,10 +1,10 @@
 import pytest
 
-from poker_trainer.bots.base import Profile
-from poker_trainer.bots.bot import Bot
-from poker_trainer.game.game import Game
-from poker_trainer.review import chart_freqs, equity_verdict, review_hand, review_session
-from poker_trainer.solver.client import DEFAULT_BINARY, SolverClient
+from tinyfelt.bots.base import Profile
+from tinyfelt.bots.bot import Bot
+from tinyfelt.game.game import Game
+from tinyfelt.review import chart_freqs, equity_verdict, review_hand, review_session
+from tinyfelt.solver.client import DEFAULT_BINARY, SolverClient
 
 
 def _session(n_hands: int, players: int = 2, seed: int = 4) -> list[dict]:

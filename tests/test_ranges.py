@@ -3,10 +3,10 @@ import time
 
 import pytest
 
-from poker_trainer.ranges import charts
-from poker_trainer.ranges.equity import equity_vs_ranges, hand_strength_percentile
-from poker_trainer.ranges.narrow import equity_proxy_likelihood, narrow
-from poker_trainer.ranges.range import combos_count, parse, remove_cards, sample, serialize, to_grid
+from tinyfelt.ranges import charts
+from tinyfelt.ranges.equity import equity_vs_ranges, hand_strength_percentile
+from tinyfelt.ranges.narrow import equity_proxy_likelihood, narrow
+from tinyfelt.ranges.range import combos_count, parse, remove_cards, sample, serialize, to_grid
 
 STRINGS = [
     "AA,KK-JJ,AKs,AQo:0.5,T9s-65s,AsKd",

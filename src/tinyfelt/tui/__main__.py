@@ -1,0 +1,78 @@
+"""``tinyfelt`` entry point: the TUI by default; subcommands: import, review, sim."""
+from __future__ import annotations
+
+import argparse
+import sys
+
+from tinyfelt.config import CARD_BACKS, load_config
+
+from .driver import SPEEDS, STYLES, Settings
+
+
+def cmd_import(argv: list[str]) -> None:
+    from pathlib import Path
+
+    from tinyfelt.store import Store
+    ap = argparse.ArgumentParser(prog="tinyfelt import", description="import hands/*.jsonl files into the db")
+    ap.add_argument("files", nargs="+", help="jsonl hand-history files")
+    ap.add_argument("--db", default=None, help="sqlite path (default from config)")
+    a = ap.parse_args(argv)
+    with Store.open(a.db or load_config().resolved_db_path) as st:
+        total = 0
+        for f in a.files:
+            if not Path(f).is_file():
+                print(f"{f}: not a file", file=sys.stderr)
+                continue
+            sid, n = st.import_jsonl(f)
+            total += n
+            print(f"{f}: {'imported ' + str(n) + ' hands' if n else 'skipped (already imported or empty)'} (session {sid})")
+        print(f"{total} hands imported")
+
+
+def main(argv: list[str] | None = None) -> None:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in ("import", "review", "sim"):
+        cmd, rest = argv[0], argv[1:]
+        if cmd == "import":
+            return cmd_import(rest)
+        if cmd == "review":
+            from tinyfelt.review.__main__ import main as rmain
+            return rmain(rest)
+        from tinyfelt.sim.selfplay import main as smain
+        return smain(rest)
+
+    from .app import PokerApp
+    cfg = load_config()
+    ap = argparse.ArgumentParser(prog="tinyfelt", description="Terminal NLHE trainer. Subcommands: "
+                                 "import FILES, review [...], sim [...]. Defaults come from ~/.tinyfelt/config.toml.")
+    ap.add_argument("--difficulty", choices=STYLES, help="one difficulty for all bots (default: config / mixed)")
+    ap.add_argument("--profiles", help="comma-separated styles for seats 1-5 (difficulties or TAG/LAG/...)")
+    ap.add_argument("--seed", type=int, default=None, help="fixed seed to replay a deal sequence (default: random)")
+    ap.add_argument("--no-solver", action="store_true")
+    ap.add_argument("--speed", choices=list(SPEEDS), default=None, help="bot speed")
+    ap.add_argument("--stack-bb", type=int, default=None, help="starting stack in big blinds")
+    ap.add_argument("--card-back", choices=CARD_BACKS, default=None)
+    ap.add_argument("--export-jsonl", metavar="DIR", default=None, help="also export each session as jsonl into DIR")
+    a = ap.parse_args(argv)
+    s = Settings.from_config(cfg)
+    if a.difficulty:
+        s.styles = [a.difficulty] * 5
+    if a.profiles:
+        ps = [p.strip().lower() for p in a.profiles.split(",") if p.strip()]
+        bad = [p for p in ps if p not in STYLES]
+        if bad or not ps:
+            ap.error(f"unknown profile(s) {bad}; choose from {', '.join(STYLES)}")
+        s.styles = [ps[i % len(ps)] for i in range(5)]
+    if a.no_solver:
+        s.solver = False
+    if a.speed:
+        s.speed = a.speed
+    if a.stack_bb:
+        s.stack = a.stack_bb * s.bb
+    if a.card_back:
+        s.card_back = a.card_back
+    PokerApp(s, a.seed, a.export_jsonl, s.solver, splash=True).run()
+
+
+if __name__ == "__main__":
+    main()

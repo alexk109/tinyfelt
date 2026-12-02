@@ -2,12 +2,12 @@ import time
 
 import pytest
 
-from poker_trainer.bots.base import Profile, build_context
-from poker_trainer.bots.solver_policy import make_solver_bot
-from poker_trainer.engine.hand import Action, HandEngine
-from poker_trainer.game.game import Game
-from poker_trainer.solver.client import DEFAULT_BINARY, SolverClient
-from poker_trainer.solver.spot import spot_from_engine
+from tinyfelt.bots.base import Profile, build_context
+from tinyfelt.bots.solver_policy import make_solver_bot
+from tinyfelt.engine.hand import Action, HandEngine
+from tinyfelt.game.game import Game
+from tinyfelt.solver.client import DEFAULT_BINARY, SolverClient
+from tinyfelt.solver.spot import spot_from_engine
 
 pytestmark = pytest.mark.skipif(not DEFAULT_BINARY.exists(), reason="solver-cli not built")
 
@@ -80,8 +80,8 @@ def test_bot_plays_hu_hands(tmp_path):
 
 
 def test_tracker_street_start_snapshot_ignores_current_street_actions():
-    from poker_trainer.bots.range_tracker import get_tracker
-    from poker_trainer.engine.hand import Action, HandEngine
+    from tinyfelt.bots.range_tracker import get_tracker
+    from tinyfelt.engine.hand import Action, HandEngine
     eng = HandEngine([10000, 10000], 0, seed=7)
     eng.act(Action("call")); eng.act(Action("check"))  # limp/check to flop
     tr = get_tracker(eng); tr.sync(eng)

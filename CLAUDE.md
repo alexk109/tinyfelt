@@ -3,14 +3,14 @@
 Read `PLAN.md` for the original design. This repo builds a **rough working MVP** of it; scope cuts and decisions are logged in `NOTES.md` (append yours, one line each).
 
 ## Tooling
-- Python 3.12 via `uv`. Run things with `uv run pytest`, `uv run python -m poker_trainer.ui.cli`. Add deps with `uv add`.
+- Python 3.12 via `uv`. Run the app with `uv run tinyfelt` (flags override `~/.tinyfelt/config.toml`; `tinyfelt import FILES`, `tinyfelt review`, `tinyfelt sim` subcommands; `python -m tinyfelt.review`, `python -m tinyfelt.sim.selfplay` also work). Tests: `uv run pytest` (default skips `@pytest.mark.slow`; run those with `-m slow`; keep the default suite < 20s). Add deps with `uv add`.
 - Rust solver CLI lives in `solver-cli/` (`cargo build --release`). Run `source ~/.cargo/env` first.
-- Package code is under `src/poker_trainer/`; tests under `tests/`.
+- Package code is under `src/tinyfelt/`; tests under `tests/`.
 
 ## Rules
 - **Money is integer chips. Never floats** for stacks, pots, bets. Blinds 50/100 (1bb = 100 chips), default stack 10000 (100bb).
 - Type hints everywhere. Keep it simple; this is an MVP.
-- **Core is headless/UI-agnostic.** No `input()`/`print()` outside `ui/` and `sim/` scripts. A richer web UI (replay, stats) will be built later on the same core, so:
+- **Core is headless/UI-agnostic.** No `input()`/`print()` outside `tui/__main__.py` and `sim/`/`review/` scripts. A richer web UI (replay, stats) will be built later on the same core, so:
   - state and events are plain dataclasses that serialize to JSON (`dataclasses.asdict`);
   - hand histories record everything needed to replay a hand without re-running the engine;
   - bot decisions return an `info` dict explaining the decision (equity, solver mix, fallback flag) that is stored in the history.
@@ -32,4 +32,5 @@ Read `PLAN.md` for the original design. This repo builds a **rough working MVP**
 - `game/` — `Game`: runs hands, drives bots until a human must act.
 - `stats/` — stats computed from hand histories (shared by calibration + future UI).
 - `review/` — hand/session review returning data (not formatted text).
-- `ui/` — terminal client (thin). `sim/` — self-play + calibration.
+- `tui/` — Textual client (thin; talks only to `tui/controller.py`). `store/` — SQLite. `config.py` — `~/.tinyfelt/config.toml` (`TINYFELT_HOME` overrides home; legacy `POKER_TRAINER_HOME` honoured). `sim/` — self-play + calibration.
+- Do not reach into other classes' private attributes; use public accessors (`HandEngine.folded/live_seats/range_tracker`, `Game.finish_hand`).

@@ -1,12 +1,12 @@
 import json
 import sqlite3
 
-from poker_trainer.bots.base import Profile
-from poker_trainer.bots.bot import Bot
-from poker_trainer.config import Config, load_config
-from poker_trainer.game.game import Game
-from poker_trainer.review import review_session
-from poker_trainer.store import SCHEMA_VERSION, Store, history_version
+from tinyfelt.bots.base import Profile
+from tinyfelt.bots.bot import Bot
+from tinyfelt.config import Config, load_config
+from tinyfelt.game.game import Game
+from tinyfelt.review import review_session
+from tinyfelt.store import SCHEMA_VERSION, Store, history_version
 
 
 def _game(store, n=5, players=3, seed=4, save_dir=None, human=False):
@@ -17,7 +17,7 @@ def _game(store, n=5, players=3, seed=4, save_dir=None, human=False):
         g.advance()
         if human:
             while not g.hand_over:
-                from poker_trainer.engine.hand import Action
+                from tinyfelt.engine.hand import Action
                 lg = g.engine.legal()
                 g.human_act(Action("check") if lg.can_check else Action("fold"))
     return g
@@ -87,7 +87,7 @@ def test_review_cache():
     sid = s.sessions()[0]["id"]
     r1 = review_session(store=s, session_id=sid, client=None, solve_flop=False)
     assert s.conn.execute("SELECT COUNT(*) FROM reviews").fetchone()[0] == 6
-    import poker_trainer.review.core as core
+    import tinyfelt.review.core as core
     orig = core.review_hand
     core.review_hand = lambda *a, **k: (_ for _ in ()).throw(AssertionError("not cached"))
     try:
@@ -104,14 +104,14 @@ def test_config_defaults_and_overrides(tmp_path):
     c = load_config(p)
     assert p.exists() and c == Config() and c.stack == 10000
     p.write_text('stack_bb = 50\nsolver = false\ndb_path = "~/x.db"\nbogus = 1\n')
-    c = load_config(p, difficulty="pro", bot_speed=None)
-    assert c.stack_bb == 50 and not c.solver and c.difficulty == "pro" and c.bot_speed == 1.0
+    c = load_config(p, difficulty="pro", speed=None)
+    assert c.stack_bb == 50 and not c.solver and c.difficulty == "pro" and c.speed == "normal"
     assert c.resolved_db_path.name == "x.db"
 
 
 def test_store_usable_from_other_thread(tmp_path):
     import threading
-    from poker_trainer.store import Store
+    from tinyfelt.store import Store
     st = Store.open(tmp_path / "t.db")
     errs = []
     def work():

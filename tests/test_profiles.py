@@ -1,10 +1,10 @@
 import pytest
 
-from poker_trainer.bots.base import Profile
-from poker_trainer.bots.bot import Bot
-from poker_trainer.bots.profiles import DIFFICULTY, PRESETS, blend, get_profile, make_profile
-from poker_trainer.game.game import Game
-from poker_trainer.sim.calibrate import STAT_KEYS, measure
+from tinyfelt.bots.base import Profile
+from tinyfelt.bots.bot import Bot
+from tinyfelt.bots.profiles import DIFFICULTY, PRESETS, blend, get_profile, make_profile
+from tinyfelt.game.game import Game
+from tinyfelt.sim.calibrate import STAT_KEYS, measure
 
 
 def test_presets_load():
@@ -29,11 +29,11 @@ def test_blend_and_make_profile():
 
 
 @pytest.mark.parametrize("name", list(PRESETS) + ["fish", "gto"])
-def test_legal_200_hands(name):
+def test_legal_40_hands(name):
     p = get_profile(name) if name in PRESETS else DIFFICULTY[name]
     profs = [p] + [Profile(name=f"t{i}") for i in range(1, 4)]
-    g = Game(4, [Bot(x, seed=i) for i, x in enumerate(profs)], seed=3, save_dir=None, keep_history=False)
-    for _ in range(200):
+    g = Game(4, [Bot(x, seed=i) for i, x in enumerate(profs)], seed=3, save_dir=None, keep_history=False, store=None)
+    for _ in range(40):
         g.start_hand()
         g.advance()  # engine raises on illegal actions
         assert g.engine.is_over

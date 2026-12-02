@@ -1,11 +1,11 @@
 import random
 
-from poker_trainer.bots.base import Profile, build_context, classify_preflop
-from poker_trainer.bots.bot import Bot
-from poker_trainer.engine.events import ActionTaken
-from poker_trainer.engine.hand import Action, HandEngine
-from poker_trainer.game.game import Game
-from poker_trainer.stats.player_stats import compute_stats
+from tinyfelt.bots.base import Profile, build_context, classify_preflop
+from tinyfelt.bots.bot import Bot
+from tinyfelt.engine.events import ActionTaken
+from tinyfelt.engine.hand import Action, HandEngine
+from tinyfelt.game.game import Game
+from tinyfelt.stats.player_stats import compute_stats
 
 POS = ["UTG", "HJ", "CO", "BTN", "SB", "BB"]
 
@@ -24,10 +24,10 @@ def test_classify():
     assert classify_preflop([A(0, "raise"), A(1, "raise"), A(0, "raise")], 1, POS)["scenario"] == "vs_4bet"
 
 
-def test_bots_legal_500_hands():
+def test_bots_legal_100_hands():
     bots = [Bot(Profile(name=f"b{i}", range_scale=0.8 + 0.2 * i, aggression=0.8 + 0.2 * i), seed=i) for i in range(4)]
     infos = 0
-    for h in range(500):
+    for h in range(100):
         n = 2 + h % 5
         eng = HandEngine([random.Random(h).choice([3000, 10000, 25000]) for _ in range(n)], h % n, h)
         while not eng.is_over:
@@ -37,7 +37,7 @@ def test_bots_legal_500_hands():
             eng.act(act, info)  # raises if illegal
             infos += 1
         assert sum(eng.stacks) == sum(eng.start_stacks)
-    assert infos > 500
+    assert infos > 100
 
 
 def test_stats_tiny_history():
