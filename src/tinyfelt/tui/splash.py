@@ -50,8 +50,7 @@ class SplashScreen(Screen):
     def compose(self) -> ComposeResult:
         with Vertical(id="splash"):
             yield fixed(logo(), "splash-logo")              # one logo per style (tui/logos.py)
-            yield fixed([Text.assemble(("❯ ", th.ACCENT), ("start", f"bold {th.ACCENT}"), ("     enter", th.DIM))],
-                        "splash-go")
+            yield fixed([Text("press enter", style=th.DIM)], "splash-go")   # quiet: the logo is the screen
 
     def action_start(self) -> None:
         self.app.start_game()
