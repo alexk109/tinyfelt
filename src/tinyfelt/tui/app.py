@@ -435,7 +435,9 @@ class TableScreen(Screen):
 
     # ---------------------------------------------------------------- screens
     def action_history(self) -> None:
-        self.app.push_screen(HistoryScreen(self.ctl.histories()))
+        store = getattr(self.ctl, "store", lambda: None)()
+        sid = getattr(self.ctl, "session_id", lambda: None)()
+        self.app.push_screen(HistoryScreen(self.ctl.histories(), store=store, session_id=sid))
 
     def action_session_review(self) -> None:
         self.app.open_session_review()
@@ -478,6 +480,9 @@ class TableScreen(Screen):
 
     def action_progress(self) -> None:
         self.app.open_progress()
+
+    def action_review_queue(self) -> None:
+        self.app.open_review_queue()
 
     def action_toggle_sidebar(self) -> None:
         self.app.sidebar_on = not self.app.sidebar_on
@@ -657,6 +662,14 @@ class PokerApp(App[None]):
         if store is None or isinstance(self.screen, ProgressScreen):
             return
         self.push_screen(ProgressScreen(store, getattr(self.controller, "game", None) and self.controller.game.names))
+
+    def open_review_queue(self) -> None:
+        from .queue import ReviewQueueScreen
+        store = getattr(self.controller, "store", lambda: None)()
+        if store is None:
+            self.notify("Nothing is saved yet")
+        elif not isinstance(self.screen, ReviewQueueScreen):
+            self.push_screen(ReviewQueueScreen(store))
 
     def start_game(self) -> None:
         """After the splash: the start menu when enabled, else straight to the table."""

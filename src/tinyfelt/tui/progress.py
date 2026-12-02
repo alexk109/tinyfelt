@@ -39,8 +39,8 @@ class ProgressScreen(Screen):
     BINDINGS = [
         Binding("escape", "app.pop_screen", "back"), Binding("q", "app.pop_screen", "back", show=False),
         Binding("enter", "drill", "practise"), Binding("d", "drill", "practise", show=False),
-        Binding("r", "replay", "replay worst"),
-        Binding("t", "cycle_range", "period"), Binding("m", "mode", "tables"),
+        Binding("r", "replay", "replay worst"), Binding("v", "queue", "to review"),
+        Binding("t", "cycle_range", "period"), Binding("m", "mode", "tables", show=False),
         Binding("1", "range('1')", show=False), Binding("2", "range('2')", show=False),
         Binding("3", "range('3')", show=False),
         Binding("up", "move(-1)", show=False), Binding("down", "move(1)", show=False),
@@ -192,6 +192,10 @@ class ProgressScreen(Screen):
         if lk is not None:
             self.app.push_screen(DrillScreen(lk["spot_key"], names=self.names))
 
+    def action_queue(self) -> None:
+        from .queue import ReviewQueueScreen
+        self.app.push_screen(ReviewQueueScreen(self.store))
+
     def action_replay(self) -> None:
         lk = self._selected()
         if lk is None or not lk["examples"]:
@@ -199,4 +203,4 @@ class ProgressScreen(Screen):
         ex = lk["examples"][0]
         h = self.store.get_hand(ex["hand_id"])
         if h is not None:
-            self.app.push_screen(ReplayScreen(h, start_action=ex["action_index"]))
+            self.app.push_screen(ReplayScreen(h, start_action=ex["action_index"], hand_id=ex["hand_id"], store=self.store))

@@ -214,7 +214,7 @@ def test_store_spot_library_and_migration(tmp_path):
         st.conn.execute("UPDATE schema_version SET version=2")
         st.conn.commit()
     with Store.open(db) as st:
-        assert st.schema_version() == SCHEMA_VERSION == 3
+        assert st.schema_version() == SCHEMA_VERSION == 4
         spot = Spot.parse_text(TURN)
         st.save_spot("a", spot.to_dict())
         st.save_spot("b", spot.to_dict(), "note")

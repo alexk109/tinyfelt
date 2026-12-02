@@ -20,7 +20,7 @@ from .logos import logo, logo_mark
 from .ui import keys_line, option_rows, result_line, spot_name
 
 # pause-menu rows that open a table view: key -> TableScreen action
-TABLE_ACTIONS = {"history": "history", "who": "who", "progress": "progress"}
+TABLE_ACTIONS = {"history": "history", "who": "who", "progress": "progress", "queue": "review_queue"}
 ITEMS = [("play", "Play", ""), ("progress", "Progress", ""), ("analysis", "Analysis", "study any spot"),
          ("settings", "Settings", ""), ("quit", "Quit", "")]
 MENU_W = 64                 # label column + description
@@ -71,7 +71,8 @@ class MenuScreen(Screen):
         if self.paused:
             settings = getattr(self.app, "settings", None) if self.is_attached else None
             other = "6max" if settings is not None and settings.mode == "hu" else "hu"
-            self.items = [("resume", "Resume", ""), ("history", "Hands", "this session"), ("who", "Players", ""),
+            self.items = [("resume", "Resume", ""), ("history", "Hands", "this session"), ("queue", "To review", "hands worth a second look"),
+                          ("who", "Players", ""),
                           ("progress", "Progress", ""),
                           ("settings", "Settings", ""),
                           (other, "Heads-up" if other == "hu" else "6-max", "ends this table"),

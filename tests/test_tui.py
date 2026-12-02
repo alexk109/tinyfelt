@@ -471,7 +471,7 @@ def test_replay_arrows_step_and_show_in_footer():
             await pilot.pause(0.2)
             sc = app.screen
             shown = {k for k, b in sc.active_bindings.items() if b.binding.show}
-            assert {"left", "right", "v", "escape"} <= shown
+            assert {"right", "v", "n", "e", "escape"} <= shown and len(shown) <= 5
             i = sc.idx
             await pilot.press("right")
             assert sc.idx == i + 1
