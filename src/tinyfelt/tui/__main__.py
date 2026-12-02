@@ -114,7 +114,7 @@ def main(argv: list[str] | None = None) -> None:
     if a.mode:
         s.mode = a.mode
     ensure_truecolor()
-    PokerApp(s, a.seed, a.export_jsonl, s.solver, splash=True, hints=cfg.hints, hud=cfg.hud, sidebar=cfg.sidebar, menu=a.mode is None).run()
+    PokerApp(s, a.seed, a.export_jsonl, s.solver, splash=True, hints=cfg.hints, sidebar=cfg.sidebar, menu=a.mode is None).run()
 
 
 if __name__ == "__main__":

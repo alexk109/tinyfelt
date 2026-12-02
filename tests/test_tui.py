@@ -381,7 +381,7 @@ def test_pause_menu_opens_table_views_and_footer_is_short():
             await pilot.pause(0.5)
             shown = [b for b in app.screen.active_bindings.values() if b.binding.show]
             shown_keys = {b.binding.key for b in shown}
-            assert {"f", "c", "r", "i", "u", "g", "t", "m"} <= shown_keys and "question_mark" not in shown_keys
+            assert {"f", "c", "r", "i", "g", "t", "m"} <= shown_keys and "question_mark" not in shown_keys
             await pilot.press("m")
             await pilot.pause(0.1)
             app.screen.cursor = [k for k, *_ in app.screen.items].index("history")

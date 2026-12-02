@@ -33,7 +33,6 @@ DEFAULT_TOML = """\
 # theme = "ukiyo"        # look: arcade|ukiyo|ledger|minimal|random
 # card_back = "style"     # style (the theme's own)|harlequin|checker|monogram|plain
 # hints = false           # in-hand hints panel (toggle with i)
-# hud = true              # VPIP/PFR · AF · n under each bot seat (toggle with u)
 # sidebar = true          # hand log + session line on the right (toggle with t)
 # db_path = ""            # sqlite db ("" = <home>/trainer.db)
 # rake_pct = 0.0          # rake percent of each pot (0 = no rake)
@@ -80,7 +79,6 @@ class Config:
     card_back: str = "style"
     theme: str = "ukiyo"
     hints: bool = False
-    hud: bool = True
     sidebar: bool = True
     db_path: str = ""
     rake_pct: float = 0.0

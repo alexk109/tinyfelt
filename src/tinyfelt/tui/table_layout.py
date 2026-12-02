@@ -204,7 +204,7 @@ def plate_bg(kind: str) -> str | None:
 
 
 def seat_block(s: SeatState | None, seat: int, tier: Tier, hero: bool, button: bool, acting: bool,
-               thinking: bool, frame: int, bb: int, hud: "str | Text" = "") -> list[Text]:
+               thinking: bool, frame: int, bb: int) -> list[Text]:
     if s is None:
         return [Text("")]
     folded = s.folded
@@ -243,17 +243,6 @@ def seat_block(s: SeatState | None, seat: int, tier: Tier, hero: bool, button: b
         lines = cards + [l1, l2]
     else:
         lines = [l1, l2, l3 if l3.plain else (Text("") if folded else inline_cards(s))]
-    if hud and not hero:
-        if isinstance(hud, Text):                       # labelled HUD (tui/ui.hud_text): page inks -> plate inks
-            remap = {Style.parse(th.TEXT).color: main, Style.parse(th.DIM).color: dim}
-            line = Text(hud.plain, no_wrap=True)
-            for sp in hud.spans:
-                st = Style.parse(sp.style) if isinstance(sp.style, str) else sp.style
-                col = remap.get(st.color) if st.color else None
-                line.stylize(th.FAINT if folded else (col or main), sp.start, sp.end)
-            lines.append(line)
-        else:
-            lines.append(Text(hud, style=th.FAINT if folded and plate_kind(s, hero, acting) == "dark" else dim))
     w = max(max(l.cell_len for l in lines), (15 if hero else 19) if (hero or tier.bot_cards) else 11)
     return centre(lines, w)
 
@@ -397,18 +386,15 @@ def tiers() -> list[Tier]:
 
 
 def render_scene(st: TableState | None, w: int, h: int, message: str = "", thinking: int | None = None,
-                 acting: int | None = None, frame: int = 0, hud: "dict[int, str | Text] | None" = None) -> Canvas:
+                 acting: int | None = None, frame: int = 0) -> Canvas:
     cv = Canvas(w, h, th.BG)
     if st is None or not st.seats or w < 20 or h < 8:
         return cv
     n = len(st.seats)
     hero = st.hero
     pot = pot_lines(st, 40)
-    # seat HUD line: kept through every tier; only the smallest tier may drop it when nothing else fits
-    combos = [(t, bool(hud)) for t in tiers()] + ([(TIERS[-1], False)] if hud else [])
-    for tier, with_hud in combos:
-        blocks = [seat_block(s, i, tier, i == hero, st.button == i, acting == i, thinking == i, frame, st.bb,
-                             (hud or {}).get(i, "") if with_hud else "")
+    for tier in tiers():
+        blocks = [seat_block(s, i, tier, i == hero, st.button == i, acting == i, thinking == i, frame, st.bb)
                   for i, s in enumerate(st.seats)]
         sizes = [(max(l.cell_len for l in b), len(b)) for b in blocks]
         centres, (cx, cy, rx, ry) = seat_centres(w, h, sizes)
@@ -419,7 +405,7 @@ def render_scene(st: TableState | None, w: int, h: int, message: str = "", think
                      for i in side for j in side if i < j and (centres[i][0] < cx) == (centres[j][0] < cx))
         room_v = (centres[0][1] - sizes[0][1] / 2) - (centres[top_i][1] + sizes[top_i][1] / 2)
         if (inner_w >= 5 * tier.board_card[0] + 4 and gap_ok and room_v >= tier.board_card[1] + 1 + len(pot)) \
-                or (tier, with_hud) == combos[-1]:
+                or tier == TIERS[-1]:
             break
     # table rim
     paint_felt(cv, cx, cy, rx * 0.94, max(2.0, ry - 2.5))

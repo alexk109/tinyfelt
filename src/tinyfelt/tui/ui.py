@@ -78,15 +78,3 @@ def keys_line(*pairs: tuple[str, str]) -> Text:
         out.append(" " + what, style=th.DIM)
     return out
 
-
-def hud_text(entry: dict, min_n: int = 20) -> Text:
-    """Seat HUD that names its numbers: 'VPIP 44  PFR 16  AF 2.3'. Labels quiet, numbers bright; a small sample
-    (under ``min_n`` all-time hands, so session numbers) is drawn all quiet."""
-    a, s = entry.get("all", {}), entry.get("session", {})
-    d, small = (a, False) if a.get("hands", 0) >= min_n else (s, True)
-    small = small or not d.get("hands")              # nothing yet: the labels, with dashes
-    p = lambda x: "—" if x is None else f"{x * 100:.0f}"  # noqa: E731
-    af = "—" if d.get("af") is None else f"{d['af']:.1f}"
-    num = th.DIM if small else th.TEXT
-    return Text.assemble(("VPIP ", th.DIM), (p(d.get("vpip")), num), ("  PFR ", th.DIM), (p(d.get("pfr")), num),
-                         ("  AF ", th.DIM), (af, num))
