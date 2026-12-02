@@ -37,36 +37,6 @@ from .widgets import ActionBar, LogPanel, Preset, TableView, WinBanner
 
 BIG_WIN_BB = 10  # hero net win (bb) that triggers the WinBanner
 
-HELP = """\
-[b {accent}]tinyfelt[/]
-
-[{dim}]acting[/]
-  ← → ↑ ↓   move highlight        Enter   confirm
-  f fold    c / x check or call   r raise (r again: custom amount)
-  1-5       bet presets (⅓ ½ ¾ pot all-in; preflop 2.5x 3x 4x pot all-in)
-  Enter / Space   next hand
-
-[{dim}]screens[/]
-  h  hand history → Enter to replay (← → step, v review hand)
-  v  session review (EV loss, leaks)
-  p  progress, leaks and drills
-  m  menu: pause to the start menu (resume, switch 6-max / heads-up, review, settings)
-  s  settings (bot styles, solver, speed)
-  w  who: pick a seat for full stats (session vs all-time, style); for you, p opens progress
-  t  toggle sidebar (session line, stats table, hand log)      ?  this help
-  i  hints (equity, pot odds, solver mix)   g  range viewer      ctrl+q  quit
-
-  stats table (sidebar): vpip = % of hands played · pfr = % raised preflop · 3b = % 3-bet
-    af = aggression (bets+raises per call) · hands = sample size, all-time (~ = this session, < 20 all-time)
-
-Amounts are in big blinds.  esc closes this screen."""
-
-
-def help_text() -> str:
-    """HELP in the active style's colours (built when shown, so a style switch applies)."""
-    return HELP.format(accent=th.ACCENT, dim=th.DIM)
-
-
 def header_text(hand_no: int, net: int) -> Text:
     """Top line: the style's logo mark, then hand number and session result in its own voice."""
     won = amt(net, 100, signed=True) + unit()
@@ -83,14 +53,6 @@ def header_text(hand_no: int, net: int) -> Text:
     else:
         t.append_text(Text(f"    hand {hand_no}  ·  you {won}", style=th.DIM))
     return t
-
-
-class HelpScreen(ModalScreen[None]):
-    BINDINGS = [Binding("escape", "app.pop_screen", "Close"), Binding("question_mark", "app.pop_screen", "Close"),
-                Binding("enter", "app.pop_screen", "Close")]
-
-    def compose(self) -> ComposeResult:
-        yield Static(help_text(), id="help-box", classes="modal")
 
 
 class RebuyScreen(ModalScreen[bool]):
@@ -127,7 +89,7 @@ class TableScreen(Screen):
         # on-table toggles live in the footer; screens (history, players, progress, settings) live in the menu
         Binding("i", "app.toggle_hints", "hints"),
         Binding("g", "app.range_view", "ranges"), Binding("t", "toggle_sidebar", "log"),
-        Binding("m", "menu", "menu"), Binding("question_mark", "help", "keys", show=False),
+        Binding("m", "menu", "menu"),
     ]
 
     def __init__(self) -> None:
@@ -490,9 +452,6 @@ class TableScreen(Screen):
         """Pause to the top-level menu; the hand stays where it is until resumed."""
         self.app.push_screen(MenuScreen(paused=True))
 
-    def action_help(self) -> None:
-        self.app.push_screen(HelpScreen())
-
     def action_progress(self) -> None:
         self.app.open_progress()
 
@@ -549,8 +508,7 @@ Footer .footer-key--description { color: $t-dim; background: $t-bg; }
 .hint { padding: 0 2; color: $t-dim; }
 .sec { padding: 1 0 0 0; color: $t-dim; }
 .modal { background: $t-panel; border: none; padding: 1 3; }
-HelpScreen, SettingsScreen, RebuyScreen { align: center middle; background: $t-bg 70%; }
-#help-box { width: 80; height: auto; }
+SettingsScreen, RebuyScreen { align: center middle; background: $t-bg 70%; }
 #settings-box { width: 56; height: auto; }
 #menu { align: center middle; width: 100%; height: 100%; }
 #menu > Static { width: auto; height: auto; }

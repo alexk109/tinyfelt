@@ -18,3 +18,4 @@
 - stats table: seat HUD removed entirely (user rule: no redundant features). Sidebar = session line + aligned stats table (vpip/pfr/3b/af/hands; all-time by (profile, seat), '~' = session-only while <20 hands; stats/hud.seat_hud) + hand log. Key u and config 'hud' removed; w detail screen unchanged.
 - TUI: style setting (arcade/ukiyo/ledger) — filled square cards, procedural theme backs, filled felt + rim; card_back default 'style' = theme's own back.
 - Truecolor: WSL + Windows Terminal leaves COLORTERM empty -> Textual drops to 16 colours (teal felt, maroon rim, grey backs). tui/__main__.ensure_truecolor sets COLORTERM=truecolor for known 24-bit terminals unless COLORTERM/TEXTUAL_COLOR_SYSTEM is set.
+- Help screen (?) removed: on-table toggles are in the footer, everything else in the menu (design/v7/UX.md page map).
