@@ -335,6 +335,8 @@ def describe_event(e: dict[str, Any], names: list[str], bb: int = 100, hero: int
     if t == "PotAwarded":
         who = "You" if e["seat"] == hero else names[e["seat"]]
         return Text(f"{who:<7}wins {fmt_bb(e['amount'], bb)}bb", style="bold " + th.TEXT)
+    if t == "RakeTaken":
+        return Text(f"{'Rake':<7}{fmt_bb(e['amount'], bb)}bb", style=th.DIM)
     return None
 
 

@@ -12,8 +12,51 @@ from textual.widgets import Static
 from tinyfelt.config import THEMES
 from tinyfelt.perf import TIERS
 
+from dataclasses import replace
+
 from . import theme as th
 from .driver import SPEEDS, STYLES, Settings
+
+STACK_OPTS = [20, 25, 30, 40, 50, 60, 75, 100, 125, 150, 200]
+RAKE_OPTS = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 7.5, 10.0]
+CAP_OPTS = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
+ANTE_OPTS = [0.0, 0.1, 0.25, 0.5, 1.0]
+REBUY_OPTS = [0.0, 10.0, 20.0, 30.0, 50.0]
+HERO_REBUY = ["auto", "ask"]
+
+
+def _fmt(v: float, zero: str) -> str:
+    return zero if not v else (f"{v:g}")
+
+
+def _opts(vals: list[float], cur: float) -> list[float]:
+    return sorted(set(vals) | {cur})
+
+
+def table_rows(s: Settings) -> list[tuple[str, list[str], int]]:
+    """Settings-screen rows for the Table section: (label, option strings, current index)."""
+    cur_bb = s.stack // s.bb
+    so = _opts([float(x) for x in STACK_OPTS], float(cur_bb))
+    rk, cp, an, rb = (_opts(RAKE_OPTS, s.rake_pct), _opts(CAP_OPTS, s.rake_cap_bb), _opts(ANTE_OPTS, s.ante_bb),
+                      _opts(REBUY_OPTS, s.bot_rebuy_pct))
+    return [
+        ("Stack (bb)", [f"{x:g}" for x in so], so.index(float(cur_bb))),
+        ("Rake %", [_fmt(x, "off") for x in rk], rk.index(s.rake_pct)),
+        ("Rake cap bb", [_fmt(x, "none") for x in cp], cp.index(s.rake_cap_bb)),
+        ("No flop no drop", ["off", "on"], int(s.no_flop_no_drop)),
+        ("Ante (bb)", [_fmt(x, "none") for x in an], an.index(s.ante_bb)),
+        ("Straddle", ["off", "on"], int(s.straddle)),
+        ("Bot rebuy <%", [_fmt(x, "bust") for x in rb], rb.index(s.bot_rebuy_pct)),
+        ("Hero rebuy", HERO_REBUY, HERO_REBUY.index(s.hero_rebuy) if s.hero_rebuy in HERO_REBUY else 0),
+    ]
+
+
+def table_apply(s: Settings, vals: list[str]) -> Settings:
+    """New Settings with the Table-section option strings applied."""
+    num = lambda x, zero: 0.0 if x == zero else float(x)  # noqa: E731
+    return replace(s, stack=int(float(vals[0])) * s.bb, rake_pct=num(vals[1], "off"), rake_cap_bb=num(vals[2], "none"),
+                   no_flop_no_drop=vals[3] == "on", ante_bb=num(vals[4], "none"), straddle=vals[5] == "on",
+                   bot_rebuy_pct=num(vals[6], "bust"), hero_rebuy=vals[7])
 
 
 class SettingsScreen(ModalScreen[Settings | None]):
@@ -40,6 +83,8 @@ class SettingsScreen(ModalScreen[Settings | None]):
         self.rows.append(("Card deck", ["4-colour", "2-colour"], 0 if self.s.four_color else 1))
         self.rows.append(("Compute", list(TIERS), TIERS.index(self.s.perf) if self.s.perf in TIERS else 0))
         self.rows.append(("Style", list(THEMES), THEMES.index(self.s.theme) if self.s.theme in THEMES else 0))
+        self.table_start = len(self.rows)
+        self.rows += table_rows(self.s)
 
     def compose(self) -> ComposeResult:
         with Vertical(id="settings-box", classes="modal"):
@@ -59,6 +104,8 @@ class SettingsScreen(ModalScreen[Settings | None]):
         for r, (label, opts, i) in enumerate(self.rows):
             if r == len(self.s.styles):
                 out.append("\n")
+            if r == self.table_start:
+                out.append("\nTable (stack depth applies to the next session)\n", style=f"bold {th.ACCENT}")
             cur = r == self.cursor
             out.append("❯ " if cur else "  ", style=th.ACCENT)
             out.append(f"{label:<12}", style=f"bold {th.ACCENT}" if cur else th.TEXT)
@@ -86,5 +133,7 @@ class SettingsScreen(ModalScreen[Settings | None]):
         n = len(self.s.styles)
         styles = [self.value(i) for i in range(n)]
         solver = self.solver_ok and self.value(n) == "on"
-        self.dismiss(Settings(styles, solver, self.value(n + 1), self.value(n + 2) == "4-colour", "style",
-                              perf=self.value(n + 3), theme=self.value(n + 4)))
+        new = replace(self.s, styles=styles, solver=solver, speed=self.value(n + 1),
+                      four_color=self.value(n + 2) == "4-colour", card_back="style", perf=self.value(n + 3),
+                      theme=self.value(n + 4))
+        self.dismiss(table_apply(new, [self.value(self.table_start + i) for i in range(8)]))

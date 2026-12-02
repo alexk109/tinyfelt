@@ -48,6 +48,7 @@ HELP = """\
   h  hand history → Enter to replay (← → step, v review hand)
   v  session review (EV loss, leaks)
   p  progress, leaks and drills
+  m  menu: pause to the start menu (resume, switch 6-max / heads-up, review, settings)
   s  settings (bot styles, solver, speed)
   w  who: pick a seat for full stats (session vs all-time, style); for you, p opens progress
   t  toggle sidebar (hand log + session line)      ?  this help
@@ -87,6 +88,21 @@ class HelpScreen(ModalScreen[None]):
         yield Static(help_text(), id="help-box", classes="modal")
 
 
+class RebuyScreen(ModalScreen[bool]):
+    BINDINGS = [Binding("y", "answer(True)", "Rebuy"), Binding("enter", "answer(True)", "Rebuy"),
+                Binding("n", "answer(False)", "No"), Binding("escape", "answer(False)", "No")]
+
+    def __init__(self, text: str, **kw: Any) -> None:
+        super().__init__(**kw)
+        self.text = text
+
+    def compose(self) -> ComposeResult:
+        yield Static(f"{self.text}\n\ny / enter  rebuy      n / esc  stay out", id="help-box", classes="modal")
+
+    def action_answer(self, ok: bool) -> None:
+        self.dismiss(ok)
+
+
 class TableScreen(Screen):
     AUTO_FOCUS = ""
     DEFAULT_CSS = "TableScreen { layers: base overlay; }"
@@ -99,10 +115,11 @@ class TableScreen(Screen):
         Binding("up", "nav(0,-1)", show=False), Binding("down", "nav(0,1)", show=False),
         Binding("enter", "confirm", "confirm", show=False), Binding("space", "confirm", show=False),
         Binding("escape", "close_input", show=False),
-        Binding("h", "history", "history"), Binding("v", "session_review", "review"),
-        Binding("s", "settings", "settings"), Binding("t", "toggle_sidebar", "sidebar"), Binding("w", "who", "who"),
-        Binding("p", "progress", "progress"),
-        Binding("question_mark", "help", "help"),
+        # shortcuts stay live but out of the footer; the pause menu (m) and help (?) list them
+        Binding("h", "history", "history", show=False), Binding("v", "session_review", "review", show=False),
+        Binding("s", "settings", "settings", show=False), Binding("t", "toggle_sidebar", "sidebar", show=False),
+        Binding("w", "who", "who", show=False), Binding("p", "progress", "progress", show=False),
+        Binding("m", "menu", "menu"), Binding("question_mark", "help", "keys"),
     ]
 
     def __init__(self) -> None:
@@ -160,6 +177,9 @@ class TableScreen(Screen):
     def _on_msg(self, m: dict[str, Any]) -> None:
         """Controller message (marshalled onto the UI thread)."""
         t = m["type"]
+        if t == "rebuy_prompt":
+            self._ask_rebuy(m)
+            return
         if t == "hand_started":
             self._hand_started(m)
         elif t == "event":
@@ -241,6 +261,16 @@ class TableScreen(Screen):
         if t is not None:
             self.query_one("#log", LogPanel).line(t, gap=e["type"] == "StreetDealt")
         self._redraw()
+
+    def _ask_rebuy(self, m: dict[str, Any]) -> None:
+        self.can_next = True
+        amt = fmt_bb(m["amount"], 100)
+
+        def done(ok: bool | None) -> None:
+            if ok:
+                self.can_next = False
+                self.ctl.rebuy(True)
+        self.app.push_screen(RebuyScreen(f"Rebuy {amt}bb to the starting stack?"), done)
 
     def _hand_over(self, m: dict[str, Any]) -> None:
         self.thinking = None
@@ -385,7 +415,9 @@ class TableScreen(Screen):
 
         def done(res: Settings | None) -> None:
             if res is not None:
-                self.ctl.set_settings({"styles": res.styles, "solver": res.solver, "speed": res.speed})
+                self.ctl.set_settings({"styles": res.styles, "solver": res.solver, "speed": res.speed,
+                                       **res.table_values})
+                self.app.settings = res
                 set_deck(res.four_color)
                 set_card_back(res.card_back)
                 if res.theme != self.app.look:
@@ -396,9 +428,11 @@ class TableScreen(Screen):
                 self.app.persist_settings(res)
                 self._redraw()
                 self.notify("Settings apply from the next hand")
-        self.app.push_screen(SettingsScreen(Settings(d["styles"], d["solver"], d["speed"], self.app.four_color, self.app.card_back, perf=self.app.perf,
-                                                     theme=self.app.look),
-                                            self.ctl.capabilities()["solver"]), done)
+        self.app.push_screen(SettingsScreen(self.app.current_settings(d), self.ctl.capabilities()["solver"]), done)
+
+    def action_menu(self) -> None:
+        """Pause to the top-level menu; the hand stays where it is until resumed."""
+        self.app.push_screen(MenuScreen(paused=True))
 
     def action_help(self) -> None:
         self.app.push_screen(HelpScreen())
@@ -451,7 +485,7 @@ Footer .footer-key--description { color: $t-dim; background: $t-bg; }
 .hint { padding: 0 2; color: $t-dim; }
 .sec { padding: 1 0 0 0; color: $t-dim; }
 .modal { background: $t-panel; border: none; padding: 1 3; }
-HelpScreen, SettingsScreen { align: center middle; background: $t-bg 70%; }
+HelpScreen, SettingsScreen, RebuyScreen { align: center middle; background: $t-bg 70%; }
 #help-box { width: 80; height: auto; }
 #settings-box { width: 56; height: auto; }
 #menu { align: center middle; width: 100%; height: 100%; }
@@ -480,8 +514,8 @@ class PokerApp(App[None]):
     TITLE = "tinyfelt"
     ENABLE_COMMAND_PALETTE = False
     CSS = CSS
-    BINDINGS = [Binding("ctrl+q", "quit", "quit"), Binding("i", "toggle_hints", "hints"),
-                Binding("u", "toggle_hud", "HUD"), Binding("g", "range_view", "ranges")]
+    BINDINGS = [Binding("ctrl+q", "quit", "quit", show=False), Binding("i", "toggle_hints", "hints"),
+                Binding("u", "toggle_hud", "HUD", show=False), Binding("g", "range_view", "ranges", show=False)]
 
     def __init__(self, settings: Settings | None = None, seed: int | None = None, save_dir: str | None = None,
                  use_solver: bool = True, controller: Any = None, splash: bool = False,
@@ -554,7 +588,16 @@ class PokerApp(App[None]):
         self.switch_screen(MenuScreen() if self.menu else TableScreen())
 
     def start_mode(self, mode: str) -> None:
-        """Start a table in `mode` ("6max" | "hu"), rebuilding the controller if the mode changed."""
+        """Start a table in `mode` ("6max" | "hu"), rebuilding the controller if the mode changed.
+        From the pause menu, the same mode just resumes the live table."""
+        live = any(isinstance(sc, TableScreen) for sc in self.screen_stack)
+        if live and mode == self.settings.mode:
+            while not isinstance(self.screen, TableScreen):
+                self.pop_screen()
+            return
+        if live:  # leaving a live table for another mode: drop it (and its subscription) entirely
+            while len(self.screen_stack) > 2:
+                self.pop_screen()
         if self._own_ctl and mode != self.settings.mode:
             self.controller.close()
             self.settings = replace(self.settings, mode=mode)
@@ -584,16 +627,25 @@ class PokerApp(App[None]):
 
         def done(res: Settings | None) -> None:
             if res is not None:
-                self.controller.set_settings({"styles": res.styles, "solver": res.solver, "speed": res.speed})
+                self.controller.set_settings({"styles": res.styles, "solver": res.solver, "speed": res.speed,
+                                              **res.table_values})
+                self.settings = res
                 set_deck(res.four_color)
                 set_card_back(res.card_back)
                 self.four_color, self.card_back, self.perf = res.four_color, res.card_back, res.perf
                 if res.theme != self.look:
                     self.set_look(res.theme)
                 self.persist_settings(res)
-        self.push_screen(SettingsScreen(Settings(d["styles"], d["solver"], d["speed"], self.four_color,
-                                                 self.card_back, perf=self.perf, theme=self.look),
-                                        self.controller.capabilities()["solver"]), done)
+        self.push_screen(SettingsScreen(self.current_settings(d), self.controller.capabilities()["solver"]), done)
+
+    def current_settings(self, d: dict[str, Any]) -> Settings:
+        """App settings overlaid with the controller's live values (styles/solver/speed/table rules)."""
+        from dataclasses import replace
+        keys = ("rake_pct", "rake_cap_bb", "no_flop_no_drop", "ante_bb", "straddle", "bot_rebuy_pct",
+                "hero_rebuy_pct", "hero_rebuy")
+        return replace(self.settings, styles=list(d["styles"]), solver=d["solver"], speed=d["speed"],
+                       four_color=self.four_color, card_back=self.card_back, perf=self.perf, theme=self.look,
+                       **{k: d[k] for k in keys if k in d})
 
     def on_unmount(self) -> None:
         if self.reviewer is not None:
@@ -610,7 +662,7 @@ class PokerApp(App[None]):
         from tinyfelt.config import save_config_values
         save_config_values({"difficulty": "mixed", "mix": list(s.styles), "solver": s.solver, "speed": s.speed,
                             "four_color": s.four_color, "card_back": s.card_back, "perf": s.perf,
-                            "theme": s.theme})
+                            "theme": s.theme, **s.table_values})
 
     # ---- learning aids (keys i / u / g)
     def save_flag(self, key: str, val: bool) -> None:

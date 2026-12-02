@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_BINARY = Path(__file__).resolve().parents[3] / "solver-cli" / "target" / "release" / "solver-cli"
 _KEY_FIELDS = ("board", "oop_range", "ip_range", "pot", "eff_stack", "sizes", "action_path",
-               "max_iterations", "target_exploitability_pct", "dump_nodes", "dump_depth")
+               "max_iterations", "target_exploitability_pct", "dump_nodes", "dump_depth", "rake_rate", "rake_cap")
 
 
 def request_key(request: dict[str, Any]) -> str:

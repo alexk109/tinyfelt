@@ -88,10 +88,14 @@ def flop_request(req: dict[str, Any], hero_range: Range, villain_range: Range, h
     h = cap_range(hero_range, cap, [hole] if hole else None)
     v = cap_range(villain_range, cap)
     oop, ip = (h, v) if hero_is_oop else (v, h)
-    return {"board": req["board"], "pot": req["pot"], "eff_stack": req["eff_stack"],
-            "oop_range": serialize(oop), "ip_range": serialize(ip), "action_path": [],
-            "sizes": FLOP_SIZES, "max_iterations": iters, "target_exploitability_pct": expl_pct,
-            "dump_nodes": True, "dump_depth": DUMP_DEPTH}
+    out = {"board": req["board"], "pot": req["pot"], "eff_stack": req["eff_stack"],
+           "oop_range": serialize(oop), "ip_range": serialize(ip), "action_path": [],
+           "sizes": FLOP_SIZES, "max_iterations": iters, "target_exploitability_pct": expl_pct,
+           "dump_nodes": True, "dump_depth": DUMP_DEPTH}
+    for k in ("rake_rate", "rake_cap"):
+        if req.get(k):
+            out[k] = req[k]
+    return out
 
 
 # ------------------------------------------------------------------ pre-solved store

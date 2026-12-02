@@ -11,6 +11,7 @@ from tinyfelt.bots.bot import Bot
 from tinyfelt.engine.events import Event
 from tinyfelt.store import Store
 from tinyfelt.engine.hand import Action, HandEngine
+from tinyfelt.engine.rules import TableRules
 
 DEFAULT_STORE = "default"  # sentinel: open the store at the configured db path
 
@@ -19,10 +20,17 @@ class Game:
     def __init__(self, n_seats: int, seats: list[Bot | None], stack: int = 10000, seed: int = 0,
                  save_dir: str | Path | None = None, session_id: str | None = None,
                  keep_history: bool = True, bb: int = 100,
-                 store: "Store | None | str" = DEFAULT_STORE) -> None:
-        """store: a Store, None (no persistence) or DEFAULT_STORE (db from config). save_dir: optional jsonl export."""
+                 store: "Store | None | str" = DEFAULT_STORE, rules: TableRules | None = None,
+                 bot_rebuy_pct: float = 0.0, hero_rebuy_pct: float = 0.0, hero_rebuy: str = "auto") -> None:
+        """rules: rake/ante/straddle (applied per hand, may be swapped between hands). bot_rebuy_pct / hero_rebuy_pct:
+        rebuy to the starting stack when below that % of it (0 = only when below 1bb). hero_rebuy 'auto' rebuys
+        silently; 'ask' makes `hero_rebuy_pending()` true so the UI can prompt, then call `rebuy(seat)`.
+        store: a Store, None (no persistence) or DEFAULT_STORE (db from config). save_dir: optional jsonl export."""
         assert len(seats) == n_seats
         self.n, self.seats, self.start_stack, self.seed, self.bb = n_seats, seats, stack, seed, bb
+        self.rules = rules or TableRules()
+        self.bot_rebuy_pct, self.hero_rebuy_pct, self.hero_rebuy = bot_rebuy_pct, hero_rebuy_pct, hero_rebuy
+        self.total_rake = 0
         self.stacks = [stack] * n_seats
         self.button = n_seats - 1  # first hand: button moves to seat 0
         self.hand_no = 0
@@ -43,6 +51,7 @@ class Game:
         self.total_rebuy = 0
         self.engine: HandEngine | None = None
         self._hand_rebuys: dict[int, int] = {}
+        self._queued_rebuys: dict[int, int] = {}
         self._recorded: HandEngine | None = None
         for i, b in enumerate(seats):
             if b is not None and b.seed is None:
@@ -59,19 +68,40 @@ class Game:
     def start_hand(self) -> list[Event]:
         """Rebuy busted seats, rotate the button, deal. Returns the initial events (all hole cards: UI must filter)."""
         assert self.hand_over, "previous hand still running"
-        self._hand_rebuys = {}
-        for s in range(self.n):
-            if self.stacks[s] < self.bb:  # cannot even post a blind meaningfully
-                add = self.start_stack - self.stacks[s]
-                self._hand_rebuys[s] = add
-                self.rebuys.append({"hand": self.hand_no, "seat": s, "amount": add})
-                self.total_rebuy += add
-                self.stacks[s] = self.start_stack
+        for s in self.rebuy_due(auto=True):
+            self.rebuy(s)
+        self._hand_rebuys, self._queued_rebuys = self._queued_rebuys, {}
+        if any(self.stacks[s] < self.bb for s in range(self.n)):  # declined hero rebuy: cannot play
+            raise RuntimeError("a seat has no chips; rebuy first")
         self.button = (self.button + 1) % self.n
         self.engine = HandEngine(list(self.stacks), self.button, self.seed * 100003 + self.hand_no,
-                                 bb=self.bb, sb=self.bb // 2, names=self.names)
+                                 bb=self.bb, sb=self.bb // 2, names=self.names, **self.rules.engine_kwargs(self.bb))
         self.hand_no += 1
         return list(self.engine.events)
+
+    def _below(self, s: int) -> bool:
+        pct = self.bot_rebuy_pct if self.seats[s] is not None else self.hero_rebuy_pct
+        return self.stacks[s] < self.bb or (pct > 0 and self.stacks[s] * 100 < pct * self.start_stack)
+
+    def rebuy_due(self, auto: bool = False) -> list[int]:
+        """Seats that should rebuy before the next hand. auto=True: only those rebuying without asking
+        (bots, and the human with hero_rebuy='auto'); auto=False: every due seat."""
+        return [s for s in range(self.n) if self._below(s) and self.stacks[s] < self.start_stack
+                and (not auto or self.seats[s] is not None or self.hero_rebuy == "auto")]
+
+    def hero_rebuy_pending(self) -> bool:
+        """True when the human must decide on a rebuy ('ask' mode) before the next hand can start."""
+        return self.hero_rebuy == "ask" and any(self.seats[s] is None for s in self.rebuy_due())
+
+    def rebuy(self, seat: int) -> int:
+        """Top `seat` up to the starting stack (between hands). Returns chips added."""
+        add = self.start_stack - self.stacks[seat]
+        if add > 0:
+            self._queued_rebuys[seat] = add
+            self.rebuys.append({"hand": self.hand_no, "seat": seat, "amount": add})
+            self.total_rebuy += add
+            self.stacks[seat] = self.start_stack
+        return max(add, 0)
 
     def advance(self) -> list[Event]:
         """Run bots until a human must act or the hand ends. Returns the new events."""
@@ -113,6 +143,7 @@ class Game:
             return
         self._recorded = eng
         self.stacks = list(eng.stacks)
+        self.total_rake += eng.rake
         h = eng.history()
         h.update({"session_id": self.session_id, "hand_no": self.hand_no,
                   "profiles": [b.profile.to_dict() if b else None for b in self.seats],

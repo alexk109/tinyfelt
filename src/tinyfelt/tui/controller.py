@@ -30,6 +30,15 @@ class TableController(Protocol):
     def subscribe(self, cb: Callable[[Message], None]) -> None: ...
     def view(self, seat: int) -> dict[str, Any]: ...
     def legal(self, seat: int) -> dict[str, Any] | None: ...
+    def rebuy(self, accept: bool) -> None:
+        """Answer a rebuy_prompt: accept tops the hero up and deals the next hand; decline does nothing."""
+        g = self.game
+        if accept and g.hand_over and not self._busy:
+            for s in g.rebuy_due():
+                if g.seats[s] is None:
+                    g.rebuy(s)
+            self.next_hand()
+
     def act(self, seat: int, action: dict[str, Any]) -> None: ...
     def next_hand(self) -> None: ...
     def histories(self) -> list[dict[str, Any]]: ...
@@ -82,12 +91,14 @@ class LocalController:
 
     def settings(self) -> dict[str, Any]:
         s = self._pending or self._settings
-        return {"styles": list(s.styles), "solver": s.solver, "speed": s.speed}
+        return {"styles": list(s.styles), "solver": s.solver, "speed": s.speed, **s.table_values}
 
     def set_settings(self, s: dict[str, Any]) -> None:
         """Bot styles/solver apply at the next hand; speed immediately."""
-        new = replace(self._settings, styles=list(s["styles"]), solver=bool(s["solver"]) and self.solver_ok,
-                      speed=str(s["speed"]))
+        table = {k: s[k] for k in ("rake_pct", "rake_cap_bb", "no_flop_no_drop", "ante_bb", "straddle",
+                                   "bot_rebuy_pct", "hero_rebuy_pct", "hero_rebuy") if k in s}
+        new = replace(self._pending or self._settings, styles=list(s["styles"]),
+                      solver=bool(s["solver"]) and self.solver_ok, speed=str(s["speed"]), **table)
         self._pending = new
         self._settings.speed = new.speed
 
@@ -152,6 +163,14 @@ class LocalController:
 
     def next_hand(self) -> None:
         if self._busy or not self.game.hand_over:
+            return
+        if self._pending is not None:  # table rules/rebuy settings take effect before the rebuy check
+            self.game.hero_rebuy = self._pending.hero_rebuy
+            self.game.hero_rebuy_pct = self._pending.hero_rebuy_pct
+        if self.game.hero_rebuy_pending():
+            hero = next(s for s in range(self.game.n) if self.game.seats[s] is None)
+            self._emit({"type": "rebuy_prompt", "seat": hero, "stack": self.game.stacks[hero],
+                        "amount": self.game.start_stack - self.game.stacks[hero]})
             return
         self._busy = True
         threading.Thread(target=self._run, args=(None,), daemon=True).start()

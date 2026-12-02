@@ -5,7 +5,7 @@ from collections import defaultdict
 from typing import Any, Iterable
 
 _KEYS = ["hands", "vpip", "pfr", "tb_opp", "tb", "bets", "calls", "cbet_opp", "cbet", "fcb_opp", "fcb",
-         "saw_flop", "wtsd", "wsd", "net"]
+         "saw_flop", "wtsd", "wsd", "net", "rake"]
 
 
 class StatsAccumulator:
@@ -45,6 +45,10 @@ class StatsAccumulator:
                         c[s]["saw_flop"] += 1
             elif t == "Showdown":
                 showdown.add(e["seat"])
+            elif t == "RakeTaken":
+                tot_c = sum(e["contributions"]) or 1
+                for s in range(n):  # rake attributed by share of chips put in
+                    c[s]["rake"] += e["amount"] * e["contributions"][s] / tot_c / bb
             elif t == "HandEnded":
                 final = e["final_stacks"]
             elif t == "ActionTaken":
@@ -112,6 +116,7 @@ def stats_from_counts(d: dict[str, float]) -> dict[str, float | None]:
         "cbet": r(g("cbet"), g("cbet_opp")), "fold_to_cbet": r(g("fcb"), g("fcb_opp")),
         "wtsd": r(g("wtsd"), g("saw_flop")), "wsd": r(g("wsd"), g("wtsd")),
         "bb_per_100": r(g("net") * 100, g("hands")),
+        "rake_paid_bb": g("rake"), "rake_bb_per_100": r(g("rake") * 100, g("hands")),
     }
 
 

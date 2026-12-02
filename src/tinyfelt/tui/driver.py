@@ -11,6 +11,7 @@ from tinyfelt.bots.profiles import DIFFICULTY, PRESETS, get_difficulty, get_prof
 from tinyfelt.bots.solver_policy import make_solver_bot
 from tinyfelt.engine.events import Event
 from tinyfelt.engine.hand import Action
+from tinyfelt.engine.rules import TableRules
 from tinyfelt.game.game import Game
 from tinyfelt.solver.client import DEFAULT_BINARY, SolverClient
 
@@ -40,11 +41,34 @@ class Settings:
     theme: str = "ukiyo"             # look: arcade | ukiyo | ledger
     perf: str = "auto"
     mode: str = "6max"  # 6max | hu
+    rake_pct: float = 0.0
+    rake_cap_bb: float = 0.0
+    no_flop_no_drop: bool = False
+    ante_bb: float = 0.0
+    straddle: bool = False
+    bot_rebuy_pct: float = 0.0
+    hero_rebuy_pct: float = 0.0
+    hero_rebuy: str = "auto"
 
     @classmethod
     def from_config(cls, cfg: Any) -> "Settings":
         return cls(cfg.styles, cfg.solver, cfg.speed if cfg.speed in SPEEDS else "normal", cfg.four_color,
-                   cfg.card_back, cfg.stack, cfg.bb, cfg.solver_path, theme=cfg.theme, perf=cfg.perf, mode=cfg.mode)
+                   cfg.card_back, cfg.stack, cfg.bb, cfg.solver_path, theme=cfg.theme, perf=cfg.perf, mode=cfg.mode,
+                   rake_pct=cfg.rake_pct, rake_cap_bb=cfg.rake_cap_bb, no_flop_no_drop=cfg.no_flop_no_drop,
+                   ante_bb=cfg.ante_bb, straddle=cfg.straddle, bot_rebuy_pct=cfg.bot_rebuy_pct,
+                   hero_rebuy_pct=cfg.hero_rebuy_pct, hero_rebuy=cfg.hero_rebuy)
+
+    @property
+    def rules(self) -> TableRules:
+        return TableRules(self.rake_pct, self.rake_cap_bb, self.no_flop_no_drop, self.ante_bb, self.straddle)
+
+    @property
+    def table_values(self) -> dict[str, Any]:
+        """Keys owned by the settings screen's Table section (persisted to config.toml)."""
+        return {"stack_bb": self.stack // self.bb, "rake_pct": self.rake_pct, "rake_cap_bb": self.rake_cap_bb,
+                "no_flop_no_drop": self.no_flop_no_drop, "ante_bb": self.ante_bb, "straddle": self.straddle,
+                "bot_rebuy_pct": self.bot_rebuy_pct, "hero_rebuy_pct": self.hero_rebuy_pct,
+                "hero_rebuy": self.hero_rebuy}
 
     @property
     def delay(self) -> float:
@@ -80,11 +104,16 @@ def build_game(settings: Settings, seed: int, save_dir: str | None, client: Solv
     styles = settings.styles[:1] if hu else settings.styles
     seats: list[Bot | None] = [None] + [make_bot(st, seed * 31 + i, settings.solver, client, settings.perf, flop=hu)
                                         for i, st in enumerate(styles, 1)]
-    return Game(n, seats, stack=settings.stack, seed=seed, save_dir=save_dir, bb=settings.bb)
+    return Game(n, seats, stack=settings.stack, seed=seed, save_dir=save_dir, bb=settings.bb,
+                rules=settings.rules, bot_rebuy_pct=settings.bot_rebuy_pct,
+                hero_rebuy_pct=settings.hero_rebuy_pct, hero_rebuy=settings.hero_rebuy)
 
 
 def apply_settings(game: Game, old: Settings, new: Settings, seed: int, client: SolverClient | None) -> None:
-    """Swap bots whose style / solver flag changed (call between hands)."""
+    """Swap bots whose style / solver flag changed and update table rules/rebuy (call between hands).
+    Stack depth only applies to a new session."""
+    game.rules = new.rules
+    game.bot_rebuy_pct, game.hero_rebuy_pct, game.hero_rebuy = new.bot_rebuy_pct, new.hero_rebuy_pct, new.hero_rebuy
     for i, st in enumerate(new.styles[:len(game.seats) - 1], 1):
         if st != old.styles[i - 1] or new.solver != old.solver:
             b = make_bot(st, seed * 31 + i + game.hand_no, new.solver, client, new.perf, flop=new.mode == 'hu')

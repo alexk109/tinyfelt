@@ -112,6 +112,22 @@ def chart_freqs(pos: str, pf: dict[str, Any], combo: str, n_players: int) -> dic
     return {"raise": agg, "call": call, "fold": max(0.0, 1 - agg - call)}
 
 
+def pushfold_freqs(pos: str, pf: dict[str, Any], combo: str, eff_bb: float, hu: bool) -> dict[str, float]:
+    """Push/fold chart frequencies (stacks <= PF_MAX_BB): 'raise' = all-in, 'call' = call a shove."""
+    from tinyfelt.ranges import pushfold
+    if pf["scenario"] == "open":
+        agg, call = pushfold.push_range(pos, eff_bb, hu).get(combo, 0.0), 0.0
+    else:
+        multi = pf["n_raises"] > 1 or pf["callers"] > 0
+        call = pushfold.call_range(pos, pf["last_raiser_pos"], eff_bb, hu, multi).get(combo, 0.0)
+        agg = pushfold.top_percent(max(4.0, 0.4 * pushfold.call_pct(pos, pf["last_raiser_pos"], eff_bb, hu))).get(combo, 0.0)
+        call = max(call, 0.0)
+    tot = agg + call
+    if tot > 1:
+        agg, call = agg / tot, call / tot
+    return {"raise": agg, "call": call, "fold": max(0.0, 1 - agg - call)}
+
+
 def _review_preflop(eng: HandEngine, seat: int, act: Action, base: dict[str, Any]) -> DecisionReview:
     pf = classify_preflop(eng.action_log["preflop"], seat, eng.positions)
     pos = eng.positions[seat]
@@ -122,13 +138,18 @@ def _review_preflop(eng: HandEngine, seat: int, act: Action, base: dict[str, Any
     if act.kind == "check" or (pf["scenario"] == "open" and to_call == 0):
         d.verdict, d.detail = "n/a", {"scenario": pf["scenario"], "note": "free check"}
         return d
-    fr = chart_freqs(pos, pf, combo, eng.n)
+    from tinyfelt.ranges import pushfold
+    eff = build_context(eng, seat).eff_stack / eng.bb
+    short = pushfold.is_push_fold(eff)
+    fr = pushfold_freqs(pos, pf, combo, eff, eng.n == 2) if short else chart_freqs(pos, pf, combo, eng.n)
     chosen = {"raise": "raise", "call": "call", "fold": "fold"}[act.kind]
     f = fr[chosen]
     d.verdict = "ok" if f >= DEVIATION_FREQ else "deviation"
     d.detail = {"scenario": pf["scenario"], "position": pos, "combo": combo, "chart_freq": fr,
                 "chosen": chosen, "freq_of_chosen": f, "severity": 1 - f, "limpers": pf["limpers"]}
-    d.approximate = pf["limpers"] > 0
+    d.approximate = pf["limpers"] > 0 or short
+    if short:
+        d.detail["push_fold"] = True
     return d
 
 
