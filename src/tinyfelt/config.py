@@ -13,6 +13,7 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 DEFAULT_MIX = ["rec", "fish", "reg", "rec", "pro"]
+MIN_STACK_BB, MAX_STACK_BB = 20, 200
 CARD_BACKS = ["harlequin", "checker", "monogram", "plain"]
 
 DEFAULT_TOML = """\
@@ -33,8 +34,14 @@ DEFAULT_TOML = """\
 # hud = true              # VPIP/PFR · AF · n under each bot seat (toggle with u)
 # sidebar = true          # hand log + session line on the right (toggle with t)
 # db_path = ""            # sqlite db ("" = <home>/trainer.db)
-# rake_pct = 0.0          # rake percent (unused for now)
-# rake_cap = 0            # rake cap in chips (unused for now)
+# rake_pct = 0.0          # rake percent of each pot (0 = no rake)
+# rake_cap_bb = 0.0       # rake cap per pot in bb (0 = no cap)
+# no_flop_no_drop = false # no rake when the hand ends preflop
+# ante_bb = 0.0           # per-player ante in bb
+# straddle = false        # UTG 2bb straddle (6-max)
+# bot_rebuy_pct = 0       # bots rebuy when below this % of the starting stack (0 = only when busted)
+# hero_rebuy_pct = 0      # same for you
+# hero_rebuy = "auto"     # auto | ask (prompt before rebuying)
 """
 
 
@@ -74,11 +81,17 @@ class Config:
     sidebar: bool = True
     db_path: str = ""
     rake_pct: float = 0.0
-    rake_cap: int = 0
+    rake_cap_bb: float = 0.0
+    no_flop_no_drop: bool = False
+    ante_bb: float = 0.0
+    straddle: bool = False
+    bot_rebuy_pct: float = 0.0
+    hero_rebuy_pct: float = 0.0
+    hero_rebuy: str = "auto"
 
     @property
     def stack(self) -> int:
-        return self.stack_bb * self.bb
+        return max(MIN_STACK_BB, min(MAX_STACK_BB, int(self.stack_bb))) * self.bb
 
     @property
     def styles(self) -> list[str]:

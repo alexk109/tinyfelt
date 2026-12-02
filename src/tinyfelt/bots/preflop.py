@@ -6,6 +6,7 @@ from functools import lru_cache
 from typing import Any
 
 from tinyfelt.engine.hand import Action
+from tinyfelt.ranges import pushfold
 from tinyfelt.ranges.charts import chart_for, preflop_range
 from tinyfelt.ranges.range import RANKS, Range, class_combos, combos_count
 
@@ -78,6 +79,17 @@ def scale_range(r: Range, scale: float, exclude: set[str] | None = None) -> Rang
     return out
 
 
+SHALLOW_BB = 60.0   # below this effective depth: fewer 3-bet/4-bet bluffs, more all-in 4-bets
+JAM_4BET_BB = 40.0  # below this depth a 4-bet is an all-in
+
+
+def depth_factor(eff_bb: float) -> float:
+    """1.0 at >= 60bb, falling linearly to 0.6 at 25bb (scales the aggressive ranges)."""
+    if eff_bb >= SHALLOW_BB:
+        return 1.0
+    return max(0.6, 0.6 + 0.4 * (eff_bb - 25.0) / (SHALLOW_BB - 25.0))
+
+
 class PreflopBot:
     def __init__(self, profile: Profile | None = None, rng: random.Random | None = None) -> None:
         self.profile = profile or Profile()
@@ -110,14 +122,14 @@ class PreflopBot:
             else:  # we called/limped and now face a 3bet from someone else: tight
                 r3 = preflop_range(pos, "vs_4bet", action="5bet", chart=ch)
                 rc = preflop_range(pos, "vs_4bet", action="call", chart=ch)
-            r3 = scale_range(r3, rs * p.threebet_target / NOMINAL["threebet"])
+            r3 = scale_range(r3, rs * p.threebet_target / NOMINAL["threebet"] * depth_factor(ctx.eff_stack / ctx.bb))
             cw = rs * p.cold_call_widen * (1.0 if hu else max(0.2, (p.vpip_target - p.pfr_target) / (NOMINAL["vpip"] - NOMINAL["pfr"])))
             rc = scale_range(rc, cw, exclude=set(r3))
             return sc, r3, rc
         if sc == "vs_3bet":  # hero opened
             r4 = preflop_range(pos, "vs_3bet", threebettor=pf["last_raiser_pos"], action="4bet", chart=ch)
             rc = preflop_range(pos, "vs_3bet", threebettor=pf["last_raiser_pos"], action="call", chart=ch)
-            r4 = scale_range(r4, rs)
+            r4 = scale_range(r4, rs * depth_factor(ctx.eff_stack / ctx.bb))
             rc = scale_range(rc, rs * p.cold_call_widen, exclude=set(r4))
             return sc, r4, rc
         r5 = preflop_range(pos, "vs_4bet", action="5bet", chart=ch)
@@ -140,12 +152,65 @@ class PreflopBot:
         else:
             to = ctx.legal.max_raise_to or cur
         total = ctx.bets[ctx.seat] + ctx.stack
+        if key == "vs_3bet" and ctx.eff_stack < JAM_4BET_BB * bb:
+            to = total
         if to >= 0.75 * total or total - to < 0.25 * total:
             to = total
         return to
 
+    def pushfold(self, ctx: DecisionContext) -> tuple[Action, dict[str, Any]] | None:
+        """Short-stack (<= PF_MAX_BB effective) all-in-or-fold policy; None = fall through to the charts."""
+        from tinyfelt.ranges.range import norm_combo
+        lg, pf = ctx.legal, ctx.preflop
+        eff = ctx.eff_stack / ctx.bb
+        if not pushfold.is_push_fold(eff):
+            return None
+        hu = len(ctx.positions) == 2
+        pos = ctx.position
+        combo = norm_combo(ctx.hole[0] + ctx.hole[1])
+        info: dict[str, Any] = {"src": "pushfold", "scenario": pf["scenario"], "position": pos, "eff_bb": round(eff, 1)}
+        jam = lg.max_raise_to
+        if pf["scenario"] == "open":
+            if pos == "BB" and lg.can_check:
+                return None  # BB facing only limps: normal logic
+            rng = pushfold.push_range(pos, eff, hu)
+            info["action"] = "push"
+        else:
+            raiser = pf["last_raiser"]
+            allin = ctx.stacks[raiser] == 0
+            multi = pf["n_raises"] > 1 or pf["callers"] > 0
+            if pf["n_raises"] == 1 and not allin and jam is not None:
+                # call-or-shove vs a normal raise: re-shove the top of the push range, call the call range
+                rng = pushfold.top_percent(max(4.0, 0.4 * pushfold.call_pct(pos, pf["last_raiser_pos"], eff, hu)))
+                info["action"] = "reshove"
+            else:
+                rng = pushfold.call_range(pos, pf["last_raiser_pos"], eff, hu, multi)
+                info["action"] = "call"
+                w = rng.get(combo, 0.0)
+                info["freq"] = {"call": round(w, 3)}
+                if self.rng.random() < w and lg.call_amount > 0:
+                    info["sampled"] = "call"
+                    return Action("call"), info
+                info["sampled"] = "fold"
+                return (Action("check") if lg.can_check else Action("fold")), info
+        w = rng.get(combo, 0.0)
+        info["freq"] = {"raise": round(w, 3)}
+        if jam is not None and self.rng.random() < w:
+            info["sampled"] = "raise"
+            return Action("raise", jam), info
+        if pf["scenario"] != "open" and info["action"] == "reshove":
+            call_w = pushfold.call_range(pos, pf["last_raiser_pos"], eff, hu, pf["callers"] > 0).get(combo, 0.0)
+            if self.rng.random() < call_w and lg.call_amount > 0:
+                info["sampled"] = "call"
+                return Action("call"), info
+        info["sampled"] = "check" if lg.can_check else "fold"
+        return (Action("check") if lg.can_check else Action("fold")), info
+
     def decide(self, ctx: DecisionContext) -> tuple[Action, dict[str, Any]]:
         lg, pf = ctx.legal, ctx.preflop
+        pfres = self.pushfold(ctx)
+        if pfres is not None:
+            return pfres
         key, rr, cr = self.ranges_for(ctx)
         combo = ctx.hole[0] + ctx.hole[1]
         from tinyfelt.ranges.range import norm_combo

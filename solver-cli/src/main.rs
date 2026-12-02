@@ -83,6 +83,8 @@ fn run(input: &str) -> Result<Value, String> {
     let default_it = if gs("board")?.trim().len() == 6 { 100 } else { 300 };
     let max_it = v.get("max_iterations").and_then(|x| x.as_u64()).unwrap_or(default_it) as u32;
     let tgt_pct = v.get("target_exploitability_pct").and_then(|x| x.as_f64()).unwrap_or(0.5);
+    let rake_rate = v.get("rake_rate").and_then(|x| x.as_f64()).unwrap_or(0.0);
+    let rake_cap = v.get("rake_cap").and_then(|x| x.as_f64()).unwrap_or(0.0);
     let compress = v.get("compress").and_then(|x| x.as_bool()).unwrap_or(false);
 
     let b = board.trim();
@@ -106,8 +108,8 @@ fn run(input: &str) -> Result<Value, String> {
         initial_state: state,
         starting_pot: pot,
         effective_stack: stack,
-        rake_rate: 0.0,
-        rake_cap: 0.0,
+        rake_rate,
+        rake_cap,
         flop_bet_sizes: [fs.clone(), fs],
         turn_bet_sizes: [ts.clone(), ts],
         river_bet_sizes: [rs.clone(), rs],

@@ -151,6 +151,8 @@ def format_progress(p: Progress) -> list[str]:
            f"({p.reviewed} hands reviewed)",
            f"VPIP {pct('vpip')}  PFR {pct('pfr')}  3bet {pct('3bet')}  AF {_f(s.get('af'))}  "
            f"WTSD {pct('wtsd')}"]
+    if s.get("rake_paid_bb"):
+        out.append(f"rake paid {_f(s['rake_paid_bb'])}bb ({_f(s.get('rake_bb_per_100'))}bb/100); bb/100 above is after rake")
     if p.series:
         out.append("bb/100   " + sparkline([pt.bb100 for pt in p.series]))
         out.append("EV loss  " + sparkline([pt.ev100 for pt in p.series]))

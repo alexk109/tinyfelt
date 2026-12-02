@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import random
 from dataclasses import asdict, dataclass
+from functools import partial
 from typing import Any
 
 from pokerkit import Automation, Mode, NoLimitTexasHoldem, StandardHighHand
+from pokerkit.utilities import rake as pk_rake
 
 from .events import (ActionTaken, Event, HandEnded, HandStarted, HoleCardsDealt,
-                     PotAwarded, Showdown, StreetDealt)
+                     PotAwarded, RakeTaken, Showdown, StreetDealt)
 from .positions import pk_to_seat, position_names
 
 RANKS = "23456789TJQKA"
@@ -35,7 +37,11 @@ class Legal:
 class HandEngine:
     def __init__(self, stacks: list[int], button: int, seed: int, sb: int = 50,
                  bb: int = 100, names: list[str] | None = None,
-                 deck: list[str] | None = None) -> None:
+                 deck: list[str] | None = None, rake_pct: float = 0.0, rake_cap: int = 0,
+                 no_flop_no_drop: bool = False, ante: int = 0, straddle: bool = False) -> None:
+        """rake_pct: percent of each pot (5.0 = 5%); rake_cap: max rake per pot in chips (0 = no cap);
+        no_flop_no_drop: no rake if the hand ends preflop; ante: per-player ante (chips);
+        straddle: UTG posts a 2bb straddle (3+ players only). Rake goes to the house (stacks + rake = constant)."""
         n = len(stacks)
         if not 2 <= n <= 6:
             raise ValueError("2-6 players supported")
@@ -50,6 +56,10 @@ class HandEngine:
         else:
             self._deck = list(DECK)
             random.Random(seed).shuffle(self._deck)
+        self.rake_pct, self.rake_cap, self.no_flop_no_drop = float(rake_pct), int(rake_cap), bool(no_flop_no_drop)
+        self.ante = int(ante)
+        self.straddle = bool(straddle) and n >= 3
+        self.rake = 0  # chips raked this hand (set when the hand ends)
         self._i2s = pk_to_seat(n, self.button)
         self._s2i = {s: i for i, s in enumerate(self._i2s)}
         self.positions = position_names(n, self.button)
@@ -63,17 +73,23 @@ class HandEngine:
         self._last_pot = 0
         self._over = False
         pk_stacks = [stacks[s] for s in self._i2s]
+        blinds = (sb, bb, 2 * bb) if self.straddle else (sb, bb)
+        kw: dict[str, Any] = {}
+        if self.rake_pct > 0:
+            kw["rake"] = partial(pk_rake, percentage=self.rake_pct / 100.0,
+                                 cap=self.rake_cap if self.rake_cap > 0 else float("inf"),
+                                 no_flop_no_drop=self.no_flop_no_drop)
         self._st = NoLimitTexasHoldem.create_state(
             (Automation.ANTE_POSTING, Automation.BET_COLLECTION,
              Automation.BLIND_OR_STRADDLE_POSTING, Automation.HOLE_CARDS_SHOWING_OR_MUCKING,
              Automation.HAND_KILLING,
              Automation.CHIPS_PUSHING, Automation.CHIPS_PULLING),
-            False, 0, (sb, bb), bb, pk_stacks, n, mode=Mode.CASH_GAME)
+            False, self.ante, blinds, bb, pk_stacks, n, mode=Mode.CASH_GAME, **kw)
         self.events.append(HandStarted(
             hand_id=f"h{seed}-{self.button}", seed=seed, button=self.button,
             seats=[{"seat": i, "name": self.names[i], "stack": stacks[i],
                     "position": self.positions[i]} for i in range(n)],
-            blinds=[sb, bb]))
+            blinds=[sb, bb], ante=self.ante, straddle=2 * bb if self.straddle else 0))
         for idx in range(n):
             cards = self._draw(2)
             self._st.deal_hole("".join(cards))
@@ -121,6 +137,9 @@ class HandEngine:
                     for idx, amt in enumerate(op.amounts):
                         if amt:
                             new.append(PotAwarded(self._i2s[idx], amt, op.pot_index))
+            self.rake = sum(self.start_stacks) - sum(self.stacks)
+            if self.rake > 0:
+                new.append(RakeTaken(self.rake, [self.contributed(s) for s in range(self.n)]))
             new.append(HandEnded(self.stacks))
         self.events.extend(new)
 
@@ -254,13 +273,20 @@ class HandEngine:
                                "sb": self.sb, "bb": self.bb, "names": self.names}
         if self._custom_deck:
             cfg["deck"] = self._custom_deck
+        if self.rake_pct > 0:
+            cfg.update(rake_pct=self.rake_pct, rake_cap=self.rake_cap, no_flop_no_drop=self.no_flop_no_drop)
+        if self.ante:
+            cfg["ante"] = self.ante
+        if self.straddle:
+            cfg["straddle"] = True
         return {"history_version": 1, "seed": self.seed, "config": cfg, "events": [asdict(e) for e in self.events]}
 
 
 def replay(history: dict[str, Any]) -> HandEngine:
     c = history["config"]
     eng = HandEngine(c["stacks"], c["button"], history["seed"], c["sb"], c["bb"],
-                     c["names"], c.get("deck"))
+                     c["names"], c.get("deck"), c.get("rake_pct", 0.0), c.get("rake_cap", 0),
+                     c.get("no_flop_no_drop", False), c.get("ante", 0), c.get("straddle", False))
     for e in history["events"]:
         if e["type"] == "ActionTaken":
             eng.act(Action(e["kind"], e["amount"] if e["kind"] == "raise" else 0), e["info"])

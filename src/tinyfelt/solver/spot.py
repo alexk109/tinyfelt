@@ -75,6 +75,10 @@ def spot_with_meta(eng: HandEngine, hero_seat: int, iterations: int | None = Non
     req: dict[str, Any] = {"board": "".join(board), "pot": pot0, "eff_stack": eff,
                            "oop_range": serialize(rng[oop]), "ip_range": serialize(rng[ip]),
                            "action_path": path}
+    if eng.rake_pct > 0:  # rake changes the EVs (and thus ranges); postflop-solver rakes the pot on showdown/fold
+        req["rake_rate"] = eng.rake_pct / 100.0
+        if eng.rake_cap > 0:
+            req["rake_cap"] = eng.rake_cap
     if iterations:
         req["max_iterations"] = iterations
     meta = {"hero": hero_seat, "villain": villain, "oop": oop, "ip": ip, "street": street,
