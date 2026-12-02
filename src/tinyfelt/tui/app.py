@@ -22,6 +22,8 @@ from .logo import set_card_back
 from .range_view import RangeScreen, live_loader, replay_loader
 from .render import (set_deck, cards_plain, describe_event, fmt_bb, hero_result, parse_bb, preset_sizes, table_state)
 from .replay import HistoryScreen, ReplayScreen
+from .progress import ProgressScreen
+from .review_status import ReviewStatus
 from .session_review import SessionReviewScreen
 from .settings import SettingsScreen
 from .splash import SplashScreen
@@ -41,6 +43,7 @@ HELP = f"""\
 [{DIM}]screens[/]
   h  hand history → Enter to replay (← → step, v review hand)
   v  session review (EV loss, leaks)
+  p  progress, leaks and drills
   s  settings (bot styles, solver, speed)
   t  toggle stats panel      ?  this help
   i  hints (equity, pot odds, solver mix)   u  opponent HUD   g  range viewer      ctrl+q  quit
@@ -70,6 +73,7 @@ class TableScreen(Screen):
         Binding("escape", "close_input", show=False),
         Binding("h", "history", "history"), Binding("v", "session_review", "review"),
         Binding("s", "settings", "settings"), Binding("t", "toggle_stats", "stats"),
+        Binding("p", "progress", "progress"),
         Binding("question_mark", "help", "help"),
     ]
 
@@ -97,6 +101,7 @@ class TableScreen(Screen):
                 yield HudPanel(id="hud")
                 yield StatsTable(id="stats")
         yield WinBanner(id="win")
+        yield ReviewStatus()
         yield Footer()
 
     def on_mount(self) -> None:
@@ -336,6 +341,9 @@ class TableScreen(Screen):
     def action_help(self) -> None:
         self.app.push_screen(HelpScreen())
 
+    def action_progress(self) -> None:
+        self.app.open_progress()
+
     def action_toggle_stats(self) -> None:
         s = self.query_one("#stats")
         s.display = not s.display
@@ -413,15 +421,41 @@ class PokerApp(App[None]):
         self.solver_ok = bool(self.controller.capabilities()["solver"])
         self._review_client: SolverClient | None = None
         self.review_cache: dict[int, Any] = {}
+        self.reviewer: Any = None
 
     def on_mount(self) -> None:
         self.push_screen(SplashScreen() if self.splash else TableScreen())
+        self._start_reviewer()
+
+    def _start_reviewer(self) -> None:
+        """Review earlier sessions' hands in a low-priority thread (never the live session)."""
+        store = getattr(self.controller, "store", lambda: None)()
+        if store is None or not self.persist:
+            return
+        from tinyfelt.review.background import BackgroundReviewer, enabled
+        if not enabled():
+            return
+        client = self.review_client() if self.solver_ok else None
+        self.reviewer = BackgroundReviewer(store, client, flop=True,
+                                           exclude_session=lambda: self.controller.session_id())
+        self.reviewer.start()
+
+    def open_progress(self) -> None:
+        store = getattr(self.controller, "store", lambda: None)()
+        if store is None or isinstance(self.screen, ProgressScreen):
+            return
+        self.push_screen(ProgressScreen(store, getattr(self.controller, "game", None) and self.controller.game.names))
 
     def start_game(self) -> None:
         self.switch_screen(TableScreen())
 
     def on_unmount(self) -> None:
+        if self.reviewer is not None:
+            self.reviewer.stop()
         self.controller.close()
+        if self.reviewer is not None:
+            from tinyfelt.review.background import spawn_detached
+            spawn_detached()  # session ended: finish outstanding reviews in a niced process
 
     def persist_settings(self, s: Settings) -> None:
         """Write the keys the settings screen owns back to config.toml."""

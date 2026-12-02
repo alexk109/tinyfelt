@@ -95,6 +95,13 @@ class LocalController:
     def histories(self) -> list[dict[str, Any]]:
         return list(self.game.histories)
 
+    def store(self) -> Any:
+        """The db Store (None when persistence is off); used by progress/drill screens and the background reviewer."""
+        return self.game.store
+
+    def session_id(self) -> int | None:
+        return self.game.db_session_id
+
     # ---- learning aids (blocking; call from a worker). Return only derived, seat-safe data.
     def _snapshot(self) -> dict[str, Any] | None:
         eng = self.game.engine
