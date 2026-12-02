@@ -34,16 +34,16 @@ from .widgets import ActionBar, LogPanel, Preset, TableView, WinBanner
 
 BIG_WIN_BB = 10  # hero net win (bb) that triggers the WinBanner
 
-HELP = f"""\
-[b {th.ACCENT}]tinyfelt[/]
+HELP = """\
+[b {accent}]tinyfelt[/]
 
-[{th.DIM}]acting[/]
+[{dim}]acting[/]
   ← → ↑ ↓   move highlight        Enter   confirm
   f fold    c / x check or call   r raise (r again: custom amount)
   1-5       bet presets (⅓ ½ ¾ pot all-in; preflop 2.5x 3x 4x pot all-in)
   Enter / Space   next hand
 
-[{th.DIM}]screens[/]
+[{dim}]screens[/]
   h  hand history → Enter to replay (← → step, v review hand)
   v  session review (EV loss, leaks)
   p  progress, leaks and drills
@@ -56,12 +56,17 @@ HELP = f"""\
 Amounts are in big blinds.  esc closes this screen."""
 
 
+def help_text() -> str:
+    """HELP in the active style's colours (built when shown, so a style switch applies)."""
+    return HELP.format(accent=th.ACCENT, dim=th.DIM)
+
+
 class HelpScreen(ModalScreen[None]):
     BINDINGS = [Binding("escape", "app.pop_screen", "Close"), Binding("question_mark", "app.pop_screen", "Close"),
                 Binding("enter", "app.pop_screen", "Close")]
 
     def compose(self) -> ComposeResult:
-        yield Static(HELP, id="help-box", classes="modal")
+        yield Static(help_text(), id="help-box", classes="modal")
 
 
 class TableScreen(Screen):
@@ -496,6 +501,10 @@ class PokerApp(App[None]):
         """Switch theme live: tokens for Rich rendering + CSS variables, then repaint."""
         self.look = th.set_theme(name)
         self.refresh_css(animate=False)
+        for scr in self.screen_stack:          # screens that bake colours into their text redraw it
+            restyle = getattr(scr, "restyle", None)
+            if callable(restyle):
+                restyle()
         self.screen.refresh(layout=True)
         for w in self.screen.query("*"):
             w.refresh()
@@ -562,9 +571,11 @@ class PokerApp(App[None]):
                 set_deck(res.four_color)
                 set_card_back(res.card_back)
                 self.four_color, self.card_back, self.perf = res.four_color, res.card_back, res.perf
+                if res.theme != self.look:
+                    self.set_look(res.theme)
                 self.persist_settings(res)
         self.push_screen(SettingsScreen(Settings(d["styles"], d["solver"], d["speed"], self.four_color,
-                                                 self.card_back, perf=self.perf),
+                                                 self.card_back, perf=self.perf, theme=self.look),
                                         self.controller.capabilities()["solver"]), done)
 
     def on_unmount(self) -> None:

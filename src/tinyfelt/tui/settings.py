@@ -64,8 +64,7 @@ class SettingsScreen(ModalScreen[Settings | None]):
             cur = r == self.cursor
             out.append("❯ " if cur else "  ", style=th.ACCENT)
             out.append(f"{label:<12}", style=f"bold {th.ACCENT}" if cur else th.TEXT)
-            if len(opts) > 1:
-                out.append("‹ " if cur else "  ", style=th.DIM)
+            out.append("‹ " if cur and len(opts) > 1 else "  ", style=th.DIM)   # same column for every value
             out.append(opts[i], style=f"bold {th.ACCENT}" if cur else th.TEXT)
             if len(opts) > 1:
                 out.append(" ›" if cur else "", style=th.DIM)

@@ -32,6 +32,10 @@ class MenuScreen(Screen):
     def on_mount(self) -> None:
         self._draw()
 
+    def restyle(self) -> None:
+        self.query_one("#menu-title", Static).update(Text("t i n y f e l t", style=f"bold {th.TEXT}"))
+        self._draw()
+
     def _draw(self) -> None:
         out = Text()
         for i, (_, label) in enumerate(ITEMS):

@@ -139,6 +139,10 @@ def test_splash_and_logo(tmp_path):
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
             assert isinstance(app.screen, SplashScreen)
+            from tinyfelt.tui.splash import splash_art
+            art = splash_art()
+            logo = app.screen.query_one("#splash-logo")
+            assert logo.size.width == art[0].cell_len and logo.size.height == len(art)   # art never wraps
             await pilot.press("enter")
             await pilot.pause()
             assert isinstance(app.screen, TableScreen)
@@ -243,6 +247,28 @@ def test_live_theme_switch_and_settings_row():
             await pilot.press(*["down"] * 10, "right", "enter")            # last row = Style, ledger -> arcade
             await pilot.pause()
         assert got[0].theme == "arcade"
+    try:
+        asyncio.run(run())
+    finally:
+        theme.set_theme(theme.DEFAULT_THEME)
+
+
+def test_settings_from_menu_keeps_and_switches_style():
+    from tinyfelt.tui import theme
+    from tinyfelt.tui.menu import MenuScreen
+
+    async def run():
+        app = PokerApp(Settings(speed="instant", solver=False, theme="ledger"), seed=2, save_dir=None,
+                       use_solver=False, persist=False, menu=True)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            assert isinstance(app.screen, MenuScreen)
+            app.open_settings()
+            await pilot.pause()
+            assert isinstance(app.screen, SettingsScreen) and app.screen.s.theme == "ledger"
+            await pilot.press(*["down"] * 10, "right", "enter")            # Style: ledger -> arcade
+            await pilot.pause()
+            assert app.look == "arcade" and theme.NAME == "arcade"
     try:
         asyncio.run(run())
     finally:
