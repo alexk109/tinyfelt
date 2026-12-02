@@ -99,6 +99,12 @@ class ActionBar(Static):
         t = th.TOKENS
         kind = th.LOOK.buttons
         for i, (k, label) in enumerate(self.row1):
+            if kind == "plain":              # minimal: a ❯ and the accent mark the choice, nothing else
+                sel = i == self.sel1 and self.row == 0
+                out.append("❯ " if sel else "  ", style=th.ACCENT)
+                out.append(label, style=f"bold {th.ACCENT}" if sel else (th.TEXT if i == self.sel1 else th.DIM))
+                out.append("     ")
+                continue
             sel = i == self.sel1 and self.row == 0
             chosen = i == self.sel1
             colour = t["btn_fold"] if k == "fold" else (t["btn_raise"] if k == "raise" else t["btn_call"])

@@ -221,7 +221,10 @@ def test_themes_switch_and_render():
             bgs = {c[1].bgcolor.name for row in cv.rows for c in row if isinstance(c[1], Style) and c[1].bgcolor}
             rims = {theme.TOKENS[tok] for _, tok in theme.LOOK.rim}
             assert rims <= bgs and (theme.TOKENS["felt"] in bgs)             # ledger: no rim, felt is the page
-            assert theme.TOKENS["slot"] in bgs                               # filled (empty) board slots
+            if theme.LOOK.card != "outline":
+                assert theme.TOKENS["slot"] in bgs                           # filled (empty) board slots
+            else:
+                assert "╌" in "".join(cv.text_rows())                        # minimal: dashed empty slots
         assert theme.set_theme("nope") == theme.DEFAULT_THEME
     finally:
         theme.set_theme(theme.DEFAULT_THEME)
@@ -244,9 +247,9 @@ def test_live_theme_switch_and_settings_row():
             got = []
             sc = SettingsScreen(Settings(solver=False, theme="ledger"), False)
             await app.push_screen(sc, got.append)
-            await pilot.press(*["down"] * 9, "right", "enter")            # last row = Style, ledger -> arcade
+            await pilot.press(*["down"] * 9, "right", "enter")            # Style row: ledger -> minimal
             await pilot.pause()
-        assert got[0].theme == "arcade"
+        assert got[0].theme == "minimal"
     try:
         asyncio.run(run())
     finally:
@@ -266,9 +269,9 @@ def test_settings_from_menu_keeps_and_switches_style():
             app.open_settings()
             await pilot.pause()
             assert isinstance(app.screen, SettingsScreen) and app.screen.s.theme == "ledger"
-            await pilot.press(*["down"] * 9, "right", "enter")            # Style: ledger -> arcade
+            await pilot.press(*["down"] * 9, "right", "enter")            # Style: ledger -> minimal
             await pilot.pause()
-            assert app.look == "arcade" and theme.NAME == "arcade"
+            assert app.look == "minimal" and theme.NAME == "minimal"
     try:
         asyncio.run(run())
     finally:
@@ -365,3 +368,25 @@ def test_pause_menu_opens_table_views_and_footer_is_short():
             await pilot.pause(0.2)
             assert isinstance(app.screen, HistoryScreen)
     asyncio.run(run())
+
+
+def test_random_style_and_minimal_look():
+    from tinyfelt.tui import theme
+    from tinyfelt.tui.render import card_face
+    assert {theme.resolve("random") for _ in range(60)} <= set(theme.THEME_NAMES)
+    assert theme.resolve("nope") == theme.DEFAULT_THEME and theme.resolve("ledger") == "ledger"
+    try:
+        theme.set_theme("minimal")
+        back = [l.plain for l in card_face(None, 5, 4, back=True)]
+        assert back[0] == "╭───╮" and "◆" in back[2]                        # Quiet Hours back
+        assert card_face("Th", 7, 5)[1].plain.startswith("│10")
+
+        async def run():
+            app = PokerApp(Settings(speed="instant", solver=False, theme="random"), seed=2, save_dir=None,
+                           use_solver=False, persist=False)
+            async with app.run_test(size=(120, 40)) as pilot:
+                await pilot.pause()
+                assert app.theme_choice == "random" and app.look in theme.THEME_NAMES
+        asyncio.run(run())
+    finally:
+        theme.set_theme(theme.DEFAULT_THEME)

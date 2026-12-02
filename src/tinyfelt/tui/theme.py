@@ -74,6 +74,26 @@ THEMES: dict[str, dict[str, str]] = {
         "chip_bg": "#14251d", "chip_ink": "#e9e1cc",
         "shimmer_lo": "#2a4236", "shimmer_mid": "#56685c", "shimmer_soft": "#8f9c91", "shimmer_hi": "#e9e1cc",
     },
+    # Minimal: main's quiet look — warm near-black page, thin outlined cards, a hairline table, Quiet Hours
+    # ◆ backs; orange is the one accent (where a decision lives).
+    "minimal": {
+        "bg": "#121110", "panel": "#1a1918", "text": "#f8f2e6", "dim": "#aaa397", "faint": "#5e5952",
+        "line": "#2e2b27", "rule": "#262321", "accent": "#ff6a1f", "on_accent": "#1a0c04", "accent2": "#4fd0e0",
+        "good": "#9be070", "bad": "#ff4a5c", "raised": "#262321", "selection_bg": "#3d1c0c",
+        "suit_spade": "#f8f2e6", "suit_heart": "#ff4a5c", "suit_diamond": "#5ba8ff", "suit_club": "#6fd69a",
+        "suit_diamond_2c": "#ff4a5c", "suit_club_2c": "#f8f2e6", "suit_red": "#ff4a5c", "suit_black": "#f8f2e6",
+        "felt": "#121110", "rim_outer": "#121110", "rim": "#121110", "rim_inner": "#121110", "plate": "#121110",
+        "pot": "#ff6a1f", "chip": "#ff6a1f", "slot": "#35322e",
+        "card": "#121110", "ink_s": "#f8f2e6", "ink_h": "#ff4a5c", "ink_d": "#5ba8ff", "ink_c": "#6fd69a",
+        "back_a": "#1a1918", "back_b": "#5c5048", "back_c": "#aaa397",
+        "outline": "#aaa397", "ghost": "#35322e", "back_fill": "#1a1918", "back_edge": "#5c5048",
+        "back_mark": "#aaa397", "win": "#ff6a1f",
+        "felt_hi": "#121110", "sky": "#121110", "star": "#121110",
+        "plate_hi": "#121110", "plate_ink": "#f8f2e6", "plate_ink_dim": "#aaa397",
+        "btn_fold": "#ff6a1f", "btn_call": "#ff6a1f", "btn_raise": "#ff6a1f", "btn_ink": "#1a0c04",
+        "chip_bg": "#121110", "chip_ink": "#f8f2e6",
+        "shimmer_lo": "#5e5952", "shimmer_mid": "#8a8479", "shimmer_soft": "#c4bdb0", "shimmer_hi": "#f8f2e6",
+    },
 }
 
 
@@ -81,6 +101,7 @@ THEMES: dict[str, dict[str, str]] = {
 class Look:
     """Non-colour choices that belong to a theme."""
     card: str = "inset"            # inset: ½-cell inset top/bottom, square corners | block: full cells
+                                   # | outline: thin rounded outline, no fill (minimal)
     back: str = "lattice"          # procedural back pattern (see table_layout.back_pixel)
     rim: list[tuple[int, str]] = field(default_factory=list)   # (inset px, token) outermost first; [] = no table
     upper: bool = False            # uppercase short labels
@@ -93,6 +114,8 @@ class Look:
     plates: bool = True            # seat plates (light when betting, accent for you to act)
     chip_glyph: str = "●"
     big_cards: bool = False        # try a 9x7 card tier first
+    table: str = "felt"            # felt: filled oval (rim layers) | line: hairline braille oval (minimal)
+    header: str = ""               # "" = follow buttons; plain: ◆ tinyfelt · hand · you
 
 
 LOOKS: dict[str, Look] = {
@@ -102,8 +125,19 @@ LOOKS: dict[str, Look] = {
                   buttons="seal", pot="stack", chip_glyph="◍"),
     "ledger": Look("block", "tile", [], buttons="stamp", pot="leader", chips=True, plates=False,
                    chip_glyph="·", big_cards=True),
+    "minimal": Look("outline", "diamond", [], buttons="plain", pot="plain", plates=False, table="line",
+                    header="plain"),
 }
 THEME_NAMES = list(THEMES)
+RANDOM = "random"                  # a Style choice, not a theme: pick one per launch
+
+
+def resolve(choice: str) -> str:
+    """A Style setting value -> a real theme name ("random" picks one)."""
+    if choice == RANDOM:
+        import random
+        return random.choice(THEME_NAMES)
+    return choice if choice in THEMES else DEFAULT_THEME
 DEFAULT_THEME = "ukiyo"
 
 # --------------------------------------------------------------------------- active theme (rebound by set_theme)

@@ -121,6 +121,8 @@ def card_face(card: str | None, w: int, h: int, back: bool = False, ghost: bool 
     """A filled, square card w x h cells in the active look.
     inset: half a cell of felt shows above and below (½-block rows); block: every cell is card."""
     t = th.TOKENS
+    if th.LOOK.card == "outline":
+        return outline_card(card, w, h, back=back, ghost=ghost)
     inset = th.LOOK.card == "inset"
     p0, p1 = (1, 2 * h - 1) if inset else (0, 2 * h)          # card pixel rows [p0, p1)
     if back and th.LOOK.back == "tile":                         # ledger: ▚▞ glyph tile on ink
@@ -158,6 +160,35 @@ def card_face(card: str | None, w: int, h: int, back: bool = False, ghost: bool 
             line.stylize(ink, x, x + len(txt))
         rows[row] = line
     return rows
+
+
+def outline_card(card: str | None, w: int, h: int, back: bool = False, ghost: bool = False) -> list[Text]:
+    """Minimal style: thin rounded outline, no fill. Backs: Quiet Hours panel with a small ◆ in the middle."""
+    inner = w - 2
+    if back:
+        e = Style(color=th.BACK_EDGE, bgcolor=th.BACK_FILL)
+        m = Style(color=th.BACK_MARK, bgcolor=th.BACK_FILL)
+        rows = [Text("╭" + "─" * inner + "╮", style=e)]
+        for j in range(h - 2):
+            left = (inner - 1) // 2
+            mid = "◆" if j == (h - 2) // 2 else " "
+            rows.append(Text.assemble(("│", e), (" " * left + mid + " " * (inner - 1 - left), m), ("│", e)))
+        return rows + [Text("╰" + "─" * inner + "╯", style=e)]
+    if ghost or not card:
+        d = Style(color=th.GHOST)
+        return ([Text("╭" + "╌" * inner + "╮", style=d)] + [Text("╎" + " " * inner + "╎", style=d) for _ in range(h - 2)]
+                + [Text("╰" + "╌" * inner + "╯", style=d)])
+    r, s = ("10" if card[0] == "T" else card[0]), card[1]
+    o = Style(color=th.OUTLINE)
+    ink = Style(color=_suit_color(s), bold=True)
+    body = [" " * inner] * (h - 2)
+    body[0] = r.ljust(inner)
+    if h - 2 >= 3:
+        body[-1] = r.rjust(inner)
+    left = (inner - 1) // 2
+    body[(h - 2) // 2 if h - 2 >= 3 else -1] = " " * left + SUIT_SYM[s] + " " * (inner - 1 - left)
+    return ([Text("╭" + "─" * inner + "╮", style=o)] + [Text.assemble(("│", o), (b, ink), ("│", o)) for b in body]
+            + [Text("╰" + "─" * inner + "╯", style=o)])
 
 
 def card_lines(card: str | None, back: bool = False, ghost: bool = False) -> list[Text]:

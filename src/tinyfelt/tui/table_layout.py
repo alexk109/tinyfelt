@@ -279,6 +279,8 @@ def bet_text(s: SeatState, bb: int) -> Text:
     st = Style(color=th.TOKENS["chip_ink"], bgcolor=th.TOKENS["chip_bg"])
     if th.LOOK.chips:
         return Text.assemble(("bet ", Style(color=th.DIM)), (amt(s.bet, bb), Style(color=th.TEXT, bold=True)))
+    if th.LOOK.pot == "plain":
+        return Text.assemble(("● ", th.CHIP), (amt(s.bet, bb), "bold " + th.TEXT))
     return Text.assemble((" ", st), (th.LOOK.chip_glyph + " ", Style(color=th.CHIP, bgcolor=th.TOKENS["chip_bg"])),
                          (amt(s.bet, bb) + " ", st + Style(bold=True)))
 
@@ -320,6 +322,8 @@ def pot_lines(st: TableState, width: int) -> list[Text]:
     if kind == "leader":
         dots = max(6, min(26, width - 16))
         return [Text.assemble(("pot ", th.DIM), ("·" * dots, th.DIM), ("  " + pot, "bold " + th.POT))]
+    if kind == "plain":
+        return [Text.assemble((street, th.DIM), ("   pot ", th.DIM), (pot + unit(), "bold " + th.POT))]
     return [Text(pot + unit(), style="bold " + th.POT), Text.assemble((cap("pot") + " · ", th.DIM), (street, th.DIM))]
 
 
@@ -337,7 +341,11 @@ def _star(x: int, y: int) -> bool:
 
 def paint_felt(cv: Canvas, cx: float, cy: float, rx: float, ry: float) -> None:
     """Page sky (ukiyo), rim layers (outermost first) and textured felt, as half-block pixels (2 per cell
-    vertically). Looks with no rim (ledger) have no table: the felt is the page."""
+    vertically). Looks with no rim (ledger) have no table: the felt is the page. Minimal: a hairline oval."""
+    if th.LOOK.table == "line":
+        for (x, y), mask in braille_ellipse(cv.w, cv.h, cx, cy, rx, ry).items():
+            cv.put(x, y, chr(0x2800 + mask), Style(color=th.LINE))
+        return
     layers = th.LOOK.rim
     if not layers and not th.LOOK.sky:
         return

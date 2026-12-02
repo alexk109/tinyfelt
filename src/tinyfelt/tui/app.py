@@ -67,7 +67,10 @@ def header_text(hand_no: int, net: int) -> Text:
     """Top line, in the active style: arcade tiles, a ukiyo seal, or a ledger heading."""
     t = th.TOKENS
     won = amt(net, 100, signed=True) + unit()
-    kind = th.LOOK.buttons
+    kind = th.LOOK.header or th.LOOK.buttons
+    if kind == "plain":
+        return Text.assemble(("◆ ", th.ACCENT), ("tinyfelt", f"bold {th.TEXT}"),
+                             (f"    hand {hand_no}  ·  you {won}", th.DIM))
     if kind == "pill":
         return Text.assemble((" TINY FELT ", Style(color=t["btn_ink"], bgcolor=t["btn_fold"], bold=True)), ("  ", ""),
                              (f" HAND {hand_no} ", Style(color=t["btn_ink"], bgcolor=t["btn_call"], bold=True)),
@@ -420,7 +423,7 @@ class TableScreen(Screen):
                 self.app.settings = res
                 set_deck(res.four_color)
                 set_card_back(res.card_back)
-                if res.theme != self.app.look:
+                if res.theme != self.app.theme_choice:
                     self.app.set_look(res.theme)
                 self.app.four_color = res.four_color
                 self.app.card_back = res.card_back
@@ -522,9 +525,10 @@ class PokerApp(App[None]):
                  persist: bool = True, hints: bool = False, hud: bool = True, sidebar: bool = True, menu: bool = False) -> None:
         """seed None = random. save_dir = optional jsonl export. persist: write settings-screen changes to config.toml."""
         settings = settings or Settings()
-        look = th.set_theme(settings.theme)   # before super().__init__: Textual reads CSS variables there
+        look = th.set_theme(th.resolve(settings.theme))   # before super().__init__: Textual reads CSS vars there
         super().__init__()
-        self.look = look
+        self.look = look                   # the theme on screen
+        self.theme_choice = settings.theme  # what the Style setting says (may be "random")
         self.splash = splash
         self.menu = menu
         self.persist = persist
@@ -550,7 +554,8 @@ class PokerApp(App[None]):
 
     def set_look(self, name: str) -> None:
         """Switch theme live: tokens for Rich rendering + CSS variables, then repaint."""
-        self.look = th.set_theme(name)
+        self.theme_choice = name
+        self.look = th.set_theme(th.resolve(name))
         self.refresh_css(animate=False)
         for scr in self.screen_stack:          # screens that bake colours into their text redraw it
             restyle = getattr(scr, "restyle", None)
@@ -633,7 +638,7 @@ class PokerApp(App[None]):
                 set_deck(res.four_color)
                 set_card_back(res.card_back)
                 self.four_color, self.card_back, self.perf = res.four_color, res.card_back, res.perf
-                if res.theme != self.look:
+                if res.theme != self.theme_choice:
                     self.set_look(res.theme)
                 self.persist_settings(res)
         self.push_screen(SettingsScreen(self.current_settings(d), self.controller.capabilities()["solver"]), done)
@@ -644,7 +649,7 @@ class PokerApp(App[None]):
         keys = ("rake_pct", "rake_cap_bb", "no_flop_no_drop", "ante_bb", "straddle", "bot_rebuy_pct",
                 "hero_rebuy_pct", "hero_rebuy")
         return replace(self.settings, styles=list(d["styles"]), solver=d["solver"], speed=d["speed"],
-                       four_color=self.four_color, card_back=self.card_back, perf=self.perf, theme=self.look,
+                       four_color=self.four_color, card_back=self.card_back, perf=self.perf, theme=self.theme_choice,
                        **{k: d[k] for k in keys if k in d})
 
     def on_unmount(self) -> None:

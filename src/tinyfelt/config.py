@@ -15,7 +15,7 @@ log = logging.getLogger(__name__)
 DEFAULT_MIX = ["rec", "fish", "reg", "rec", "pro"]
 MIN_STACK_BB, MAX_STACK_BB = 20, 200
 CARD_BACKS = ["style", "harlequin", "checker", "monogram", "plain"]   # style = the theme's own back
-THEMES = ["arcade", "ukiyo", "ledger"]
+THEMES = ["arcade", "ukiyo", "ledger", "minimal", "random"]   # random = a different one each launch
 
 DEFAULT_TOML = """\
 # tinyfelt config. Uncomment and edit values; CLI flags override these.
@@ -30,7 +30,7 @@ DEFAULT_TOML = """\
 # perf = "auto"          # compute tier: auto|low|medium|high (solver/flop/equity budgets)
 # solver_path = ""        # path to solver-cli binary ("" = default build)
 # four_color = true       # 4-colour deck (false = 2-colour)
-# theme = "ukiyo"        # look: arcade|ukiyo|ledger
+# theme = "ukiyo"        # look: arcade|ukiyo|ledger|minimal|random
 # card_back = "style"     # style (the theme's own)|harlequin|checker|monogram|plain
 # hints = false           # in-hand hints panel (toggle with i)
 # hud = true              # VPIP/PFR · AF · n under each bot seat (toggle with u)
