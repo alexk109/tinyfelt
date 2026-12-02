@@ -61,10 +61,10 @@ def test_missing_history_version_is_zero():
 def test_import_jsonl(tmp_path):
     g = _game(None, n=4, save_dir=tmp_path / "hands", human=True)
     f = tmp_path / "hands" / f"{g.session_id}.jsonl"
-    old = [json.loads(l) for l in f.read_text().splitlines()]
+    old = [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines()]
     for h in old:
         h.pop("history_version", None)
-    f.write_text("".join(json.dumps(h) + "\n" for h in old))
+    f.write_text("".join(json.dumps(h) + "\n" for h in old), encoding="utf-8")
     s = Store.open(tmp_path / "x.db")
     sid, n = s.import_jsonl(f)
     assert n == 4 and s.import_jsonl(f) == (sid, 0)
@@ -108,7 +108,7 @@ def test_config_defaults_and_overrides(tmp_path):
     p = tmp_path / "c" / "config.toml"
     c = load_config(p)
     assert p.exists() and c == Config() and c.stack == 10000
-    p.write_text('stack_bb = 50\nsolver = false\ndb_path = "~/x.db"\nbogus = 1\n')
+    p.write_text('stack_bb = 50\nsolver = false\ndb_path = "~/x.db"\nbogus = 1\n', encoding="utf-8")
     c = load_config(p, difficulty="pro", speed=None)
     assert c.stack_bb == 50 and not c.solver and c.difficulty == "pro" and c.speed == "normal"
     assert c.resolved_db_path.name == "x.db"

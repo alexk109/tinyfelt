@@ -66,5 +66,5 @@ def test_game_with_scripted_human(tmp_path):
             guard += 1
             assert guard < 50
         assert sum(g.stacks) == 3 * g.start_stack + g.total_rebuy
-    lines = (tmp_path / "t.jsonl").read_text().splitlines()
+    lines = (tmp_path / "t.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(lines) == 20

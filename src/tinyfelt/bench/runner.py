@@ -125,7 +125,7 @@ def run_matches(matches: list[tuple[str, str, int]], deals: int, seed: int = 1, 
 
 def git_hash() -> str:
     try:
-        return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True,
+        return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True, encoding="utf-8",
                                        stderr=subprocess.DEVNULL, cwd=Path(__file__).parent).strip()
     except Exception:
         return "unknown"
@@ -176,7 +176,7 @@ def save(kind: str, config: dict, results: list[dict], elapsed: float, out_dir: 
     stamp = time.strftime("%Y%m%d-%H%M%S")
     p = d / f"{stamp}-{kind}-{git_hash()}.json"
     p.write_text(json.dumps({"kind": kind, "commit": git_hash(), "timestamp": stamp, "config": config,
-                             "elapsed_s": round(elapsed, 1), "results": results}, indent=1) + "\n")
+                             "elapsed_s": round(elapsed, 1), "results": results}, indent=1) + "\n", encoding="utf-8")
     return p
 
 

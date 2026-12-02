@@ -26,7 +26,7 @@ def load_chart(name: str = DEFAULT_CHART) -> dict:
     p = CHART_DIR / f"{name}.json"
     if not p.exists():
         return {}
-    return json.loads(p.read_text())
+    return json.loads(p.read_text(encoding="utf-8"))
 
 
 @lru_cache(maxsize=4096)

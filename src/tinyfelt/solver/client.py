@@ -65,7 +65,7 @@ class SolverClient:
             f = self.cache_dir / f"{key}.json"
             try:
                 if f.exists():
-                    hit = json.loads(f.read_text())
+                    hit = json.loads(f.read_text(encoding="utf-8"))
                     from .cache import touch
                     touch(f)
                     self._remember(key, hit)
@@ -132,7 +132,7 @@ class SolverClient:
         self.stats["misses"] += 1
         try:
             proc = subprocess.run([self.binary], input=json.dumps(request, separators=(",", ":")),
-                                  capture_output=True, text=True, timeout=timeout_s, env=self._env(), **no_window_kwargs())
+                                  capture_output=True, text=True, encoding="utf-8", timeout=timeout_s, env=self._env(), **no_window_kwargs())
         except subprocess.TimeoutExpired:  # run() kills the child on timeout
             self.stats["timeouts"] += 1
             self.last_fail = "timeout"
@@ -157,7 +157,7 @@ class SolverClient:
         if self.cache_dir:
             try:
                 self.cache_dir.mkdir(parents=True, exist_ok=True)
-                (self.cache_dir / f"{key}.json").write_text(json.dumps(out, separators=(",", ":")))
+                (self.cache_dir / f"{key}.json").write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
                 self._writes += 1
                 if self.max_mb > 0 and self._writes % 20 == 1:
                     from .cache import evict_lru

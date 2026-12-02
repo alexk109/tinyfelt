@@ -26,7 +26,7 @@ def load_logo(size: str) -> list[Text] | None:
 def load_art(name: str) -> list[Text] | None:
     path = ASSETS / f"{name}.json"
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
         lines: list[Text] = []
         for row in data["cells"]:
             t = Text(no_wrap=True)

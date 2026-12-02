@@ -41,7 +41,7 @@ _BASE: dict[str, Profile] = {
 
 def _tuned() -> dict[str, dict]:
     try:
-        return json.loads(TUNED_PATH.read_text())
+        return json.loads(TUNED_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 

@@ -285,7 +285,7 @@ def review_hand(history: dict[str, Any], hero_seat: int, client: SolverClient | 
 
 
 def load_histories(path: str | Path) -> list[dict[str, Any]]:
-    return [json.loads(l) for l in Path(path).read_text().splitlines() if l.strip()]
+    return [json.loads(l) for l in Path(path).read_text(encoding="utf-8").splitlines() if l.strip()]
 
 
 REVIEWER_VERSION = "1"

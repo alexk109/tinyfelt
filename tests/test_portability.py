@@ -34,7 +34,7 @@ def test_windows_lock_uses_msvcrt(win, monkeypatch, tmp_path):
     calls = []
     fake = types.SimpleNamespace(LK_NBLCK=2, locking=lambda fd, mode, n: calls.append((mode, n)))
     monkeypatch.setitem(sys.modules, "msvcrt", fake)
-    with open(tmp_path / "l", "w") as fh:
+    with open(tmp_path / "l", "w", encoding="utf-8") as fh:
         assert osutil.try_lock(fh) and calls == [(2, 1)]
 
         def busy(fd, mode, n):
@@ -45,7 +45,7 @@ def test_windows_lock_uses_msvcrt(win, monkeypatch, tmp_path):
 
 @pytest.mark.skipif(sys.platform.startswith("win"), reason="posix lock")
 def test_posix_lock_exclusive(tmp_path):
-    a, b = open(tmp_path / "l", "w"), open(tmp_path / "l", "w")
+    a, b = open(tmp_path / "l", "w", encoding="utf-8"), open(tmp_path / "l", "w", encoding="utf-8")
     assert osutil.try_lock(a) and not osutil.try_lock(b)
     a.close()
     b.close()
@@ -78,7 +78,7 @@ def test_find_binary_prefers_user_bin(win, monkeypatch, tmp_path):
     monkeypatch.delenv("TINYFELT_SOLVER", raising=False)
     exe = tmp_path / "bin" / "solver-cli.exe"
     exe.parent.mkdir()
-    exe.write_text("x")
+    exe.write_text("x", encoding="utf-8")
     assert locate.find_binary() == exe
     assert locate.find_binary("/nope/solver-cli") == Path("/nope/solver-cli")
 
@@ -105,12 +105,12 @@ def test_setup_without_tools_explains(monkeypatch, tmp_path, capsys):
 def test_setup_saves_found_path(monkeypatch, tmp_path):
     monkeypatch.setenv("TINYFELT_HOME", str(tmp_path))
     exe = tmp_path / "s"
-    exe.write_text("x")
+    exe.write_text("x", encoding="utf-8")
     monkeypatch.setattr(setup_cmd, "find_binary", lambda p=None: exe)
     assert setup_cmd.main([]) == 0
     assert config.load_config().solver_path == str(exe)
 
 
 def test_version_matches_pyproject():
-    data = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
+    data = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
     assert data["project"]["version"] == tinyfelt.__version__

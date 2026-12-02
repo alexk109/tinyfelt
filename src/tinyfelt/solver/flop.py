@@ -227,7 +227,7 @@ class FlopStore:
         try:
             if f is not None and f.exists():
                 from .cache import touch
-                val = json.loads(f.read_text())
+                val = json.loads(f.read_text(encoding="utf-8"))
                 touch(f)
                 self._mem[canon] = val
                 while len(self._mem) > MEM_BUNDLES:  # bundles are big once parsed
@@ -267,7 +267,7 @@ class FlopStore:
             return
         f.parent.mkdir(parents=True, exist_ok=True)
         tmp = f.with_suffix(".tmp")
-        tmp.write_text(json.dumps(bundle, separators=(",", ":")))
+        tmp.write_text(json.dumps(bundle, separators=(",", ":")), encoding="utf-8")
         tmp.replace(f)  # atomic: a killed presolve never leaves a truncated bundle
         if self._avail is not None:
             self._avail.add(canon)

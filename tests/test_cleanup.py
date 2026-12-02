@@ -57,7 +57,7 @@ def test_config_defaults_and_save_keeps_comments(tmp_path):
     save_config_values({"card_back": "checker", "mix": ["fish"] * 5, "speed": "fast", "difficulty": "mixed"}, p)
     c = load_config(p)
     assert c.card_back == "checker" and c.styles == ["fish"] * 5 and c.speed == "fast"
-    assert "# stack_bb" in p.read_text() and "# four_color" in p.read_text()
+    assert "# stack_bb" in p.read_text(encoding="utf-8") and "# four_color" in p.read_text(encoding="utf-8")
     assert Settings.from_config(c).card_back == "checker"
     assert Config(difficulty="pro").styles == ["pro"] * 5
 
@@ -76,7 +76,7 @@ def test_import_subcommand(tmp_path, monkeypatch, capsys):
     h.start_hand()
     h.advance()
     f = tmp_path / "s1.jsonl"
-    f.write_text(json.dumps(h.histories[0]) + "\n")
+    f.write_text(json.dumps(h.histories[0]) + "\n", encoding="utf-8")
     main(["import", str(f)])
     main(["import", str(f)])
     out = capsys.readouterr().out

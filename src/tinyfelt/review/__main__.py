@@ -62,7 +62,7 @@ def main(argv: list[str] | None = None) -> None:
     for l in r.leaks[:10]:
         print(f"  {l['spot_key']:<38} n={l['count']:<3} total {l['total_ev_loss_bb']:6.2f}bb avg {l['avg_ev_loss_bb']:.2f}bb")
     if a.json:
-        with open(a.json, "w") as f:
+        with open(a.json, "w", encoding="utf-8") as f:
             json.dump(r.to_dict(), f)
 
 

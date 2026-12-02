@@ -288,7 +288,7 @@ class Store:
         label = p.stem
         if (sid := self.session_by_label(label)) is not None:
             return sid, 0
-        hists = [json.loads(l) for l in p.read_text().splitlines() if l.strip()]
+        hists = [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
         if not hists:
             return self.start_session({}, label=label), 0
         humans = hists[0].get("human_seats") or []

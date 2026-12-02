@@ -50,12 +50,12 @@ def tune(name: str, hands: int, seed: int, iters: int = 5, tol: float = 0.02) ->
 def save_tuned(profiles: dict[str, Profile]) -> None:
     keys = ("pfr_target", "cold_call_widen", "limp_freq")
     try:
-        data = json.loads(TUNED_PATH.read_text())
+        data = json.loads(TUNED_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
     for n, p in profiles.items():
         data[n] = {k: round(getattr(p, k), 4) for k in keys}
-    TUNED_PATH.write_text(json.dumps(data, indent=2) + "\n")
+    TUNED_PATH.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
 def report(names: list[str], hands: int, seed: int) -> dict[str, dict]:

@@ -125,13 +125,13 @@ def load_config(path: str | Path | None = None, create: bool = True, **overrides
     if not p.exists() and create:
         try:
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(DEFAULT_TOML)
+            p.write_text(DEFAULT_TOML, encoding="utf-8")
         except OSError:
             pass
     data: dict[str, Any] = {}
     if p.exists():
         try:
-            data = tomllib.loads(p.read_text())
+            data = tomllib.loads(p.read_text(encoding="utf-8"))
         except tomllib.TOMLDecodeError as e:
             log.warning("bad config %s: %s (using defaults)", p, e)
     known = {f.name for f in fields(Config)}
@@ -154,7 +154,7 @@ def save_config_values(updates: dict[str, Any], path: str | Path | None = None) 
     place and keeping its trailing comment; unknown keys/comments elsewhere are left untouched."""
     p = Path(path) if path else config_path()
     try:
-        text = p.read_text() if p.exists() else DEFAULT_TOML
+        text = p.read_text(encoding="utf-8") if p.exists() else DEFAULT_TOML
         lines = text.splitlines()
         for key, val in updates.items():
             pat = re.compile(rf"^\s*#?\s*{re.escape(key)}\s*=\s*(.*)$")
@@ -168,6 +168,6 @@ def save_config_values(updates: dict[str, Any], path: str | Path | None = None) 
             else:
                 lines.append(new)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text("\n".join(lines) + "\n")
+        p.write_text("\n".join(lines) + "\n", encoding="utf-8")
     except OSError as e:
         log.warning("could not save config: %s", e)

@@ -161,7 +161,7 @@ class Game:
             self.store.save_hand(self.db_session_id, h)
         if self.save_dir:
             self.save_dir.mkdir(parents=True, exist_ok=True)
-            with open(self.save_dir / f"{self.session_id}.jsonl", "a") as f:
+            with open(self.save_dir / f"{self.session_id}.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps(h) + "\n")
 
     def close(self) -> None:
