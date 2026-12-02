@@ -16,6 +16,8 @@ from tinyfelt.tui.driver import Settings
 from tinyfelt.tui.range_view import GridView, RangeScreen, compact_lines, overview, range_view
 
 STYLES = list(th.THEME_NAMES) + ["random"]
+# default run checks one style; `-m slow` (and CI release checks) cover every style
+STYLE_PARAMS = [STYLES[0]] + [pytest.param(st, marks=pytest.mark.slow) for st in STYLES[1:]]
 
 
 def _app(style: str, **kw) -> PokerApp:
@@ -31,7 +33,7 @@ async def _until(pilot, pred, n=100, dt=0.05) -> bool:
     return False
 
 
-@pytest.mark.parametrize("style", STYLES)
+@pytest.mark.parametrize("style", STYLE_PARAMS)
 def test_analysis_screens_in_every_style(style):
     from tinyfelt.tui.analysis import AnalysisScreen, LibraryScreen, LinePicker, RunoutScreen
 
@@ -67,7 +69,7 @@ def test_analysis_screens_in_every_style(style):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("style", STYLES)
+@pytest.mark.parametrize("style", STYLE_PARAMS)
 def test_live_range_overview_shows_every_live_bot(style):
     async def run():
         app = _app(style)
@@ -121,7 +123,7 @@ def test_compact_overview_layout():
     assert cols == 2
 
 
-@pytest.mark.parametrize("style", STYLES)
+@pytest.mark.parametrize("style", STYLE_PARAMS)
 def test_lan_screens_in_every_style(style):
     from test_net import make_server
     from tinyfelt.net.client import RemoteController
@@ -160,7 +162,7 @@ def test_lan_screens_in_every_style(style):
         srv.stop()
 
 
-@pytest.mark.parametrize("style", STYLES)
+@pytest.mark.parametrize("style", STYLE_PARAMS)
 def test_other_added_screens_in_every_style(style):
     from tinyfelt.progress.drills import generate_spot  # noqa: F401
     from tinyfelt.tui.drill import DrillScreen
