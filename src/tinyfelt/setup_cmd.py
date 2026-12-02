@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import platform
+import os
 import shutil
 import stat
 import subprocess
@@ -47,7 +48,7 @@ def try_download(dest: Path) -> tuple[bool, str]:
     if _run(["gh", "auth", "status"]).returncode != 0:
         return False, "gh is not logged in (run `gh auth login`)"
     with tempfile.TemporaryDirectory() as td:
-        r = _run(["gh", "release", "download", "--repo", REPO, "--pattern", asset_name(), "--dir", td, "--clobber"])
+        r = _run(["gh", "release", "download", "--repo", REPO, "--pattern", asset_name(), "--dir", td])
         got = Path(td) / asset_name()
         if r.returncode != 0 or not got.is_file():
             return False, "no release asset " + asset_name() + (": " + r.stderr.strip()[:200] if r.stderr else "")
@@ -60,6 +61,9 @@ def try_download(dest: Path) -> tuple[bool, str]:
 
 def try_build(dest: Path) -> tuple[bool, str]:
     cargo = shutil.which("cargo")
+    if cargo is None:  # rustup installs here but a fresh shell may not have it on PATH yet
+        cand = Path.home() / ".cargo" / "bin" / ("cargo.exe" if os.name == "nt" else "cargo")
+        cargo = str(cand) if cand.exists() else None
     if not cargo:
         return False, "cargo (Rust) not installed"
     src = REPO_ROOT / "solver-cli"
