@@ -27,7 +27,9 @@ def request_key(request: dict[str, Any]) -> str:
 class SolverClient:
     def __init__(self, binary: str | Path | None = None, timeout_s: float = 20.0,
                  cache_dir: str | Path | None = ".solver_cache", lru_size: int = 256,
-                 threads: int = 0) -> None:
+                 threads: int = 0, max_mb: float = 0) -> None:
+        self.max_mb = max_mb  # on-disk cache limit (LRU by mtime); 0 = unlimited
+        self._writes = 0
         self.threads = threads  # 0 = all cores, else RAYON_NUM_THREADS
         self.binary = str(binary or DEFAULT_BINARY)
         self.timeout_s = timeout_s
@@ -36,6 +38,7 @@ class SolverClient:
         self._lru: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._lock = threading.Lock()
         self.last_cached = False
+        self.last_fail = ""  # "timeout" | "error:<kind>" for the last solve that returned None
         self._inflight: dict[str, Future] = {}
         self.stats = {"hits": 0, "misses": 0, "timeouts": 0, "errors": 0}
 
@@ -60,6 +63,8 @@ class SolverClient:
             try:
                 if f.exists():
                     hit = json.loads(f.read_text())
+                    from .cache import touch
+                    touch(f)
                     self._remember(key, hit)
             except (OSError, ValueError):
                 hit = None
@@ -97,6 +102,7 @@ class SolverClient:
         `timeout` overrides the client default (also bounds the wait for a prefetch)."""
         key = request_key(request)
         self.last_cached = False
+        self.last_fail = ""
         with self._lock:
             fut = self._inflight.get(key)
         if fut is not None:
@@ -126,10 +132,12 @@ class SolverClient:
                                   capture_output=True, text=True, timeout=timeout_s, env=self._env())
         except subprocess.TimeoutExpired:  # run() kills the child on timeout
             self.stats["timeouts"] += 1
+            self.last_fail = "timeout"
             log.warning("solver timeout after %.1fs (board=%s)", timeout_s, request.get("board"))
             return None
         except OSError as e:
             self.stats["errors"] += 1
+            self.last_fail = "error:launch"
             log.warning("solver launch failed: %s", e)
             return None
         try:
@@ -138,6 +146,8 @@ class SolverClient:
             out = None
         if proc.returncode != 0 or not isinstance(out, dict) or out.get("ok") is False:
             self.stats["errors"] += 1
+            err = str((out or {}).get("error", "")) if isinstance(out, dict) else ""
+            self.last_fail = "error:" + (err.split(":")[0].split(" ")[0] or "solver")[:30]
             log.warning("solver error: %s", (out or {}).get("error") if isinstance(out, dict) else proc.stderr[:200])
             return None
         self._remember(key, out)
@@ -145,6 +155,10 @@ class SolverClient:
             try:
                 self.cache_dir.mkdir(parents=True, exist_ok=True)
                 (self.cache_dir / f"{key}.json").write_text(json.dumps(out, separators=(",", ":")))
+                self._writes += 1
+                if self.max_mb > 0 and self._writes % 20 == 1:
+                    from .cache import evict_lru
+                    evict_lru(self.cache_dir, self.max_mb)
             except OSError:
                 pass
         return out

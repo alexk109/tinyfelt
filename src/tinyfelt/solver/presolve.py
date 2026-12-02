@@ -1,6 +1,6 @@
-"""``tinyfelt presolve``: pre-solve representative heads-up flops (single-raised pot, BTN open vs BB call)
-into the on-disk flop store so the flop bot answers instantly. Safe to run in the background and to
-interrupt (finished flops are kept; reruns skip them)."""
+"""``tinyfelt presolve``: pre-solve heads-up flops (BTN vs BB single-raised pots and 3-bet pots) into the on-disk
+flop store so the flop bot answers instantly. Flops are processed in a stratified order (any prefix is a texture
+spread), so it is safe to run in the background and to interrupt; finished flops are kept and reruns skip them."""
 from __future__ import annotations
 
 import argparse
@@ -14,6 +14,8 @@ from .client import SolverClient
 
 SRP_POT_CHIPS = 500       # BTN 2.5bb open + BB call
 SRP_EFF = 9750
+TBP_POT_CHIPS = 2000      # BB 3bets to 10bb, BTN calls
+TBP_EFF = 9000
 
 
 def srp_ranges() -> tuple[Range, Range]:
@@ -25,49 +27,73 @@ def srp_ranges() -> tuple[Range, Range]:
     return {c: w for c, w in bb.items() if w > 0}, btn
 
 
+def tbp_ranges() -> tuple[Range, Range]:
+    """(oop = BB 3-betting range, ip = BTN calling range vs the 3-bet, excluding its 4-bets)."""
+    r3 = preflop_range("BB", "vs_open", opener="BTN", action="3bet", chart=HU_CHART)
+    r4 = preflop_range("BTN", "vs_3bet", threebettor="BB", action="4bet", chart=HU_CHART)
+    call = preflop_range("BTN", "vs_3bet", threebettor="BB", action="call", chart=HU_CHART)
+    ip = {c: w * (1 - min(1.0, r4.get(c, 0.0))) for c, w in call.items()}
+    return {c: w for c, w in r3.items() if w > 0}, {c: w for c, w in ip.items() if w > 0}
+
+
+SPOTS = {F.SPOT: (srp_ranges, SRP_POT_CHIPS, SRP_EFF), F.SPOT_3BP: (tbp_ranges, TBP_POT_CHIPS, TBP_EFF)}
+
+
 def presolve_request(board: str, cap: int = F.PRESOLVE_CAP, iters: int = F.PRESOLVE_ITERS,
-                     expl: float = F.PRESOLVE_EXPL_PCT) -> dict:
+                     expl: float = F.PRESOLVE_EXPL_PCT, spot: str = F.SPOT) -> dict:
     cards = [board[i:i + 2] for i in range(0, 6, 2)]
-    oop, ip = srp_ranges()
+    rng_fn, pot, eff = SPOTS[spot]
+    oop, ip = rng_fn()
     oop, ip = F.cap_range(remove_cards(oop, cards), cap, min_w=0.05), F.cap_range(remove_cards(ip, cards), cap, min_w=0.05)
-    return {"board": board, "pot": SRP_POT_CHIPS, "eff_stack": SRP_EFF, "oop_range": serialize(oop),
+    return {"board": board, "pot": pot, "eff_stack": eff, "oop_range": serialize(oop),
             "ip_range": serialize(ip), "action_path": [], "sizes": F.FLOP_SIZES, "max_iterations": iters,
             "target_exploitability_pct": expl, "dump_nodes": True, "dump_depth": F.DUMP_DEPTH}
 
 
 def presolve(flops: list[str], client: SolverClient, store: F.FlopStore, timeout: float = 300.0,
-             log=print) -> int:
+             log=print, spot: str | None = None) -> int:
     """Solve each canonical flop not yet stored. Returns the number newly solved."""
     done = 0
+    spot = spot or store.spot
     for i, board in enumerate(flops, 1):
         if store.has(board):
             continue
         t0 = time.time()
-        out = client.solve(presolve_request(board), timeout=timeout)
+        out = client.solve(presolve_request(board, spot=spot), timeout=timeout)
         if out is None:
-            log(f"[{i}/{len(flops)}] {board}: failed/timeout")
+            log(f"[{spot} {i}/{len(flops)}] {board}: failed/timeout")
             continue
         store.put(board, {"nodes": out["nodes"], "exploitability_pct": out.get("exploitability_pct")})
         done += 1
-        log(f"[{i}/{len(flops)}] {board}: {time.time() - t0:.0f}s expl {out.get('exploitability_pct', 0):.1f}%")
+        log(f"[{spot} {i}/{len(flops)}] {board}: {time.time() - t0:.0f}s expl {out.get('exploitability_pct', 0):.1f}%")
     return done
 
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="tinyfelt presolve", description=__doc__)
-    ap.add_argument("--count", type=int, default=100, help="number of representative flops")
+    ap.add_argument("--count", type=int, default=100, help="number of flops per spot, stratified (0 = all 1755)")
+    ap.add_argument("--spots", default=",".join(SPOTS), help="comma list of: " + ", ".join(SPOTS))
     ap.add_argument("--cache-dir", default=".solver_cache")
     ap.add_argument("--solver-path", default=None)
     ap.add_argument("--timeout", type=float, default=300.0)
     ap.add_argument("--threads", type=int, default=0, help="solver threads (0 = all cores)")
+    ap.add_argument("--max-mb", type=float, default=0, help="evict least-recently-used cache files above this size")
     a = ap.parse_args(argv)
     from tinyfelt.config import load_config
     binary = a.solver_path or load_config().solver_path or None
     client = SolverClient(binary=binary, cache_dir=None, threads=a.threads)  # bundles go to the flop store only
-    store = F.FlopStore(a.cache_dir)
-    flops = F.representative_flops(a.count)
-    n = presolve(flops, client, store, a.timeout)
-    print(f"presolved {n} new flops ({sum(store.has(f) for f in flops)}/{len(flops)} stored) in {a.cache_dir}/presolved")
+    spots = [s for s in a.spots.split(",") if s]
+    stores = {s: F.FlopStore(a.cache_dir, s, a.max_mb) for s in spots}
+    order = F.priority_order()
+    flops = order[:a.count] if a.count else order
+    n = 0
+    for board in flops:  # interleave spots so an interrupted run covers both evenly
+        for s in spots:
+            if not stores[s].has(board):
+                n += presolve([board], client, stores[s], a.timeout, spot=s)
+    for s in spots:
+        print(f"{s}: {sum(stores[s].has(f) for f in flops)}/{len(flops)} stored in {a.cache_dir}/presolved/{s}")
+    print(f"presolved {n} new flops")
 
 
 if __name__ == "__main__":

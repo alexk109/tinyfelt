@@ -10,7 +10,7 @@ from typing import Any
 from tinyfelt.engine.hand import Action
 from tinyfelt.ranges.range import norm_combo
 from tinyfelt.solver.client import SolverClient
-from tinyfelt.solver.spot import spot_with_meta
+from tinyfelt.solver.spot import last_none_reason, spot_with_meta
 
 from .base import DecisionContext, Profile, clamp_raise
 from .bot import Bot
@@ -49,14 +49,20 @@ def to_engine_action(kind: str, amt: int, ctx: DecisionContext) -> Action:
 class SolverPolicy:
     def __init__(self, client: SolverClient, profile: Profile | None = None,
                  streets: tuple[str, ...] = ("turn", "river"), flop: bool = False,
-                 seed: int | None = None, iterations: int | None = None, perf: Any = None) -> None:
+                 seed: int | None = None, iterations: int | None = None, perf: Any = None,
+                 nearest: bool = False) -> None:
         self.client = client
         self.profile = profile or Profile()
         self.streets = tuple(streets) + (("flop",) if flop and "flop" not in streets else ())
         self.rng = random.Random(seed)
         self.iterations = iterations
         from tinyfelt.solver import flop as F
-        self.store = F.FlopStore(client.cache_dir)
+        self.nearest = nearest  # use the nearest presolved texture when the exact flop is missing (flagged approximate)
+        mb = perf.cache_max_mb if perf is not None else 0
+        if getattr(client, "flop_stores", None) is None:  # shared by every policy on this client (parsed-bundle LRU)
+            client.flop_stores = {sp: F.FlopStore(client.cache_dir, sp, mb) for sp in F.SPOT_POTS}
+        self.stores = client.flop_stores
+        self.last_reason: str | None = None  # why the last decide() returned None: off | no_spot | timeout
         self.flop_cap, self.flop_iters, self.flop_timeout = F.LIVE_CAP, F.LIVE_ITERS, 8.0
         self.perf = perf
         if perf is not None:
@@ -66,12 +72,15 @@ class SolverPolicy:
                 self.flop_cap, self.flop_iters, self.flop_timeout = perf.flop_cap, perf.flop_iters, perf.flop_budget_s
 
     def decide(self, ctx: DecisionContext) -> tuple[Action, dict[str, Any]] | None:
+        self.last_reason = None
         if ctx.street not in self.streets or ctx.engine is None:
+            self.last_reason = "off"
             return None
         its = self.iterations or (None if self.perf is None else
                                  self.perf.turn_iters if ctx.street == 'turn' else self.perf.river_iters)
         sp = spot_with_meta(ctx.engine, ctx.seat, its)
         if sp is None:
+            self.last_reason = "no_spot." + (last_none_reason() or "unknown")
             return None
         req, meta = sp
         if self.perf is not None and ctx.street != 'flop':
@@ -82,12 +91,14 @@ class SolverPolicy:
         out = self.client.solve(req)
         ms = int((time.perf_counter() - t0) * 1000)
         if out is None:
+            self.last_reason = self.client.last_fail if self.client.last_fail.startswith("error") else "timeout"
             return None
         cached = self.client.last_cached
         hands = out.get("hands", {})
         combo = norm_combo("".join(ctx.hole))
         row = hands.get(combo) or next((v for k, v in hands.items() if norm_combo(k) == combo), None)
         if row is None:
+            self.last_reason = "no_spot.hero_combo_missing"
             return None
         names = out["actions"]
         parsed = [parse_action(n) for n in names]
@@ -108,30 +119,43 @@ class SolverPolicy:
         tree serves every decision of this flop. None (heuristic fallback) on timeout/miss."""
         from tinyfelt.solver import flop as F
         t0 = time.perf_counter()
-        canon, perm = F.canon_flop(ctx.board)
-        inv = {v: k for k, v in perm.items()}
         hole = norm_combo("".join(ctx.hole))
-        chole = F.map_combo(hole, perm)
-        bundle, src = None, "live"
-        if F.SRP_POT[0] <= req["pot"] <= F.SRP_POT[1] and req["eff_stack"] >= 8000:
-            bundle = self.store.get(canon)
-            src = "presolved"
+        bundle, src, note = None, "live", {}
+        nraise = sum(1 for a in ctx.engine.action_log["preflop"] if a.kind == "raise")
+        m = F.match_spot(req["pot"], req["eff_stack"], nraise)
         row = node = None
-        if bundle is not None:
-            node = F.walk(bundle, req["action_path"])
-            row = node["hands"].get(chole) if node else None
+        miss = "no_family"
+        scale = 1.0
+        if m is not None:
+            spot, scale = m
+            miss = "no_bundle"
+            hit = self.stores[spot].lookup(ctx.board, self.nearest)
+            if hit is not None:
+                bundle, perm, bflop, approx = hit
+                node = F.walk(bundle, req["action_path"], scale, req["eff_stack"])
+                miss = "walk"
+                row = node["hands"].get(F.map_combo(hole, perm)) if node else None
+                if node is not None and row is None:
+                    miss = "combo"
+                if row is not None:
+                    src = "presolved-approx" if approx else "presolved"
+                    note = {"flop_spot": spot, "approx": approx, "bundle_flop": bflop, "scale": round(scale, 3)}
+        if row is not None:
+            node = {**node, "actions": [F.scale_name(a, scale) for a in node["actions"]]}
         if row is None:
-            src, bundle = "live", None
+            src, bundle, note = "live", None, {"flop_miss": miss}
             hero_oop = meta["hero"] == meta["oop"]
             vr = meta["villain_range"]
             lreq = F.flop_request(req, meta["hero_range"], vr, hero_oop, hole,
                                   cap=self.flop_cap, iters=self.flop_iters)
             out = self.client.solve(lreq, timeout=self.flop_timeout)
             if out is None:
+                self.last_reason = self.client.last_fail if self.client.last_fail.startswith("error") else "timeout"
                 return None
             node = F.walk(out, req["action_path"])
             row = node["hands"].get(hole) if node else None
             if row is None:
+                self.last_reason = "no_spot.live_" + ("walk" if node is None else "combo_missing")
                 return None
         names = node["actions"]
         parsed = [parse_action(n) for n in names]
@@ -141,7 +165,7 @@ class SolverPolicy:
         action = to_engine_action(parsed[i][0], parsed[i][1], ctx)
         info = {"src": "solver", "flop": src, "actions": names, "mix": probs, "tilted_mix": tilted,
                 "chosen": names[i], "request_path": req["action_path"],
-                "solve_ms": int((time.perf_counter() - t0) * 1000), "cached": self.client.last_cached}
+                "solve_ms": int((time.perf_counter() - t0) * 1000), "cached": self.client.last_cached, **note}
         return action, info
 
 

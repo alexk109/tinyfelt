@@ -90,7 +90,9 @@ def make_bot(style: str, seed: int, solver: bool, client: SolverClient | None, p
     pf = get_perf(perf)
     prof = profile_for(style)
     if solver:
-        bot = make_solver_bot(prof, seed, client=client, flop=flop, perf=pf)
+        from tinyfelt.config import load_config
+        bot = make_solver_bot(prof, seed, client=client, flop=flop, perf=pf,
+                              nearest=load_config(create=False).flop_nearest)
     else:
         bot = Bot(prof, seed)
     bot.apply_perf(pf)

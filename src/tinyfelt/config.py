@@ -27,6 +27,7 @@ DEFAULT_TOML = """\
 # mix = ["rec", "fish", "reg", "rec", "pro"]   # styles for seats 1-5 when difficulty = "mixed"
 # solver = true           # use the solver for bots/review
 # perf = "auto"          # compute tier: auto|low|medium|high (solver/flop/equity budgets)
+# flop_nearest = false   # HU flop: nearest presolved texture if the exact flop is not stored (approximate)
 # solver_path = ""        # path to solver-cli binary ("" = default build)
 # four_color = true       # 4-colour deck (false = 2-colour)
 # theme = "ukiyo"        # look: arcade|ukiyo|ledger|minimal|random
@@ -72,6 +73,7 @@ class Config:
     solver: bool = True
     solver_path: str = ""
     perf: str = "auto"
+    flop_nearest: bool = False   # HU flops: use the nearest presolved texture when the exact flop is missing
     mode: str = "6max"
     four_color: bool = True
     theme: str = "ukiyo"
