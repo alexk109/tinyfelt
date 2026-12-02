@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from rich.style import Style
 from rich.text import Text
 from rich.segment import Segment
 from textual.strip import Strip
@@ -95,11 +96,26 @@ class ActionBar(Static):
         if not self.row1:
             out.append(self.message, style=th.DIM)
             return out
+        t = th.TOKENS
+        kind = th.LOOK.buttons
         for i, (k, label) in enumerate(self.row1):
             sel = i == self.sel1 and self.row == 0
-            out.append("❯ " if sel else "  ", style=th.ACCENT)
-            out.append(label, style=f"bold {th.ACCENT}" if sel else (th.TEXT if i == self.sel1 else th.DIM))
-            out.append("     ")
+            chosen = i == self.sel1
+            colour = t["btn_fold"] if k == "fold" else (t["btn_raise"] if k == "raise" else t["btn_call"])
+            word = f" {label.upper() if th.LOOK.upper else label.lower()} "
+            if chosen:                       # the highlighted action is a solid block in every style
+                out.append(("▶" if sel else " ") if kind == "pill" else " ", style=colour if kind == "pill" else "")
+                out.append(word, style=Style(color=t["btn_ink"], bgcolor=colour, bold=True))
+            elif kind == "pill":             # arcade: coloured words, each action its own colour
+                out.append(" ")
+                out.append(word, style=Style(color=colour, bold=True))
+            elif kind == "seal":             # ukiyo: quiet underlined words
+                out.append(" ")
+                out.append(word, style=Style(color=t["text"], underline=True))
+            else:                            # ledger: plain words
+                out.append(" ")
+                out.append(word, style=Style(color=t["text"]))
+            out.append("    ")
         out.append("\n\n")
         if self.raise_selected:
             out.append("  ")

@@ -10,8 +10,7 @@ from rich.style import Style
 from rich.text import Text
 
 from . import theme as th
-from .logo import card_back_art
-from .render import SUIT_SYM, SeatState, TableState, _suit_color, card_face, card_lines, fmt_bb, pixel_lines
+from .render import (SUIT_SYM, SeatState, TableState, _suit_color, amt, cap, card_face, pixel_lines, unit)
 
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 # screen-space angles (degrees, y down) per seat: hero bottom centre, then clockwise on screen
@@ -108,8 +107,9 @@ class Canvas:
                 for i in range(sp.start, min(sp.end, len(styles))):
                     styles[i] = st if styles[i] is None else styles[i] + st
             for i, ch in enumerate(t.plain):
-                if transparent_space and ch == " ":
-                    continue
+                st = styles[i]
+                if transparent_space and ch == " " and (st is None or st.bgcolor is None):
+                    continue                                    # see-through: keeps the felt/sky pixels
                 self.put(x + i, y + j, ch, styles[i])
 
     def text_rows(self) -> list[str]:
@@ -141,18 +141,8 @@ def hcat(blocks: list[list[Text]], sep: int = 1) -> list[Text]:
 
 
 # ------------------------------------------------------------------ card art
-def back_art(w: int, h: int) -> list[Text] | None:
-    """Pixel-art card back (current card-back setting) if an asset matches w x h."""
-    return card_back_art(w, h)
-
-
 def big_card(card: str | None, w: int = 7, h: int = 5, back: bool = False, ghost: bool = False) -> list[Text]:
-    """Filled square card in the active look (see render.card_face); a chosen pixel-art back overrides the
-    look's own back when the asset size matches."""
-    if back:
-        art = back_art(w, h)
-        if art:
-            return art
+    """Filled square card in the active style (see render.card_face); backs are always the style's own."""
     return card_face(card, w, h, back=back, ghost=ghost)
 
 
@@ -188,34 +178,62 @@ TIERS = [Tier((7, 5), (7, 5), True), Tier((7, 5), (6, 5), True), Tier((7, 5), (5
          Tier((5, 4), (5, 4), False)]
 
 
+def plate_kind(s: SeatState | None, hero: bool, acting: bool) -> str:
+    """dark: default plate | hi: light plate (seat has chips in front) | actor: accent plate (you, to act)."""
+    if s is None or not th.LOOK.plates:
+        return "none"
+    if hero and acting and not s.folded:
+        return "actor"
+    if s.bet and not s.folded:
+        return "hi"
+    return "dark"
+
+
+def plate_inks(kind: str) -> tuple[str, str, str]:
+    """(main, dim, accent) text colours that read on a plate kind."""
+    t = th.TOKENS
+    if kind == "hi":
+        return t["plate_ink"], t["plate_ink_dim"], t["plate_ink"]
+    if kind == "actor":
+        return t["on_accent"], t["on_accent"], t["on_accent"]
+    return t["text"], t["dim"], t["accent"]
+
+
+def plate_bg(kind: str) -> str | None:
+    return {"hi": th.TOKENS["plate_hi"], "actor": th.ACCENT, "dark": th.PLATE}.get(kind)
+
+
 def seat_block(s: SeatState | None, seat: int, tier: Tier, hero: bool, button: bool, acting: bool,
                thinking: bool, frame: int, bb: int, hud: str = "") -> list[Text]:
     if s is None:
         return [Text("")]
     folded = s.folded
+    main, dim, acc = plate_inks(plate_kind(s, hero, acting))
     l1 = Text()
-    l1.append("You" if hero else s.name, style=("bold " + th.ACCENT) if (hero or acting) else
-              (th.DIM if folded else "bold " + th.TEXT))
-    l1.append(f" {s.position}", style=th.DIM)
+    l1.append(cap("You" if hero else s.name), style=("bold " + acc) if (hero or acting) else
+              (dim if folded else "bold " + main))
+    l1.append(f" {s.position}", style=dim)
     if button:
-        l1.append(" ●", style=th.TEXT)
+        l1.append(" ◆D" if th.LOOK.chips else " ●", style=acc if th.LOOK.chips else main)
     l2 = Text()
-    l2.append(fmt_bb(s.stack, bb), style=th.DIM if folded else th.TEXT)
-    l2.append(" bb", style=th.DIM)
+    l2.append(amt(s.stack, bb), style=dim if folded else "bold " + main)
+    l2.append(unit(), style=dim)
     l3 = Text()
     if thinking:
         l3.append(SPINNER[frame % len(SPINNER)] + " ", style=th.ACCENT2)
-        l3.append_text(shimmer("thinking", frame))
+        l3.append_text(shimmer(cap("thinking"), frame))
     elif folded:
-        l3.append("folded", style="italic " + th.DIM)   # info, so dim (>= 4.5:1), not faint
+        l3.append(cap("folded"), style="italic " + dim)   # info, so dim (>= 4.5:1), not faint
     elif s.all_in:
-        l3.append("all-in", style="bold " + th.TEXT)
+        l3.append(cap("all-in"), style="bold " + main)
     elif acting:
-        l3.append("your turn" if hero else "to act", style=th.ACCENT if hero else th.DIM)
+        l3.append(cap("your turn" if hero else "to act"), style=("bold " + acc) if hero else dim)
     if hero or tier.bot_cards:
         cw, ch = tier.hero_card if hero else (5, 4)
-        if folded:
-            cards = [Text(" " * (2 * cw + 1)) for _ in range(ch)]
+        if folded:                       # folded hands stay put, just go dark (no gaps around the table)
+            faces = [big_card(c, cw, ch) for c in s.hole] if (s.revealed and s.hole) else \
+                [big_card(None, cw, ch, back=True) for _ in range(2)]
+            cards = darken(hcat(faces))
         elif s.revealed and s.hole:
             cards = hcat([big_card(c, cw, ch) for c in s.hole])
         else:
@@ -226,39 +244,138 @@ def seat_block(s: SeatState | None, seat: int, tier: Tier, hero: bool, button: b
     else:
         lines = [l1, l2, l3 if l3.plain else (Text("") if folded else inline_cards(s))]
     if hud and not hero:
-        lines.append(Text(hud, style=th.FAINT if folded else th.DIM))
+        lines.append(Text(hud, style=th.FAINT if folded and plate_kind(s, hero, acting) == "dark" else dim))
     w = max(max(l.cell_len for l in lines), (15 if hero else 19) if (hero or tier.bot_cards) else 11)
     return centre(lines, w)
 
 
+def _mix(c: str, to: str, k: float) -> str:
+    a = [int(c[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(to[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * k):02x}" for x, y in zip(a, b))
+
+
+def darken(lines: list[Text], k: float = 0.72) -> list[Text]:
+    """The same art pushed k of the way to the page colour (folded cards)."""
+    out = []
+    for t in lines:
+        d = Text(t.plain, no_wrap=True)
+        for sp in t.spans:
+            st = Style.parse(sp.style) if isinstance(sp.style, str) else sp.style
+            fg = _mix(st.color.triplet.hex, th.BG, k) if st.color and st.color.triplet else None
+            bg = _mix(st.bgcolor.triplet.hex, th.BG, k) if st.bgcolor and st.bgcolor.triplet else None
+            d.stylize(Style(color=fg, bgcolor=bg), sp.start, sp.end)
+        base = t.style if isinstance(t.style, Style) else (Style.parse(t.style) if t.style else None)
+        if base and (base.color or base.bgcolor):
+            fg = _mix(base.color.triplet.hex, th.BG, k) if base.color and base.color.triplet else None
+            bg = _mix(base.bgcolor.triplet.hex, th.BG, k) if base.bgcolor and base.bgcolor.triplet else None
+            d.style = Style(color=fg, bgcolor=bg)
+        out.append(d)
+    return out
+
+
 def bet_text(s: SeatState, bb: int) -> Text:
-    return Text.assemble(("● ", th.CHIP), (fmt_bb(s.bet, bb), "bold " + th.TEXT))
+    """Chips in front of a seat: a small token plate (arcade/ukiyo) or a bookkeeping 'bet 400' (ledger)."""
+    st = Style(color=th.TOKENS["chip_ink"], bgcolor=th.TOKENS["chip_bg"])
+    if th.LOOK.chips:
+        return Text.assemble(("bet ", Style(color=th.DIM)), (amt(s.bet, bb), Style(color=th.TEXT, bold=True)))
+    return Text.assemble((" ", st), (th.LOOK.chip_glyph + " ", Style(color=th.CHIP, bgcolor=th.TOKENS["chip_bg"])),
+                         (amt(s.bet, bb) + " ", st + Style(bold=True)))
+
+
+# 3x5 pixel digits for the big pot (arcade)
+FONT35 = {
+    "0": ["111", "101", "101", "101", "111"], "1": ["010", "110", "010", "010", "111"],
+    "2": ["111", "001", "111", "100", "111"], "3": ["111", "001", "011", "001", "111"],
+    "4": ["101", "101", "111", "001", "001"], "5": ["111", "100", "111", "001", "111"],
+    "6": ["111", "100", "111", "101", "111"], "7": ["111", "001", "010", "010", "010"],
+    "8": ["111", "101", "111", "101", "111"], "9": ["111", "101", "111", "001", "111"],
+    ".": ["0", "0", "0", "0", "1"], ",": ["0", "0", "0", "1", "1"], "-": ["000", "000", "111", "000", "000"],
+}
+
+
+def big_digits(text: str, color: str, sx: int = 2) -> list[Text] | None:
+    """Text in 3x5 pixel digits, each pixel sx cells wide and half a cell tall (3 rows). None if unsupported."""
+    if not text or any(ch not in FONT35 for ch in text):
+        return None
+    cols: list[str] = []
+    for i, ch in enumerate(text):
+        if i:
+            cols.append("00000")
+        g = FONT35[ch]
+        cols += ["".join(row[x] for row in g) for x in range(len(g[0]))]
+    w = len(cols) * sx
+    return pixel_lines(w, 3, lambda x, y: color if y < 5 and cols[x // sx][y] == "1" else None)
+
+
+def pot_lines(st: TableState, width: int) -> list[Text]:
+    """The pot, written the active style's way."""
+    street = cap(st.street)
+    pot = amt(st.pot, st.bb)
+    kind = th.LOOK.pot
+    if kind == "big":
+        big = big_digits(pot, th.POT)
+        if big:
+            return big + [Text.assemble((cap("pot") + " · ", th.DIM), (street, th.DIM))]
+    if kind == "leader":
+        dots = max(6, min(26, width - 16))
+        return [Text.assemble(("pot ", th.DIM), ("·" * dots, th.DIM), ("  " + pot, "bold " + th.POT))]
+    return [Text(pot + unit(), style="bold " + th.POT), Text.assemble((cap("pot") + " · ", th.DIM), (street, th.DIM))]
 
 
 _FELT_CACHE: dict[tuple[object, ...], list[Text]] = {}
+_BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+
+
+def _dither(a: str, b: str, t: float, x: int, y: int) -> str:
+    return b if t > (_BAYER[y % 4][x % 4] + 0.5) / 16 else a
+
+
+def _star(x: int, y: int) -> bool:
+    return ((x * 73856093) ^ (y * 19349663)) % 997 < 2
 
 
 def paint_felt(cv: Canvas, cx: float, cy: float, rx: float, ry: float) -> None:
-    """Filled table: rim layers (outermost first) then felt, drawn with half-block pixels (2 per cell
+    """Page sky (ukiyo), rim layers (outermost first) and textured felt, as half-block pixels (2 per cell
     vertically). Looks with no rim (ledger) have no table: the felt is the page."""
     layers = th.LOOK.rim
-    if not layers:
+    if not layers and not th.LOOK.sky:
         return
     key = (cv.w, cv.h, round(cx, 2), round(cy, 2), round(rx, 2), round(ry, 2), th.NAME)
     if key not in _FELT_CACHE:
+        t = th.TOKENS
         pcx, pcy, prx, pry = cx + 0.5, (cy + 0.5) * 2, rx, ry * 2
-        seq = [(layers[-1][0] + 1, "felt")] + list(reversed(layers))     # innermost first
+        seq = ([(layers[-1][0] + 1, "felt")] + list(reversed(layers))) if layers else []   # innermost first
+        sky_h = max(1.0, (pcy - pry) + pry * 0.35)                       # sky fades out by the table's upper third
+        tex = th.LOOK.texture
 
         def px(x: int, y: int) -> str | None:
-            for inset, tok in seq:
+            for k, (inset, tok) in enumerate(seq):
                 ax, ay = prx - inset, pry - inset
-                if ax > 0 and ay > 0 and ((x + 0.5 - pcx) / ax) ** 2 + ((y + 0.5 - pcy) / ay) ** 2 <= 1:
-                    return th.TOKENS[tok]
+                if ax <= 0 or ay <= 0:
+                    continue
+                d = ((x + 0.5 - pcx) / ax) ** 2 + ((y + 0.5 - pcy) / ay) ** 2
+                if d <= 1:
+                    if tok != "felt":
+                        return t[tok]
+                    if tex == "checker":
+                        return t["felt_hi"] if (x // 4 + y // 4) % 2 else t["felt"]
+                    if tex == "bokashi":                                   # lighter in the middle, like a print
+                        return _dither(t["felt"], t["felt_hi"], (1 - d) * 0.9, x, y)
+                    return t["felt"]
+            if th.LOOK.sky and y < sky_h:
+                if _star(x, y) and y < sky_h * 0.8:
+                    return t["star"]
+                return _dither(t["bg"], t["sky"], 1 - y / sky_h, x, y)
             return None
         if len(_FELT_CACHE) > 32:
             _FELT_CACHE.clear()
         _FELT_CACHE[key] = pixel_lines(cv.w, cv.h, px)
     cv.paint(0, 0, _FELT_CACHE[key])
+
+
+def tiers() -> list[Tier]:
+    return ([Tier((9, 7), (9, 7), True)] if th.LOOK.big_cards else []) + TIERS
 
 
 def render_scene(st: TableState | None, w: int, h: int, message: str = "", thinking: int | None = None,
@@ -268,8 +385,9 @@ def render_scene(st: TableState | None, w: int, h: int, message: str = "", think
         return cv
     n = len(st.seats)
     hero = st.hero
+    pot = pot_lines(st, 40)
     # seat HUD line: kept through every tier; only the smallest tier may drop it when nothing else fits
-    combos = [(t, bool(hud)) for t in TIERS] + ([(TIERS[-1], False)] if hud else [])
+    combos = [(t, bool(hud)) for t in tiers()] + ([(TIERS[-1], False)] if hud else [])
     for tier, with_hud in combos:
         blocks = [seat_block(s, i, tier, i == hero, st.button == i, acting == i, thinking == i, frame, st.bb,
                              (hud or {}).get(i, "") if with_hud else "")
@@ -282,7 +400,7 @@ def render_scene(st: TableState | None, w: int, h: int, message: str = "", think
         gap_ok = all(abs(centres[i][1] - centres[j][1]) >= (sizes[i][1] + sizes[j][1]) / 2 + 0.5
                      for i in side for j in side if i < j and (centres[i][0] < cx) == (centres[j][0] < cx))
         room_v = (centres[0][1] - sizes[0][1] / 2) - (centres[top_i][1] + sizes[top_i][1] / 2)
-        if (inner_w >= 5 * tier.board_card[0] + 4 and gap_ok and room_v >= tier.board_card[1] + 3) \
+        if (inner_w >= 5 * tier.board_card[0] + 4 and gap_ok and room_v >= tier.board_card[1] + 1 + len(pot)) \
                 or (tier, with_hud) == combos[-1]:
             break
     # table rim
@@ -291,17 +409,13 @@ def render_scene(st: TableState | None, w: int, h: int, message: str = "", think
     bw, bh = tier.board_card
     brow = hcat([big_card(c, bw, bh) for c in st.board] + [big_card(None, bw, bh, ghost=True)
                                                            for _ in range(5 - len(st.board))])
-    info = Text()
-    info.append(st.street, style=th.DIM)
-    info.append("   pot ", style=th.DIM)
-    info.append(f"{fmt_bb(st.pot, st.bb)} bb", style="bold " + th.POT)
+    pot = pot_lines(st, brow[0].cell_len)
     extra = [Text(message, style=th.DIM)] if message else []
-    stack_h = len(brow) + 1 + 1 + len(extra)
+    stack_h = len(brow) + 1 + len(pot) + len(extra)
     top = int(round(cy - stack_h / 2))
     bx = int(round(cx - brow[0].cell_len / 2))
-    cv.clear(bx - 1, top, brow[0].cell_len + 2, len(brow))
-    cv.paint(bx, top, brow)
-    for k, line in enumerate([info] + extra):
+    cv.paint(bx, top, brow, transparent_space=True)
+    for k, line in enumerate(pot + extra):
         yy = top + len(brow) + 1 + k
         lx = int(round(cx - line.cell_len / 2))
         cv.clear(lx - 1, yy, line.cell_len + 2, 1)
@@ -312,11 +426,16 @@ def render_scene(st: TableState | None, w: int, h: int, message: str = "", think
         x0, y0 = centres[i][0] - bwid // 2, centres[i][1] - bhei // 2
         x0 = max(0, min(w - bwid, x0))
         y0 = max(0, min(h - bhei, y0))
-        text_rows = 2 if bhei > 3 else bhei                      # name + stack lines (cards sit above them)
-        cv.clear(x0 - 1, y0, bwid + 2, bhei - text_rows)
-        cv.clear(x0 - 1, y0 + bhei - text_rows, bwid + 2, text_rows, bg=th.PLATE)   # solid plate under text
-        cv.paint(x0, y0, b)
         s = st.seats[i]
+        card_h = (tier.hero_card[1] if i == hero else 4) if (i == hero or tier.bot_cards) else 0
+        text_rows = bhei - card_h                                # name, stack, HUD: all on the plate
+        bg = plate_bg(plate_kind(s, i == hero, acting == i))
+        cv.paint(x0, y0, b[:card_h], transparent_space=True)   # cards over the felt, nothing erased
+        if bg:
+            cv.clear(x0 - 1, y0 + bhei - text_rows, bwid + 2, text_rows, bg=bg)   # solid plate under text
+        else:
+            cv.clear(x0 - 1, y0 + bhei - text_rows, bwid + 2, text_rows, bg=th.BG)
+        cv.paint(x0, y0 + card_h, b[card_h:])
         if s.bet:
             t = bet_text(s, st.bb)
             dx = cx - centres[i][0]

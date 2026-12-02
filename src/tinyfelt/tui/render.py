@@ -28,6 +28,26 @@ def fmt_bb(chips: int, bb: int = 100, signed: bool = False) -> str:
     return s
 
 
+def amt(chips: int, bb: int = 100, signed: bool = False) -> str:
+    """An amount the way the active style writes it: bb ("12.5") or, for the ledger, chip counts with
+    commas and losses in brackets ("1,250", "(400)")."""
+    if not th.LOOK.chips:
+        return fmt_bb(chips, bb, signed)
+    if chips < 0:
+        return f"({-chips:,})"
+    return f"+{chips:,}" if signed and chips else f"{chips:,}"
+
+
+def unit() -> str:
+    """Suffix after amt(): " bb", or nothing for chip counts."""
+    return "" if th.LOOK.chips else " bb"
+
+
+def cap(text: str) -> str:
+    """Short labels: uppercase in looks that shout (arcade)."""
+    return text.upper() if th.LOOK.upper else text
+
+
 def parse_bb(text: str, bb: int = 100) -> int | None:
     """User text in bb ('3', '2.5', '3bb') -> chips; None if invalid."""
     t = text.strip().lower().removesuffix("bb").strip()
@@ -122,9 +142,10 @@ def card_face(card: str | None, w: int, h: int, back: bool = False, ghost: bool 
         marks.setdefault(row, []).append((x, txt))
 
     if r1 - r0 >= 2:
-        put(r0, 1, r)
+        corner = r + SUIT_SYM[s] if w >= 9 else r                # big cards carry the suit in the corners
+        put(r0, 1, corner)
         put((r0 + r1) // 2, w // 2, SUIT_SYM[s])
-        put(r1, w - 1 - len(r), r)
+        put(r1, w - 1 - len(corner), corner)
     else:                                                       # tiny inset card: two content rows
         put(r0, 1, r + SUIT_SYM[s])
         put(r1, w - 2, SUIT_SYM[s])

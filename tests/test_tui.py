@@ -283,3 +283,32 @@ def test_ensure_truecolor():
     assert not ensure_truecolor({"WT_SESSION": "x", "TEXTUAL_COLOR_SYSTEM": "256"})
     plain = {"TERM": "xterm"}
     assert not ensure_truecolor(plain) and "COLORTERM" not in plain        # unknown terminal: leave it
+
+
+def test_style_details_per_look():
+    from tinyfelt.tui import theme
+    from tinyfelt.tui.app import header_text
+    from tinyfelt.tui.render import amt, table_state, unit
+    from tinyfelt.tui.table_layout import big_digits, big_card, pot_lines, render_scene
+    st = table_state(_hist()["events"], hero=0)
+    try:
+        theme.set_theme("ledger")                                     # bookkeeping numbers, leader-dot pot
+        assert amt(125000) == "125,000" and amt(-400) == "(400)" and amt(250, signed=True) == "+250" and unit() == ""
+        assert "·····" in pot_lines(st, 40)[0].plain and "the back room" in header_text(3, -200).plain
+        assert "(200)" in header_text(3, -200).plain
+        assert big_card("Qd", 9, 7)[0].plain.startswith(" Q♦")      # big cards carry suits in the corners
+        theme.set_theme("arcade")                                     # pixel pot, shouting labels
+        assert amt(1250) == "12.5" and unit() == " bb"
+        assert big_digits("12.5", "#ffffff") and len(big_digits("12.5", "#ffffff")) == 3
+        assert big_digits("x", "#ffffff") is None
+        assert len(pot_lines(st, 40)) == 4 and "POT" in pot_lines(st, 40)[-1].plain
+        assert "TINY FELT" in header_text(1, 0).plain
+        theme.set_theme("ukiyo")
+        assert [l.plain for l in pot_lines(st, 40)][1].startswith("pot ·")
+        for name in theme.THEME_NAMES:                                # whole scene renders at small and large sizes
+            theme.set_theme(name)
+            for w, h in ((80, 24), (140, 42)):
+                cv = render_scene(st, w, h, acting=0)
+                assert len(cv.rows) == h and all(len(r) == w for r in cv.rows)
+    finally:
+        theme.set_theme(theme.DEFAULT_THEME)

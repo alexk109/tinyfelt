@@ -29,6 +29,10 @@ THEMES: dict[str, dict[str, str]] = {
         "back_a": "#b8352a", "back_b": "#d9574a", "back_c": "#f3ecdc",
         "outline": "#a9bdb7", "ghost": "#1a5644", "back_fill": "#b8352a", "back_edge": "#f3ecdc",
         "back_mark": "#d9574a", "win": "#f2b23e",
+        "felt_hi": "#185040", "sky": "#0b1013", "star": "#0b1013",
+        "plate_hi": "#f3ecdc", "plate_ink": "#1d242c", "plate_ink_dim": "#4a5560",
+        "btn_fold": "#ff6b5e", "btn_call": "#5aa9ff", "btn_raise": "#f2b23e", "btn_ink": "#1a1208",
+        "chip_bg": "#0e171b", "chip_ink": "#f6efe0",
         "shimmer_lo": "#4b5c59", "shimmer_mid": "#7f938d", "shimmer_soft": "#b9cbc5", "shimmer_hi": "#f6efe0",
     },
     # Ukiyo-e nocturne: Prussian-blue night, washi cards, moon backs; vermilion is the seal (decision only).
@@ -39,11 +43,15 @@ THEMES: dict[str, dict[str, str]] = {
         "suit_spade": "#eef0f4", "suit_heart": "#ff7a5c", "suit_diamond": "#7fb0ec", "suit_club": "#86c494",
         "suit_diamond_2c": "#ff7a5c", "suit_club_2c": "#eef0f4", "suit_red": "#ff7a5c", "suit_black": "#eef0f4",
         "felt": "#183c61", "rim_outer": "#070c16", "rim": "#070c16", "rim_inner": "#0f2843", "plate": "#141f33",
-        "pot": "#eef0f4", "chip": "#ff7c5c", "slot": "#16395e",
+        "pot": "#eef0f4", "chip": "#c8402a", "slot": "#0f2742",
         "card": "#f4ecda", "ink_s": "#221e1a", "ink_h": "#a8301c", "ink_d": "#1a4170", "ink_c": "#2e5a36",
         "back_a": "#122c4a", "back_b": "#2f6596", "back_c": "#ece3cc",
         "outline": "#b6c2d4", "ghost": "#16395e", "back_fill": "#1f4670", "back_edge": "#122c4a",
         "back_mark": "#ece3cc", "win": "#eef0f4",
+        "felt_hi": "#1f4a75", "sky": "#121d33", "star": "#8796b0",
+        "plate_hi": "#f4ecda", "plate_ink": "#221e1a", "plate_ink_dim": "#5a5048",
+        "btn_fold": "#ff7c5c", "btn_call": "#ff7c5c", "btn_raise": "#ff7c5c", "btn_ink": "#1a0e0a",
+        "chip_bg": "#f4ecda", "chip_ink": "#221e1a",
         "shimmer_lo": "#3a4a66", "shimmer_mid": "#6a7a96", "shimmer_soft": "#a8b6cc", "shimmer_hi": "#eef0f4",
     },
     # The Back Room Ledger: felt is the page, ivory blocks, oxblood ▚▞ backs, brass only for pot + actor.
@@ -60,6 +68,10 @@ THEMES: dict[str, dict[str, str]] = {
         "back_a": "#1c1a17", "back_b": "#8c2f2b", "back_c": "#1c1a17",
         "outline": "#8f9c91", "ghost": "#1b3127", "back_fill": "#1c1a17", "back_edge": "#1c1a17",
         "back_mark": "#8c2f2b", "win": "#c9a44c",
+        "felt_hi": "#14251d", "sky": "#14251d", "star": "#14251d",
+        "plate_hi": "#14251d", "plate_ink": "#e9e1cc", "plate_ink_dim": "#8f9c91",
+        "btn_fold": "#e9e1cc", "btn_call": "#e9e1cc", "btn_raise": "#e9e1cc", "btn_ink": "#1c1a17",
+        "chip_bg": "#14251d", "chip_ink": "#e9e1cc",
         "shimmer_lo": "#2a4236", "shimmer_mid": "#56685c", "shimmer_soft": "#8f9c91", "shimmer_hi": "#e9e1cc",
     },
 }
@@ -72,12 +84,24 @@ class Look:
     back: str = "lattice"          # procedural back pattern (see table_layout.back_pixel)
     rim: list[tuple[int, str]] = field(default_factory=list)   # (inset px, token) outermost first; [] = no table
     upper: bool = False            # uppercase short labels
+    texture: str = "none"          # felt texture: none | checker (arcade) | bokashi (ukiyo graded dither)
+    sky: bool = False              # page above the table: dithered night sky with a few stars
+    buttons: str = "seal"          # pill: coloured blocks per action | seal: underlined, chosen = accent block
+                                   # | stamp: plain words, chosen = ivory block
+    pot: str = "stack"             # big: 3x5 pixel digits | stack: amount over "POT · street" | leader: pot ···· 1,600
+    chips: bool = False            # amounts as chip counts with commas (ledger) instead of bb
+    plates: bool = True            # seat plates (light when betting, accent for you to act)
+    chip_glyph: str = "●"
+    big_cards: bool = False        # try a 9x7 card tier first
 
 
 LOOKS: dict[str, Look] = {
-    "arcade": Look("inset", "lattice", [(0, "rim_outer"), (1, "rim"), (3, "rim_inner")], upper=True),
-    "ukiyo": Look("inset", "moon", [(0, "rim"), (1, "rim_inner")]),
-    "ledger": Look("block", "tile", []),
+    "arcade": Look("inset", "lattice", [(0, "rim_outer"), (1, "rim"), (3, "rim_inner")], upper=True,
+                   texture="checker", buttons="pill", pot="big", chip_glyph="◉"),
+    "ukiyo": Look("inset", "moon", [(0, "rim"), (1, "rim_inner")], texture="bokashi", sky=True,
+                  buttons="seal", pot="stack", chip_glyph="◍"),
+    "ledger": Look("block", "tile", [], buttons="stamp", pot="leader", chips=True, plates=False,
+                   chip_glyph="·", big_cards=True),
 }
 THEME_NAMES = list(THEMES)
 DEFAULT_THEME = "ukiyo"

@@ -9,3 +9,4 @@
 - Current jester logo to be replaced (reads as Balatro); candidates: card mark / tiny felt / per-style marks.
 - Win moment: simple +N count-up with drop shadow (no marquee); PAID stamp kept as an option. Googie is the only newer concept still of interest.
 - Style is a setting (arcade | ukiyo | ledger; default ukiyo): theme.py holds all palettes + a small Look (card shape, back, rim); switch is live via Textual CSS variables. Ledger uses its palette/cards/backs inside the current layout — its own layout is a later decision.
+- Styles finished in-app: per-look felt texture/sky, plates (light when betting, accent for you), chip tokens, pot (arcade pixel digits, ukiyo stacked, ledger leader dots + comma chips), styled buttons + header; folded cards stay and darken; the theme's own back always (old pixel backs + Card back row retired).

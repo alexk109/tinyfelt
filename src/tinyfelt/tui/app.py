@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
+from rich.style import Style
 from rich.text import Text
 from types import SimpleNamespace
 from textual.app import App, ComposeResult
@@ -23,7 +24,7 @@ from .player import PlayerScreen, SeatPicker
 from .logo import set_card_back
 from .range_view import RangeScreen, live_loader, replay_loader
 from .menu import MenuScreen
-from .render import (set_deck, cards_plain, describe_event, fmt_bb, hero_result, parse_bb, preset_sizes, table_state)
+from .render import (amt, unit, set_deck, cards_plain, describe_event, fmt_bb, hero_result, parse_bb, preset_sizes, table_state)
 from .replay import HistoryScreen, ReplayScreen
 from .progress import ProgressScreen
 from .review_status import ReviewStatus
@@ -59,6 +60,23 @@ Amounts are in big blinds.  esc closes this screen."""
 def help_text() -> str:
     """HELP in the active style's colours (built when shown, so a style switch applies)."""
     return HELP.format(accent=th.ACCENT, dim=th.DIM)
+
+
+def header_text(hand_no: int, net: int) -> Text:
+    """Top line, in the active style: arcade tiles, a ukiyo seal, or a ledger heading."""
+    t = th.TOKENS
+    won = amt(net, 100, signed=True) + unit()
+    kind = th.LOOK.buttons
+    if kind == "pill":
+        return Text.assemble((" TINY FELT ", Style(color=t["btn_ink"], bgcolor=t["btn_fold"], bold=True)), ("  ", ""),
+                             (f" HAND {hand_no} ", Style(color=t["btn_ink"], bgcolor=t["btn_call"], bold=True)),
+                             ("   SESSION ", th.DIM), (won, f"bold {th.ACCENT}"))
+    if kind == "seal":
+        return Text.assemble((" tf ", Style(color=t["on_accent"], bgcolor=th.ACCENT, bold=True)), ("  ", ""),
+                             ("tinyfelt", f"bold {th.TEXT}"), (f"    hand {hand_no}  ·  ", th.DIM),
+                             (won, f"bold {th.TEXT}"))
+    return Text.assemble(("tinyfelt", f"bold {th.TEXT}"), (f"   the back room · hand {hand_no}", th.DIM),
+                         ("      session ", th.DIM), (won, f"bold {th.TEXT}"))
 
 
 class HelpScreen(ModalScreen[None]):
@@ -214,8 +232,7 @@ class TableScreen(Screen):
 
     def _header(self) -> None:
         net = sum(hero_result(h) for h in self.ctl.histories())
-        t = Text.assemble(("◆ ", th.ACCENT), ("tinyfelt", f"bold {th.TEXT}"),
-                          (f"    hand {self.hand_no}  ·  you {fmt_bb(net, 100, signed=True)} bb", th.DIM))
+        t = header_text(self.hand_no, net)
         self.query_one("#header", Static).update(t)
 
     def _apply(self, e: dict[str, Any]) -> None:
@@ -257,21 +274,21 @@ class TableScreen(Screen):
         if lg.can_check:
             row1.append(("check", "Check"))
         else:
-            row1.append(("call", f"Call {fmt_bb(min(lg.call_amount, me.stack), 100)}bb"))
+            row1.append(("call", f"Call {amt(min(lg.call_amount, me.stack), 100)}{unit().strip()}"))
         presets: list[Preset] = []
         self.presets_all = []
         if lg.min_raise_to is not None:
             row1.append(("raise", "Bet" if lg.call_amount == 0 else "Raise"))
             n_raises = sum(1 for e in self.events if e["type"] == "ActionTaken" and e["street"] == "preflop"
                            and e["kind"] == "raise")
-            for i, (lab, amt) in enumerate(preset_sizes(st, HERO, lg.call_amount, lg.min_raise_to,
-                                                        lg.max_raise_to, n_raises), 1):
-                p = Preset(str(i), lab, amt, f"{lab} {fmt_bb(amt, 100)}")
+            for i, (lab, size) in enumerate(preset_sizes(st, HERO, lg.call_amount, lg.min_raise_to,
+                                                         lg.max_raise_to, n_raises), 1):
+                p = Preset(str(i), lab, size, f"{lab} {amt(size, 100)}")
                 self.presets_all.append(p)
                 if lab == "All-in":
-                    presets = [q for q in presets if q.amount != amt]
+                    presets = [q for q in presets if q.amount != size]
                     presets.append(p)
-                elif all(q.amount != amt for q in presets):
+                elif all(q.amount != size for q in presets):
                     presets.append(p)
         bar.set_options(row1, presets)
         self._redraw()
