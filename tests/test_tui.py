@@ -171,11 +171,31 @@ def test_theme_tokens_and_win_banner():
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
             w = app.screen.query_one("#win", WinBanner)
-            w.flash("+12.2bb", hold=0.05, fade=0.05)
+            w.flash(1220, 100, hold=0.05, fade=0.05)
             assert w.display
-            await pilot.pause(0.6)
+            for _ in range(40):                                  # ~0.8s of frames; allow a slow machine
+                await pilot.pause(0.1)
+                if not w.display:
+                    break
             assert not w.display
     asyncio.run(run())
+
+
+def test_win_count_up_frames():
+    from tinyfelt.tui import theme
+    from tinyfelt.tui.widgets import win_frame
+    try:
+        for name in theme.THEME_NAMES:
+            theme.set_theme(name)
+            first, landed = win_frame(12200, 100, 0, 18, 20, 9), win_frame(12200, 100, 18, 18, 20, 9)
+            last = win_frame(12200, 100, 18 + 20 + 8, 18, 20, 9)
+            assert len(first) == len(landed) == 6
+            assert first[0].cell_len <= landed[0].cell_len                # grows as it counts up
+            assert landed != last                                          # fades
+        theme.set_theme("ledger")
+        assert win_frame(12200, 100, 18, 18, 20, 9)[-1].plain == ""      # chip counts: no 'bb' unit
+    finally:
+        theme.set_theme(theme.DEFAULT_THEME)
 
 
 def test_table_layout_geometry_and_scene():

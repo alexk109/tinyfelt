@@ -12,8 +12,8 @@ from textual.widget import Widget
 from textual.widgets import RichLog, Static
 
 from . import theme as th
-from .table_layout import Canvas, render_scene
-from .render import (SeatState, TableState, card_lines, cards_lines, fmt_bb, hjoin)
+from .table_layout import FONT35, Canvas, _mix, render_scene
+from .render import TableState, amt, pixel_lines, unit
 
 
 
@@ -204,21 +204,74 @@ class TableView(Widget):
 
 
 class WinBanner(Static):
-    """Hook for a big-win moment: ``flash("+12.2bb")`` shows large text for ~1s, then fades out.
-    Deliberately plain; a later design will style it."""
+    """Big-win moment: "+122" in pixel digits counts up (ease-out), nudges 1px as it lands, holds, then
+    fades into the table. A drop shadow keeps it readable on any felt. Colours/number format follow the style."""
 
     DEFAULT_CSS = """
-    WinBanner { layer: overlay; width: 100%; height: 5; margin-top: 10; display: none;
+    WinBanner { layer: overlay; width: 100%; height: 6; margin-top: 10; display: none;
                 content-align: center middle; text-align: center; background: transparent; }
     """
+    FPS = 30
+    COUNT = 18                       # frames of count-up
 
-    def flash(self, text: str, hold: float = 0.7, fade: float = 0.3) -> None:
-        big = "  ".join(text)
-        self.update(Text(big, style="bold " + th.WIN, justify="center"))
-        self.styles.animate("opacity", 1.0, duration=0)  # reset
-        self.styles.opacity = 1.0
+    def flash(self, chips: int, bb: int = 100, hold: float = 0.7, fade: float = 0.3) -> None:
+        if getattr(self, "_timer", None) is not None:
+            self._timer.stop()
+        self.chips, self.bb = chips, bb
+        self.n_hold = max(1, round(hold * self.FPS))
+        self.n_fade = max(1, round(fade * self.FPS))
+        self.frame = 0
         self.display = True
-        self.set_timer(hold, lambda: self.styles.animate("opacity", 0.0, duration=fade, on_complete=self._hide))
+        self._draw()
+        self._timer = self.set_interval(1 / self.FPS, self._tick)
+
+    def _tick(self) -> None:
+        self.frame += 1
+        if self.frame >= self.COUNT + self.n_hold + self.n_fade:
+            self._timer.stop()
+            self._timer = None
+            self._hide()
+            return
+        self._draw()
+
+    def _draw(self) -> None:
+        self.update(Text("\n").join(win_frame(self.chips, self.bb, self.frame, self.COUNT, self.n_hold, self.n_fade)))
 
     def _hide(self) -> None:
         self.display = False
+
+
+def win_frame(chips: int, bb: int, f: int, count: int, hold: int, fade: int) -> list[Text]:
+    """One frame of the win count-up (pure, for tests and previews)."""
+    t = min(1.0, f / count)
+    val = round(chips * (1 - (1 - t) ** 3))                    # ease-out cubic
+    short = lambda v: (amt(v, bb, signed=True) or "+0").removesuffix(".0")  # noqa: E731  "+122", not "+122.0"
+    final = short(chips)
+    text = short(val) if val else "+0"
+    k = 0.0 if f < count + hold else min(1.0, (f - count - hold + 1) / fade)
+    col = _mix(th.WIN, th.BG, k)
+    shadow = _mix(th.TOKENS["rim_outer"] if th.LOOK.rim else th.TOKENS["panel"], th.BG, k)
+    lift = 1 if count <= f < count + 3 else 0                  # the 1px pop when it lands
+    chars = [c for c in text if c in FONT35]
+    cols: list[str] = []
+    for i, ch in enumerate(chars):
+        if i:
+            cols.append("00000")
+        g = FONT35[ch]
+        cols += ["".join(r[x] for r in g) for x in range(len(g[0]))]
+    sx = 2
+    w_final = (sum(len(FONT35[c][0]) + 1 for c in final if c in FONT35) - 1) * sx + sx
+    on = lambda x, y: 0 <= x // sx < len(cols) and 0 <= y < 5 and cols[x // sx][y] == "1"  # noqa: E731
+
+    def px(x: int, y: int) -> str | None:
+        y0 = y - 2 + lift                                      # 2px headroom for the pop
+        if on(x, y0):
+            return col
+        if on(x - sx, y0 - 1):
+            return shadow
+        return None
+    rows = pixel_lines(len(cols) * sx + sx, 5, px)
+    pad = max(0, (w_final - rows[0].cell_len) // 2)
+    u = unit().strip()
+    unit_line = Text(" " * max(0, (w_final - len(u)) // 2) + u, style=Style(color=_mix(th.DIM, th.BG, k)))
+    return [Text(" " * pad) + r for r in rows] + [unit_line]

@@ -283,7 +283,7 @@ class TableScreen(Screen):
             Text(f"You {fmt_bb(r, 100, signed=True)}bb",
                  style="bold " + (th.ACCENT2 if r > 0 else th.BAD if r < 0 else th.DIM)), gap=True)
         if r >= BIG_WIN_BB * 100:
-            self.query_one("#win", WinBanner).flash(f"{fmt_bb(r, 100, signed=True)}bb")
+            self.query_one("#win", WinBanner).flash(r, 100)
         self._hero_line()
         self.query_one("#hint", HintPanel).clear()
         self.refresh_hud()
