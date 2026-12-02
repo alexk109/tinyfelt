@@ -7,3 +7,4 @@
 - Live directions: Arcade (softened), Ukiyo-e nocturne, Back Room Ledger.
 - Ledger v2: 9x7 board/hole cards; folded seats keep their cards as stripe-coloured ghosts (no holes in the layout).
 - Current jester logo to be replaced (reads as Balatro); candidates: card mark / tiny felt / per-style marks.
+- Win moment: simple +N count-up with drop shadow (no marquee); PAID stamp kept as an option. Googie is the only newer concept still of interest.

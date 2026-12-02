@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parent / "v3"))
 sys.path.insert(0, str(ROOT.parent / "v4"))
-from gen import SUIT, Grid  # noqa: E402
+from gen import SUIT, Grid, mix  # noqa: E402
 import sheets  # noqa: E402
 
 W, H = 120, 36
@@ -126,7 +126,7 @@ def thumb(k: sheets.Concept) -> Grid:
 
 # ================================================================== win moments
 F57 = {
-    "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
+    "0": ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
     "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
     "2": ["01110", "10001", "00001", "00110", "01000", "10000", "11111"],
     "3": ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
@@ -145,7 +145,7 @@ F57 = {
 AW, AH = 64, 15
 
 
-def big_text(g: Grid, cx: int, py: int, s: str, col: str, scale_x: int = 1) -> None:
+def big_text(g: Grid, cx: int, py: int, s: str, col: str, scale_x: int = 1, scale_y: int = 1) -> None:
     w = sum(5 * scale_x + scale_x for _ in s) - scale_x
     x = cx - w // 2
     for ch in s:
@@ -153,7 +153,8 @@ def big_text(g: Grid, cx: int, py: int, s: str, col: str, scale_x: int = 1) -> N
             for i, v in enumerate(row):
                 if v == "1":
                     for k in range(scale_x):
-                        g.pset(x + i * scale_x + k, py + j, col)
+                        for m in range(scale_y):
+                            g.pset(x + i * scale_x + k, py + j * scale_y + m, col)
         x += 6 * scale_x
 
 
@@ -177,6 +178,25 @@ def vegas_frame(f: int, n_frames: int, amount: int = 122) -> Grid:
     g.text(AW // 2 - len(cap) // 2, AH - 4, cap, IVORY if landed else PENCIL, INK)
     if landed:
         g.text(AW // 2 - 8, 2, "◆  W I N N E R  ◆", BRASS, INK, bold=True)
+    return g
+
+
+SIMPLE_FRAMES = 54   # ~1.8 s at 30 fps
+
+
+def simple_frame(f: int, amount: int = 122, fg: str = IVORY, shadow: str = INK, bg: str = FELT) -> Grid:
+    """The quiet one: count up with ease-out (0.6 s), one 1-px pop when it lands, hold, fade into the felt.
+    Big 5x7 numerals at 2x, with a hard 1-px drop shadow down-right. Nothing else on screen changes."""
+    g = Grid(AW, AH, bg)
+    count, pop, hold = 18, 3, 36
+    t = min(1.0, f / count)
+    val = round(amount * (1 - (1 - t) ** 3))
+    lift = 1 if count <= f < count + pop else 0
+    fade = max(0.0, (f - hold) / (SIMPLE_FRAMES - hold))
+    col, sh = mix(fg, bg, fade), mix(shadow, bg, fade)
+    py = AH - 7 - lift          # pixel row (2 per cell): vertically centred
+    big_text(g, AW // 2 + 1, py + 1, f"+{val}", sh, scale_x=2, scale_y=2)   # shadow first, offset 1 px
+    big_text(g, AW // 2, py, f"+{val}", col, scale_x=2, scale_y=2)
     return g
 
 
@@ -206,8 +226,12 @@ def stamp_frame(f: int) -> Grid:
 
 
 def play(kind: str) -> None:
-    frames = [vegas_frame(i, 48) for i in range(60)] if kind == "vegas" else [stamp_frame(i) for i in range(24)]
-    fps = 30 if kind == "vegas" else 18
+    if kind == "simple":
+        frames, fps = [simple_frame(i) for i in range(SIMPLE_FRAMES)], 30
+    elif kind == "vegas":
+        frames, fps = [vegas_frame(i, 48) for i in range(60)], 30
+    else:
+        frames, fps = [stamp_frame(i) for i in range(24)], 18
     out = sys.stdout
     out.write("\x1b[?25l\x1b[2J")
     try:
@@ -247,9 +271,10 @@ def main() -> None:
         p.append(term(thumb(by_key[key])))
     p.append("</section>")
     p.append("<section><h2>Win moments</h2><p class='tag'>Motion can't be judged from stills — play them: "
-             "<code>uv run python design/v6/v6.py play vegas</code> · <code>… play stamp</code></p>"
-             "<h3>Vegas count-up (+122): chasing bulbs → number counts up with ease-out → pops 1 px → bulbs flash</h3>"
-             "<div class='row'>" + "".join(term(vegas_frame(f, 48)) for f in (4, 18, 30, 40)) + "</div>"
+             "<code>uv run python design/v6/v6.py play simple</code> · <code>… play stamp</code></p>"
+             "<h3>+122, simple: counts up (ease-out, 0.6 s) → 1-px pop on landing → hold → fades into the felt. "
+             "Hard 1-px drop shadow.</h3>"
+             "<div class='row'>" + "".join(term(simple_frame(f)) for f in (6, 19, 30, 48)) + "</div>"
              "<h3>PAID stamp: oversized → slams → overshoot shake → settles</h3>"
              "<div class='row'>" + "".join(term(stamp_frame(f)) for f in (0, 2, 3, 9)) + "</div></section>")
     p.append("</main></body></html>")

@@ -164,7 +164,10 @@ class Grid:
                     spans[-1] = (css, spans[-1][1] + e)
                 else:
                     spans.append((css, e))
-            lines.append("".join(f'<span style="{c}">{t}</span>' for c, t in spans))
+            # inline-block + fixed height: the background fills the whole 16px row like a terminal cell does
+            # (plain inline spans only paint the glyph's height, leaving 1-2px stripes between rows)
+            lines.append("".join(f'<span style="display:inline-block;height:16px;vertical-align:top;{c}">{t}</span>'
+                                 for c, t in spans))
         return "\n".join(lines)
 
 
