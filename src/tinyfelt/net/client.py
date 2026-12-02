@@ -370,6 +370,12 @@ class RemoteController:
         h = self.current_history()
         return {} if h is None else {str(s): r for s, r in visible_ranges(h, seat).items()}
 
+    def opp_range_info(self, seat: int) -> list[dict[str, Any]]:
+        from tinyfelt.coach.rangeview import live_opponents
+        h = self.current_history()
+        return [] if h is None else [{"seat": o.seat, "position": o.position, "acted": o.acted, "range": o.range}
+                                     for o in live_opponents(h, seat)]
+
     # ------------------------------------------------------------------ lobby / extras
     def sit(self, seat: int) -> None:
         self._send({"type": "sit", "seat": seat})

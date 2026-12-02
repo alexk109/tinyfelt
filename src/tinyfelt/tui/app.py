@@ -30,7 +30,7 @@ from .review_status import ReviewStatus
 from .session_review import SessionReviewScreen
 from .settings import SettingsScreen
 from .logos import logo_mark
-from .ui import display_name, display_names
+from .ui import chat_line, display_name, display_names, keys_line
 from .splash import SplashScreen
 from .widgets import ActionBar, LogPanel, Preset, TableView, WinBanner
 
@@ -62,8 +62,15 @@ class RebuyScreen(ModalScreen[bool]):
         super().__init__(**kw)
         self.text = text
 
+    def _body(self) -> Text:
+        return Text.assemble(("Rebuy?\n\n", f"bold {th.ACCENT}"), (self.text + "\n\n", th.TEXT)) + \
+            keys_line(("enter", "rebuy"), ("n", "stay out"))
+
     def compose(self) -> ComposeResult:
-        yield Static(f"{self.text}\n\ny / enter  rebuy      n / esc  stay out", id="help-box", classes="modal")
+        yield Static(self._body(), id="rebuy-box", classes="modal")
+
+    def restyle(self) -> None:
+        self.query_one("#rebuy-box", Static).update(self._body())
 
     def action_answer(self, ok: bool) -> None:
         self.dismiss(ok)
@@ -167,7 +174,7 @@ class TableScreen(Screen):
         elif t == "hand_over":
             self._hand_over(m)
         elif t == "chat":  # LAN chat / server notices
-            self.query_one("#log", LogPanel).line(Text(f"{m['name']}: {m['text']}" if m["name"] else m["text"], style=DIM))
+            self.query_one("#log", LogPanel).line(chat_line(m["name"], m["text"]))
 
     def _hand_started(self, m: dict[str, Any]) -> None:
         self.events = list(m["events"])
@@ -293,7 +300,7 @@ class TableScreen(Screen):
             if ok:
                 self.can_next = False
                 self.ctl.rebuy(True)
-        self.app.push_screen(RebuyScreen(f"Rebuy {amt}bb to the starting stack?"), done)
+        self.app.push_screen(RebuyScreen(f"Rebuy {amt} bb to get back to the starting stack?"), done)
 
     def _hand_over(self, m: dict[str, Any]) -> None:
         self.thinking = None
@@ -464,7 +471,10 @@ class TableScreen(Screen):
         if hasattr(self.ctl, "sit_out"):
             self.sitting_out = not getattr(self, "sitting_out", False)
             self.ctl.sit_out(self.sitting_out)
-            self.app.notify("sitting out" if self.sitting_out else "back in", timeout=2)
+            self.app.notify("You're sitting out: you are skipped from the next hand. Press z to deal back in."
+                            if self.sitting_out else "You're back in: you'll be dealt in from the next hand.", timeout=4)
+            self.query_one("#log", LogPanel).line(Text("You're sitting out." if self.sitting_out else "You're back in.",
+                                                       style=th.DIM))
 
     def action_progress(self) -> None:
         self.app.open_progress()
@@ -535,8 +545,16 @@ Footer .footer-key--description { color: $t-dim; background: $t-bg; }
 .hint { padding: 0 2; color: $t-dim; }
 .sec { padding: 1 0 0 0; color: $t-dim; }
 .modal { background: $t-panel; border: none; padding: 1 3; }
-SettingsScreen, RebuyScreen { align: center middle; background: $t-bg 70%; }
-#settings-box { width: 56; height: auto; }
+SettingsScreen, RebuyScreen, SeatPicker { align: center middle; background: $t-bg 70%; }
+#rebuy-box { width: 52; height: auto; }
+Toast { background: $t-panel; color: $t-text; border-left: tall $t-accent; border-right: none; }
+Toast.-warning { border-left: tall $t-accent; }
+Toast.-error { border-left: tall $t-bad; }
+Toast .toast--title { color: $t-text; }
+Input { background: $t-bg; color: $t-text; }
+Input > .input--placeholder { color: $t-dim; }
+Input > .input--cursor { background: $t-accent; color: $t-on-accent; }
+#settings-box { width: 70; height: auto; }
 #menu { align: center middle; width: 100%; height: 100%; }
 #menu > Static { width: auto; height: auto; }
 #menu-title { margin-bottom: 2; }
@@ -742,10 +760,12 @@ class PokerApp(App[None]):
     def action_range_view(self) -> None:
         scr = self.screen
         if isinstance(scr, TableScreen):
-            self.push_screen(RangeScreen(live_loader(self.controller, scr.names, HERO), "Opponent ranges"))
+            g = getattr(self.controller, "game", None)       # bots only: people at LAN tables have no difficulty word
+            styles = {s: p.profile.name for s, p in enumerate(g.seats) if p is not None and s != HERO} if g else {}
+            self.push_screen(RangeScreen(live_loader(self.controller, scr.names, HERO, styles), "Opponent ranges"))
         elif isinstance(scr, ReplayScreen):
             client = self.review_client() if self.solver_ok else None
-            self.push_screen(RangeScreen(replay_loader(scr.hist, scr.idx, client, scr.names), "Replay ranges"))
+            self.push_screen(RangeScreen(replay_loader(scr.hist, scr.idx, client, scr.names), "Replay ranges", "every player still in the hand, after this step"))
 
     def review_client(self) -> SolverClient:
         if self._review_client is None:

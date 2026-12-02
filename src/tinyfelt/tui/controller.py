@@ -40,6 +40,7 @@ class TableController(Protocol):
     def hint(self, seat: int, solver: bool = False) -> dict[str, Any] | None: ...
     def hud(self) -> dict[str, dict[str, Any]]: ...
     def opp_ranges(self, seat: int) -> dict[str, dict[str, float]]: ...
+    def opp_range_info(self, seat: int) -> list[dict[str, Any]]: ...
     def close(self) -> None: ...
 
 
@@ -148,6 +149,13 @@ class LocalController:
         from tinyfelt.coach.rangeview import visible_ranges
         h = self._snapshot()
         return {} if h is None else {str(s): r for s, r in visible_ranges(h, seat).items()}
+
+    def opp_range_info(self, seat: int) -> list[dict[str, Any]]:
+        """Every opponent still in the hand: {seat, position, acted, range} (estimates only, never hole cards)."""
+        from tinyfelt.coach.rangeview import live_opponents
+        h = self._snapshot()
+        return [] if h is None else [{"seat": o.seat, "position": o.position, "acted": o.acted, "range": o.range}
+                                     for o in live_opponents(h, seat)]
 
     def view(self, seat: int) -> dict[str, Any]:
         g = self.game

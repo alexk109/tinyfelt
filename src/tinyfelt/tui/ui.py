@@ -125,9 +125,22 @@ GLOSSARY = {
     "c-bet": "continuation bet: the preflop raiser bets the flop",
     "WTSD": "went to showdown: % of the flops you see that reach a showdown",
     "W$SD": "won money at showdown: % of showdowns you win",
+    "equity": "your chance to win the pot if the rest of the cards were dealt out (a tie counts half)",
+    "range": "every hand a player could hold here, judged from how they have bet",
+    "solver": "a program that works out near-perfect play (game theory)",
+    "mix": "how often each action is played with the same hand",
+    "needs": "the equity a call must have to break even on the price you are offered",
     "in position": "you act after your opponent on this street",
     "out of position": "you act before your opponent on this street",
 }
+
+
+def chat_line(name: str, text: str) -> Text:
+    """One chat message in the table log or the lobby: the name in the accent, the words in plain text;
+    server notices (no name) are quiet."""
+    if not name:
+        return Text(text, style=th.DIM)
+    return Text.assemble((name, f"bold {th.ACCENT2}"), ("  ", ""), (text, th.TEXT))
 
 
 def glossary(terms: list[str]) -> Text:

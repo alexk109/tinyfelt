@@ -15,7 +15,7 @@ from tinyfelt.perf import TIERS
 from dataclasses import replace
 
 from . import theme as th
-from .ui import style_label
+from .ui import keys_line, style_label
 from .driver import SPEEDS, STYLES, Settings
 
 STACK_OPTS = [20, 25, 30, 40, 50, 60, 75, 100, 125, 150, 200]
@@ -42,14 +42,26 @@ def table_rows(s: Settings) -> list[tuple[str, list[str], int]]:
                       _opts(REBUY_OPTS, s.bot_rebuy_pct))
     return [
         ("Stack (bb)", [f"{x:g}" for x in so], so.index(float(cur_bb))),
-        ("Rake %", [_fmt(x, "off") for x in rk], rk.index(s.rake_pct)),
-        ("Rake cap bb", [_fmt(x, "none") for x in cp], cp.index(s.rake_cap_bb)),
-        ("No flop no drop", ["off", "on"], int(s.no_flop_no_drop)),
+        ("Rake (%)", [_fmt(x, "off") for x in rk], rk.index(s.rake_pct)),
+        ("Rake cap (bb)", [_fmt(x, "none") for x in cp], cp.index(s.rake_cap_bb)),
+        ("No flop, no rake", ["off", "on"], int(s.no_flop_no_drop)),
         ("Ante (bb)", [_fmt(x, "none") for x in an], an.index(s.ante_bb)),
         ("Straddle", ["off", "on"], int(s.straddle)),
-        ("Bot rebuy <%", [_fmt(x, "bust") for x in rb], rb.index(s.bot_rebuy_pct)),
-        ("Hero rebuy", HERO_REBUY, HERO_REBUY.index(s.hero_rebuy) if s.hero_rebuy in HERO_REBUY else 0),
+        ("Bots rebuy below (%)", [_fmt(x, "bust") for x in rb], rb.index(s.bot_rebuy_pct)),
+        ("You rebuy", HERO_REBUY, HERO_REBUY.index(s.hero_rebuy) if s.hero_rebuy in HERO_REBUY else 0),
     ]
+
+
+ROW_HELP = {
+    "Stack (bb)": "starting chips in big blinds (next session)",
+    "Rake (%)": "the house's cut of each pot",
+    "Rake cap (bb)": "the most the house takes from one pot",
+    "No flop, no rake": "no rake when the hand ends before the flop",
+    "Ante (bb)": "everyone posts this before each hand",
+    "Straddle": "the player after the big blind posts a blind of 2 bb",
+    "Bots rebuy below (%)": "bots rebuy under this % of a full stack; bust = only when out",
+    "You rebuy": "auto tops you up when you bust; ask checks with you first",
+}
 
 
 def table_apply(s: Settings, vals: list[str]) -> Settings:
@@ -112,14 +124,15 @@ class SettingsScreen(ModalScreen[Settings | None]):
                 out.append("   stack depth: next session\n", style=th.DIM)
             cur = r == self.cursor
             out.append("❯ " if cur else "  ", style=th.ACCENT)
-            out.append(f"{label:<12}", style=f"bold {th.ACCENT}" if cur else th.TEXT)
+            out.append(f"{label:<22}", style=f"bold {th.ACCENT}" if cur else th.TEXT)
             out.append("‹ " if cur and len(opts) > 1 else "  ", style=th.DIM)   # same column for every value
             shown = style_label(opts[i]) if r < len(self.s.styles) else opts[i]   # seats: casual, not "rec"
             out.append(shown, style=f"bold {th.ACCENT}" if cur else th.TEXT)
             if len(opts) > 1:
                 out.append(" ›" if cur else "", style=th.DIM)
             out.append("\n")
-        out.append("\n↑↓ move   ←→ change   enter save   esc cancel", style=th.DIM)
+        out.append("\n" + ROW_HELP.get(self.rows[self.cursor][0], "") + "\n\n", style=th.DIM)
+        out.append_text(keys_line(("↑↓", "move"), ("←→", "change"), ("enter", "save"), ("esc", "cancel")))
         self.query_one("#settings-body", Static).update(out)
 
     def action_move(self, d: int) -> None:

@@ -1,7 +1,7 @@
 """LAN lobby UI: connect/host forms, the seat lobby, a one-line chat prompt, and `LanApp` (join straight into it).
 
-New file on purpose: the table screen is untouched except for a chat line + `/` and `z` keys. Colours come from
-theme tokens only."""
+Same skeleton as the home menu (style mark on top, one quiet footer); seats that are people show their own name and
+no difficulty word, bots show a first name plus one. Colours come from theme tokens only (`th.X`, `$t-*` in CSS)."""
 from __future__ import annotations
 
 import threading
@@ -16,17 +16,22 @@ from textual.widgets import Input, Static
 
 from .app import PokerApp, TableScreen
 from .driver import STYLES
+from .logos import logo_mark
+from .ui import STYLE_LABELS, chat_line, display_name, keys_line, style_label
 from . import theme as th
 
 
 class LanForm(ModalScreen["dict[str, str] | None"]):
     """Small form: one Input per field (label, key, default). Enter on the last field submits, Esc cancels."""
-    DEFAULT_CSS = """  # $t-* variables come from the app (live style switching)
+    # $t-* variables come from the app, so the form follows live style switching
+    DEFAULT_CSS = """
     LanForm { align: center middle; background: $t-bg 70%; }
     #lan-form { width: 56; height: auto; background: $t-panel; padding: 1 3; }
-    #lan-form Input { background: $t-panel; border: none; border-bottom: solid $t-line; padding: 0; height: 2; }
+    #lan-form Input { background: $t-panel; color: $t-text; border: none; border-bottom: solid $t-line; padding: 0;
+                      height: 2; }
     #lan-form Input:focus { border-bottom: solid $t-accent; }
     #lan-err { color: $t-bad; height: auto; }
+    .lan-label { margin-top: 1; }
     """
     BINDINGS = [Binding("escape", "cancel", show=False)]
 
@@ -36,12 +41,12 @@ class LanForm(ModalScreen["dict[str, str] | None"]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="lan-form"):
-            yield Static(Text(self.title_, style=f"bold {th.TEXT}"))
+            yield Static(Text(self.title_, style=f"bold {th.ACCENT}"))
             for label, key, default in self.fields:
-                yield Static(Text(label, style=th.DIM))
+                yield Static(Text(label, style=th.DIM), classes="lan-label")
                 yield Input(value=default, id=f"f-{key}", classes="lan-in")
-            yield Static(Text(self.error), id="lan-err")
-            yield Static(Text("tab next field   enter confirm   esc cancel", style=th.DIM))
+            yield Static(Text(self.error, style=th.BAD), id="lan-err")
+            yield Static(keys_line(("tab", "next field"), ("enter", "confirm"), ("esc", "cancel")), classes="lan-label")
 
     def on_mount(self) -> None:
         self.query(Input).first().focus()
@@ -59,14 +64,15 @@ class LanForm(ModalScreen["dict[str, str] | None"]):
 
 
 class ChatPrompt(ModalScreen["str | None"]):
-    DEFAULT_CSS = """  # $t-* variables come from the app (live style switching)
+    DEFAULT_CSS = """
     ChatPrompt { align: center bottom; background: $t-bg 40%; }
-    #chat-in { width: 70; margin-bottom: 2; background: $t-panel; border: none; border-bottom: solid $t-accent; }
+    #chat-in { width: 70; margin-bottom: 2; background: $t-panel; color: $t-text; border: none;
+               border-bottom: solid $t-accent; }
     """
     BINDINGS = [Binding("escape", "cancel", show=False)]
 
     def compose(self) -> ComposeResult:
-        yield Input(placeholder="say something (enter to send, esc to cancel)", id="chat-in", max_length=200)
+        yield Input(placeholder="Say something to the table: enter sends, esc cancels", id="chat-in", max_length=200)
 
     def on_mount(self) -> None:
         self.query_one(Input).focus()
@@ -84,14 +90,16 @@ class LobbyScreen(Screen):
     BINDINGS = [
         Binding("up", "move(-1)", show=False), Binding("down", "move(1)", show=False),
         Binding("k", "move(-1)", show=False), Binding("j", "move(1)", show=False),
-        Binding("enter", "sit", "sit here"), Binding("s", "start", "start (host)"),
-        Binding("b", "bot", "bot style (host)"), Binding("x", "kick", "kick (host)", show=False),
+        Binding("enter", "sit", "sit here"), Binding("s", "start", "start"),
+        Binding("b", "bot", "bot level"), Binding("x", "kick", "kick", show=False),
         Binding("slash", "chat", "chat"), Binding("escape", "leave", "leave"),
     ]
+    HOST_ONLY = ("start", "bot", "kick")
     DEFAULT_CSS = """
     LobbyScreen { align: center middle; }
     #lobby { width: 64; height: auto; }
     #lobby > Static { width: auto; height: auto; }
+    #lobby-title { margin-bottom: 1; }
     """
 
     def __init__(self) -> None:
@@ -107,7 +115,7 @@ class LobbyScreen(Screen):
     def compose(self) -> ComposeResult:
         from textual.widgets import Footer
         with Vertical(id="lobby"):
-            yield Static(Text("t i n y f e l t   ·   LAN table", style=f"bold {th.TEXT}"))
+            yield Static(id="lobby-title")
             yield Static(id="lobby-join")
             yield Static(id="lobby-seats")
             yield Static(id="lobby-chat")
@@ -127,57 +135,73 @@ class LobbyScreen(Screen):
         if unsub:
             unsub(self._cb)
 
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Host-only keys disappear from the footer (and do nothing) for guests."""
+        if action in self.HOST_ONLY and not getattr(self.ctl, "is_host", False):
+            return False
+        return True
+
+    def restyle(self) -> None:
+        self._draw()
+
     def _on_msg(self, m: dict[str, Any]) -> None:
         t = m["type"]
         if t == "started":
             self.app.switch_screen(TableScreen())
             return
         if t == "chat":
-            self.chat_lines = (self.chat_lines + [Text(f"{m['name']}: {m['text']}" if m["name"] else m["text"],
-                                                       style=th.DIM)])[-6:]
+            self.chat_lines = (self.chat_lines + [chat_line(m["name"], m["text"])])[-6:]
         elif t in ("bye", "disconnected"):
-            self.status = f"disconnected: {m.get('reason', '')}"
+            self.status = f"Disconnected: {m.get('reason', '') or 'the host closed the table'}"
         self._draw()
+
+    def _seat_row(self, s: dict[str, Any], c: Any) -> Text:
+        i = s["seat"]
+        out = Text()
+        out.append("❯ " if i == self.cursor else "  ", style=th.ACCENT)
+        out.append(f"Seat {i + 1}   ", style=th.DIM)
+        if s["kind"] == "human":
+            you = i == c.me
+            out.append((s["name"] + ("  (you)" if you else "")).ljust(24),
+                       style=f"bold {th.ACCENT}" if you else th.TEXT)
+            if s.get("host"):
+                out.append("host  ", style=th.ACCENT2)
+            if not s.get("connected", True):
+                out.append("not connected", style=th.BAD)
+            elif s.get("sitting_out"):
+                out.append("sitting out", style=th.DIM)
+            else:
+                out.append("ready", style=th.GOOD)
+        else:
+            raw = str(s.get("style") or s.get("name") or "")
+            out.append(display_name(raw, i).ljust(24) if raw.lower() in STYLE_LABELS else raw.ljust(24), style=th.TEXT)
+            out.append(f"{style_label(raw)} bot" if raw else "bot", style=th.DIM)
+        return out
 
     def _draw(self) -> None:
         c = self.ctl
+        self.query_one("#lobby-title", Static).update(
+            logo_mark() + Text("   LAN table", style=f"bold {th.TEXT}"))
         info = getattr(c, "join_info", "") or f"{c.host}:{c.port}"
-        self.query_one("#lobby-join", Static).update(Text(f"\njoin:  {info}\n", style=th.ACCENT))
-        out = Text()
-        seats = c.lobby.get("seats", [])
-        for s in seats:
-            i = s["seat"]
-            cur = i == self.cursor
-            out.append("❯ " if cur else "  ", style=th.ACCENT)
-            out.append(f"seat {i + 1}  ", style=th.DIM)
-            if s["kind"] == "human":
-                you = i == c.me
-                style = f"bold {th.ACCENT}" if you else th.TEXT
-                out.append(s["name"] + ("  (you)" if you else ""), style=style)
-                if s.get("host"):
-                    out.append("  host", style=th.ACCENT2)
-                if not s.get("connected", True):
-                    out.append("  disconnected", style=th.BAD)
-                elif s.get("sitting_out"):
-                    out.append("  sitting out", style=th.DIM)
-                else:
-                    out.append("  ready", style=th.GOOD)
-            else:
-                out.append(f"bot · {s.get('style', s.get('name', ''))}", style=th.FAINT)
+        self.query_one("#lobby-join", Static).update(Text.assemble(
+            ("Friends join with\n", th.DIM), (info + "\n", th.ACCENT)))
+        out = Text("\n")
+        for s in c.lobby.get("seats", []):
+            out.append_text(self._seat_row(s, c))
             out.append("\n")
         out.append("\n")
-        out.append("↑↓ move   enter sit   " + ("s start   b bot style   " if c.is_host else "") + "/ chat   esc leave",
-                   style=th.DIM)
         if not c.is_host:
-            out.append("\nwaiting for the host to start", style=th.DIM)
+            out.append("Waiting for the host to start.\n", style=th.DIM)
         if self.status:
-            out.append(f"\n{self.status}", style=th.BAD)
+            out.append(f"{self.status}\n", style=th.BAD)
         self.query_one("#lobby-seats", Static).update(out)
         chat = Text()
+        if self.chat_lines:
+            chat.append("Chat\n", style=f"bold {th.DIM}")
         for ln in self.chat_lines:
             chat.append_text(ln)
             chat.append("\n")
-        self.query_one("#lobby-chat", Static).update(Text("\n") + chat)
+        self.query_one("#lobby-chat", Static).update(chat)
 
     def action_move(self, d: int) -> None:
         self.cursor = (self.cursor + d) % max(1, len(self.ctl.lobby.get("seats", [])) or 1)
@@ -250,11 +274,12 @@ def open_lan(app: PokerApp, kind: str) -> None:
     name0 = cfg.lan_name or "player"
     if kind == "host":
         from tinyfelt.net.server import new_code
-        fields = [("your name", "name", name0), ("mode (6max / hu)", "mode", app.settings.mode),
-                  ("join code", "code", new_code()), ("port", "port", str(cfg.lan_port))]
+        fields = [("Your name", "name", name0), ("Table size: 6max or hu", "mode", app.settings.mode),
+                  ("Join code (friends type this)", "code", new_code()), ("Port", "port", str(cfg.lan_port))]
         title = "Host a LAN game"
     else:
-        fields = [("host address (ip[:port])", "addr", ""), ("your name", "name", name0), ("join code", "code", "")]
+        fields = [("Host address (ip, or ip:port)", "addr", ""), ("Your name", "name", name0),
+                  ("Join code (from the host)", "code", "")]
         title = "Join a LAN game"
 
     def ask(err: str = "") -> None:

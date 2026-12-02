@@ -57,6 +57,35 @@ def visible_ranges(history: dict[str, Any], hero: int) -> dict[int, Range]:
 
 
 @dataclass
+class SeatRange:
+    seat: int
+    position: str
+    acted: bool                       # False: nothing yet in this hand, so the range is the position's usual opening range
+    range: Range
+
+
+def _opening_range(position: str, heads_up: bool) -> Range:
+    from tinyfelt.ranges.charts import preflop_range
+    return preflop_range("BTN" if heads_up or position == "BB" else position, "open")
+
+
+def live_opponents(history: dict[str, Any], hero: int) -> list[SeatRange]:
+    """Every opponent still in the hand: estimated range (hero's cards and the board removed), their position and
+    whether they have acted. A seat that has not acted yet shows its position's usual opening range instead of
+    "every hand". Never exposes hole cards."""
+    eng, tr = _engine_tracker(history)
+    dead = set(eng.board) | set(eng.hole(hero))
+    acted = {a.seat for log in eng.action_log.values() for a in log}
+    out = []
+    for s in eng.live_seats:
+        if s == hero:
+            continue
+        r = tr.range_for(s) if s in acted else _opening_range(eng.positions[s], eng.n == 2) or tr.range_for(s)
+        out.append(SeatRange(s, eng.positions[s], s in acted, remove_cards(r, dead)))
+    return out
+
+
+@dataclass
 class StrategyGrid:
     seat: int
     street: str

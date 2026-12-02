@@ -18,7 +18,7 @@ from tinyfelt.progress.drills import (DrillResult, DrillSpot, generate_spot, gra
 
 from .render import fmt_bb, parse_bb, preset_sizes, table_state
 from . import theme as th
-from .ui import spot_question
+from .ui import keys_line, spot_question
 from .widgets import ActionBar, Preset, TableView
 
 HERO = 0
@@ -83,7 +83,7 @@ class DrillScreen(Screen):
             self.spot = generate_spot(self.spot_key, self.rng.randrange(2**31), self.names)
         except ValueError as e:
             self.error = str(e)
-            self.query_one("#dr-fb", Static).update(Text(f"Cannot build this spot: {e}", style=th.BAD))
+            self.query_one("#dr-fb", Static).update(Text(f"Couldn't set this spot up: {e}", style=th.BAD))
             return
         self.graded = False
         self.query_one("#dr-fb", Static).update("")
@@ -116,11 +116,11 @@ class DrillScreen(Screen):
 
     def _title(self) -> None:
         done = len(self.results)
-        t = Text.assemble(("Drill  ", f"bold {th.ACCENT}"), (spot_question(self.spot_key), th.TEXT),
-                          (f"   {min(done + 1, self.n)}/{self.n}", th.DIM))
+        t = Text.assemble(("Practise  ", f"bold {th.ACCENT}"), (spot_question(self.spot_key), th.TEXT),
+                          (f"   {min(done + 1, self.n)} of {self.n}", th.DIM))
         if self.results:
             sc = score(self.results)
-            t.append(f"   avg loss {sc['avg_ev_loss_bb']:.2f}bb  best {sc['pct_best'] * 100:.0f}%", style=th.DIM)
+            t.append(f"   lost {sc['avg_ev_loss_bb']:.2f} bb a spot · best play {sc['pct_best'] * 100:.0f}%", style=th.DIM)
         self.query_one("#dr-title", Static).update(t)
 
     @work(thread=True, group="drill-prefetch")
@@ -160,21 +160,23 @@ class DrillScreen(Screen):
     def _feedback(self, r: DrillResult, spot: DrillSpot) -> Text:
         out = Text()
         a = r.action
-        out.append(f"You {a['kind']}" + (f" {fmt_bb(a['amount'])}bb" if a["kind"] == "raise" else "") + "   ",
-                   style="bold")
-        out.append("best play" if r.best else f"-{r.ev_loss_bb:.2f}bb", style=th.GOOD if r.best else f"bold {th.BAD}")
+        out.append(f"You {a['kind']}" + (f" {fmt_bb(a['amount'])} bb" if a["kind"] == "raise" else "") + "   ",
+                   style=f"bold {th.TEXT}")
+        out.append("best play" if r.best else f"lost {r.ev_loss_bb:.2f} bb", style=th.GOOD if r.best else f"bold {th.BAD}")
         if r.approximate:
-            out.append("  (approx)", style=th.DIM)
+            out.append("  (estimate)", style=th.DIM)
         out.append("\n")
         d = r.detail
         if r.method == "solver" and "actions" in d:
             mix = "  ".join(f"{n} {m * 100:.0f}%" for n, m in zip(d["actions"], d["mix"]) if m >= 0.005)
-            out.append(f"solver mix  {mix}\n", style=th.TEXT)
+            out.append(f"The solver plays  {mix}\n", style=th.TEXT)
             out.append(f"best {d['best_action']}   yours {d['chosen_action']}\n", style=th.DIM)
         elif "equity" in d:
-            out.append(f"equity {d['equity'] * 100:.0f}% vs {d['required_equity'] * 100:.0f}% needed"
-                       f"  ({'multiway, ' if not spot.hu else ''}approximate)\n", style=th.TEXT)
-        out.append("\nEnter: next" if len(self.results) < self.n else "\nEnter: see score", style=th.DIM)
+            out.append(f"Chance to win {d['equity'] * 100:.0f}%, a call needs {d['required_equity'] * 100:.0f}%"
+                       f"  ({'3+ players, ' if not spot.hu else ''}estimate)\n", style=th.TEXT)
+        out.append("\n")
+        out.append_text(keys_line(("enter", "next spot" if len(self.results) < self.n else "see your score"),
+                                  ("esc", "stop")))
         return out
 
     def _finish(self) -> None:
@@ -182,9 +184,9 @@ class DrillScreen(Screen):
         sc = score(self.results)
         self.query_one("#dr-actions", ActionBar).reset()
         self.query_one("#dr-fb", Static).update(Text.assemble(
-            ("Drill set complete\n", f"bold {th.ACCENT}"),
-            (f"avg EV loss {sc['avg_ev_loss_bb']:.2f}bb   best action {sc['pct_best'] * 100:.0f}%   "
-             f"({int(sc['n'])} spots)\n", th.TEXT), ("Enter / esc: back to progress", th.DIM)))
+            ("Set complete\n", f"bold {th.ACCENT}"),
+            (f"Lost {sc['avg_ev_loss_bb']:.2f} bb a spot on average · best play {sc['pct_best'] * 100:.0f}% of the time"
+             f" · {int(sc['n'])} spots\n\n", th.TEXT)) + keys_line(("enter", "back to progress")))
 
     # ---- keys
     def _has(self, kind: str) -> bool:
