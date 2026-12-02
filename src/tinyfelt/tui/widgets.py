@@ -136,6 +136,8 @@ class ActionBar(Static):
 
 
 class LogPanel(RichLog):
+    can_focus = False          # read-only: never steals the screen's arrow keys (replay prev/next)
+
     def __init__(self, **kw: Any) -> None:
         super().__init__(wrap=True, markup=False, highlight=False, **kw)
 

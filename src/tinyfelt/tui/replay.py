@@ -64,17 +64,18 @@ def decision_text(d: Any, bb: int = 100, current: bool = False) -> Text:
 
 
 class HistoryScreen(Screen):
-    BINDINGS = [Binding("escape", "app.pop_screen", "Back"), Binding("q", "app.pop_screen", "Back", show=False),
-                Binding("v", "session_review", "Session review")]
+    BINDINGS = [Binding("escape", "app.pop_screen", "back"), Binding("q", "app.pop_screen", "back", show=False),
+                Binding("enter", "noop", "replay"), Binding("v", "session_review", "review session")]
 
     def __init__(self, histories: list[dict[str, Any]], **kw: Any) -> None:
         super().__init__(**kw)
         self.hists = histories
 
     def compose(self) -> ComposeResult:
-        yield Static(Text("Hand history", style=f"bold {th.ACCENT}"), classes="title")
+        yield Static(Text("Hands", style=f"bold {th.ACCENT}"), classes="title")
         yield DataTable(id="hist", cursor_type="row", zebra_stripes=False)
-        yield Static(Text("Enter replay  ·  v session review  ·  esc back", style=th.DIM), classes="hint")
+        yield Static("", classes="hint")
+        yield Footer()
 
     def on_mount(self) -> None:
         t = self.query_one(DataTable)
@@ -99,13 +100,17 @@ class HistoryScreen(Screen):
     def action_session_review(self) -> None:
         self.app.open_session_review()
 
+    def action_noop(self) -> None:
+        """Enter is handled by the table (row selected); the binding only labels it in the footer."""
+
 
 class ReplayScreen(Screen):
+    AUTO_FOCUS = ""                    # nothing grabs ← → (the review panel would scroll instead of stepping)
     BINDINGS = [
-        Binding("left", "step(-1)", "Back"), Binding("right", "step(1)", "Forward"),
+        Binding("left", "step(-1)", "prev", priority=True), Binding("right", "step(1)", "next", priority=True),
         Binding("home", "goto(0)", "Start", show=False), Binding("end", "goto(-1)", "End", show=False),
-        Binding("v", "review", "Review hand"), Binding("escape", "app.pop_screen", "Back"),
-        Binding("q", "app.pop_screen", "Back", show=False),
+        Binding("v", "review", "review hand"), Binding("escape", "app.pop_screen", "back"),
+        Binding("q", "app.pop_screen", "back", show=False),
     ]
 
     def __init__(self, hist: dict[str, Any], start_action: int | None = None, **kw: Any) -> None:
@@ -131,6 +136,7 @@ class ReplayScreen(Screen):
         yield Footer()
 
     def on_mount(self) -> None:
+        self.query_one("#rp-review-box").can_focus = False      # keep ← → for stepping, not scrolling
         if self.start_action is not None:
             ai = -1
             for i, e in enumerate(self.events):
@@ -139,7 +145,7 @@ class ReplayScreen(Screen):
                     if ai == self.start_action:
                         self.idx = max(self.first, i - 1)
                         break
-        self.query_one("#rp-review", Static).update(Text("Press v to review your decisions.", style=th.DIM))
+        self.query_one("#rp-review", Static).update(Text("not reviewed yet", style=th.DIM))
         self._draw()
         # reuse an existing review (cached by the app)
         cached = self.app.review_cache.get(id(self.hist)) if hasattr(self.app, "review_cache") else None
@@ -168,7 +174,7 @@ class ReplayScreen(Screen):
         hn = self.hist.get("hand_no", "")
         self.query_one("#rp-title", Static).update(
             Text.assemble((f"Replay · hand {hn}", f"bold {th.ACCENT}"), (f"   step {self.idx - self.first}/{n}", th.DIM),
-                          ("   ← → step", th.DIM)))
+                          ))
         log = self.query_one("#rp-log", LogPanel)
         log.clear()
         for i, e in enumerate(self.events[:self.idx + 1]):
@@ -187,7 +193,7 @@ class ReplayScreen(Screen):
         cur = self.events[self.idx]
         out = Text()
         total = sum(d.ev_loss_bb for d in self.review.decisions)
-        out.append(f"Review · EV loss {total:.2f}bb\n\n", style=f"bold {th.ACCENT}")
+        out.append(f"Review · EV loss −{total:.1f} bb\n\n", style=f"bold {th.ACCENT}")
         if not self.review.decisions:
             out.append("No hero decisions.", style=th.DIM)
         for d in self.review.decisions:
@@ -199,7 +205,7 @@ class ReplayScreen(Screen):
     def action_review(self) -> None:
         if self.review is not None:
             return
-        self.query_one("#rp-review", Static).update(Text("⠶ reviewing (turn/river solver)…", style=th.ACCENT))
+        self.query_one("#rp-review", Static).update(Text("⠶ reviewing…", style=th.ACCENT))
         self._run_review()
 
     @work(thread=True, exclusive=True, group="review")

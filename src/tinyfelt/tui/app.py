@@ -477,6 +477,10 @@ class TableScreen(Screen):
 
 CSS = """
 Screen { background: $t-bg; color: $t-text; }
+* { scrollbar-color: $t-line; scrollbar-color-hover: $t-dim; scrollbar-color-active: $t-accent;
+    scrollbar-background: $t-bg; scrollbar-background-hover: $t-bg; scrollbar-background-active: $t-bg;
+    scrollbar-corner-color: $t-bg; }
+RichLog { background: $t-bg; }
 #head { height: auto; padding: 1 2 0 2; }
 #header { height: 1; width: 1fr; margin-top: 0; }
 #main { padding: 1 2 0 2; }

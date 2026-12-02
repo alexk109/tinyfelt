@@ -469,3 +469,21 @@ def test_bet_chips_never_cover_the_board():
         assert board_rows and not any("30.9" in r for r in board_rows)
         assert any("30.9" in r for r in rows)                             # still shown, beside the seat
     theme.set_theme(theme.DEFAULT_THEME)
+
+
+def test_replay_arrows_step_and_show_in_footer():
+    from tinyfelt.tui.replay import ReplayScreen
+
+    async def run():
+        app = PokerApp(Settings(speed="instant", solver=False), seed=2, save_dir=None, use_solver=False, persist=False)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            app.push_screen(ReplayScreen(_hist()))
+            await pilot.pause(0.2)
+            sc = app.screen
+            shown = {k for k, b in sc.active_bindings.items() if b.binding.show}
+            assert {"left", "right", "v", "escape"} <= shown
+            i = sc.idx
+            await pilot.press("right")
+            assert sc.idx == i + 1
+    asyncio.run(run())

@@ -15,12 +15,18 @@ from textual.worker import get_current_worker
 from tinyfelt.review import review_session
 
 from . import theme as th
-from .render import cards_plain, fmt_bb
+from .render import cards_plain, fmt_bb, hero_result
+from .ui import glossary, result_line, spot_name
 from .replay import ReplayScreen
 
 
+def bb_of(hists: list[dict[str, Any]]) -> int:
+    return hists[0]["config"]["bb"] if hists else 100
+
+
 class SessionReviewScreen(Screen):
-    BINDINGS = [Binding("escape", "app.pop_screen", "Back"), Binding("q", "app.pop_screen", "Back", show=False)]
+    BINDINGS = [Binding("escape", "app.pop_screen", "back"), Binding("q", "app.pop_screen", "back", show=False),
+                Binding("enter", "replay", "replay", priority=True)]
 
     def __init__(self, histories: list[dict[str, Any]], **kw: Any) -> None:
         super().__init__(**kw)
@@ -33,14 +39,14 @@ class SessionReviewScreen(Screen):
         yield ProgressBar(total=max(1, len(self.hists)), show_eta=False, id="sr-progress")
         with VerticalScroll(id="sr-body"):
             yield Static(id="sr-totals")
-            yield Static(Text("Biggest EV losses  (Enter to replay)", style="bold"), classes="sec")
+            yield Static(Text("Costliest decisions", style=f"bold {th.TEXT}"), classes="sec")
             yield DataTable(id="sr-worst", cursor_type="row")
-            yield Static(Text("Preflop deviations from chart", style="bold"), classes="sec")
+            yield Static(Text("Preflop off the chart", style=f"bold {th.TEXT}"), classes="sec")
             yield DataTable(id="sr-pre", cursor_type="row")
-            yield Static(Text("Leaks by spot", style="bold"), classes="sec")
+            yield Static(Text("Leaks", style=f"bold {th.TEXT}"), classes="sec")
             yield DataTable(id="sr-leaks", cursor_type="none")
-            yield Static(Text("Your stats", style="bold"), classes="sec")
             yield Static(id="sr-stats")
+            yield Static(id="sr-terms")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -50,7 +56,7 @@ class SessionReviewScreen(Screen):
                 Text("No hands this session yet. Earlier sessions: Progress, or Review on the home screen.", style=th.DIM))
             self.query_one(ProgressBar).display = False
             return
-        self.query_one("#sr-status", Static).update(Text("⠶ analysing hands (turn/river solver)…", style=th.ACCENT))
+        self.query_one("#sr-status", Static).update(Text(f"⠶ reviewing {len(self.hists)} hands…", style=th.ACCENT))
         self._run()
 
     @work(thread=True, exclusive=True, group="session-review")
@@ -68,36 +74,52 @@ class SessionReviewScreen(Screen):
         self.query_one(ProgressBar).display = False
         self.query_one("#sr-status", Static).display = False
         self.query_one("#sr-body").display = True
+        net = sum(hero_result(h) for h in self.hists) / bb_of(self.hists)
+        lost = r.total_ev_loss_bb
         self.query_one("#sr-totals", Static).update(Text.assemble(
-            (f"{r.hands}", "bold"), " hands   ", (f"{r.decisions}", "bold"), " decisions   EV loss ",
-            (f"{r.total_ev_loss_bb:.2f}bb", "bold " + th.BAD if r.total_ev_loss_bb > 0.5 else "bold " + th.GOOD),
-            (f"   ({r.elapsed_s:.0f}s)", th.DIM)))
-        bb = self.hists[0]["config"]["bb"]
+            ("Result    ", th.DIM), (result_line(r.hands, net), f"bold {th.GOOD if net >= 0 else th.BAD}"),
+            ("\nEV loss   ", th.DIM), (f"−{lost:.1f} bb", f"bold {th.TEXT}"),
+            (f"   {r.decisions} decisions reviewed", th.DIM)))
+        bb = bb_of(self.hists)
         w = self.query_one("#sr-worst", DataTable)
-        w.add_columns("Hand", "St", "Hole", "Board", "Action", "Loss")
+        w.add_columns("Hand", "Street", "Cards", "Board", "You", "Cost")
         for i, d in enumerate(r.worst):
-            self._row(w, d, f"w{i}", f"-{d.ev_loss_bb:.2f}bb", bb)
+            self._row(w, d, f"w{i}", f"−{d.ev_loss_bb:.1f} bb", bb)
         p = self.query_one("#sr-pre", DataTable)
-        p.add_columns("Hand", "St", "Hole", "Board", "Action", "Chart freq")
+        p.add_columns("Hand", "Cards", "You", "Chart plays this")
         for i, d in enumerate(r.worst_preflop):
-            self._row(p, d, f"p{i}", f"{d.detail['freq_of_chosen'] * 100:.0f}%", bb)
+            ha = d.hero_action
+            act = ha["kind"] + (f" {fmt_bb(ha['amount'], bb)}" if ha["kind"] == "raise" else "")
+            p.add_row(str(d.hand_no), cards_plain(d.hole), act, f"{d.detail['freq_of_chosen'] * 100:.0f}% of the time",
+                      key=f"p{i}")
         lk = self.query_one("#sr-leaks", DataTable)
-        lk.add_columns("Spot", "N", "Total", "Avg")
+        lk.add_columns("Spot", "Hands", "EV loss", "Per hand")
         for l in r.leaks[:10]:
-            lk.add_row(l["spot_key"], str(l["count"]), f"{l['total_ev_loss_bb']:.2f}", f"{l['avg_ev_loss_bb']:.2f}")
+            lk.add_row(spot_name(l["spot_key"]), str(l["count"]), f"−{l['total_ev_loss_bb']:.1f} bb",
+                       f"−{l['avg_ev_loss_bb']:.1f} bb")
         st = r.stats.get(0)
         if st:
-            f = lambda x: "-" if x is None else f"{x * 100:.0f}%"
-            self.query_one("#sr-stats", Static).update(
-                f"VPIP {f(st['vpip'])}  PFR {f(st['pfr'])}  3bet {f(st['3bet'])}  "
-                f"AF {'-' if st['af'] is None else format(st['af'], '.1f')}  cbet {f(st['cbet'])}  "
-                f"WTSD {f(st['wtsd'])}  bb/100 {'-' if st['bb_per_100'] is None else format(st['bb_per_100'], '+.0f')}")
+            f = lambda x: "—" if x is None else f"{x * 100:.0f}%"  # noqa: E731
+            self.query_one("#sr-stats", Static).update(Text.assemble(
+                ("\nStyle     ", th.DIM), ("VPIP ", th.DIM), (f(st["vpip"]), th.TEXT), ("   PFR ", th.DIM),
+                (f(st["pfr"]), th.TEXT), ("   3-bet ", th.DIM), (f(st["3bet"]), th.TEXT), ("   AF ", th.DIM),
+                ("—" if st["af"] is None else f"{st['af']:.1f}", th.TEXT), ("   c-bet ", th.DIM), (f(st["cbet"]), th.TEXT),
+                ("   WTSD ", th.DIM), (f(st["wtsd"]), th.TEXT)))
+        self.query_one("#sr-terms", Static).update(Text.assemble(
+            ("\n", ""), ("Terms", f"bold {th.DIM}"), ("\n", "")) + glossary(
+            ["EV loss", "VPIP", "PFR", "3-bet", "AF", "c-bet", "WTSD", "in position", "out of position"]))
         (w if r.worst else p).focus()
 
     def _row(self, t: DataTable, d: Any, key: str, last: str, bb: int) -> None:
         ha = d.hero_action
         act = ha["kind"] + (f" {fmt_bb(ha['amount'], bb)}" if ha["kind"] == "raise" else "")
-        t.add_row(str(d.hand_no), d.street[:3], cards_plain(d.hole), cards_plain(d.board), act, last, key=key)
+        t.add_row(str(d.hand_no), d.street, cards_plain(d.hole), cards_plain(d.board), act, last, key=key)
+
+    def action_replay(self) -> None:
+        for t in self.query(DataTable):
+            if t.has_focus and t.row_count:
+                self.on_data_table_row_selected(DataTable.RowSelected(t, t.cursor_row,
+                                                                      t.coordinate_to_cell_key((t.cursor_row, 0)).row_key))
 
     def on_data_table_row_selected(self, ev: DataTable.RowSelected) -> None:
         k = ev.row_key.value or ""

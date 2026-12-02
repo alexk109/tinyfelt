@@ -112,8 +112,8 @@ class RangeScreen(Screen):
     """loader(emit) runs in a worker thread and calls emit(views) one or more times."""
 
     DEFAULT_CSS = "RangeScreen #rv-body { padding: 1 2; height: 1fr; }"
-    BINDINGS = [Binding("escape", "app.pop_screen", "Back"), Binding("g", "app.pop_screen", "Back", show=False),
-                Binding("q", "app.pop_screen", "Back", show=False),
+    BINDINGS = [Binding("escape", "app.pop_screen", "back"), Binding("g", "app.pop_screen", "back", show=False),
+                Binding("q", "app.pop_screen", "back", show=False),
                 Binding("left", "cycle(-1)", "prev"), Binding("right", "cycle(1)", "next"),
                 Binding("tab", "cycle(1)", show=False)]
 
@@ -163,7 +163,7 @@ class RangeScreen(Screen):
         t = Text()
         t.append(self.heading, style=f"bold {th.ACCENT}")
         if self.views:
-            t.append(f"   {self.cur + 1}/{len(self.views)}   ← → switch   g/esc back\n\n", style=th.DIM)
+            t.append(f"   {self.cur + 1} of {len(self.views)}\n\n", style=th.DIM)
             t.append_text(render_grid(self.views[self.cur]))
         elif self.done:
             t.append("\n\nNothing to show here.", style=th.DIM)
