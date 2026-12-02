@@ -304,7 +304,7 @@ class Spot:
                 out.append(f"duplicate position {p.position}")
             seen.add(p.position)
             if p.stack <= 0:
-                out.append(f"{p.position}: stack must be positive")
+                out.append(f"{p.position}: stack must be positive (in spot text write it after an @, e.g. '{p.position} AhKd @100')")
         cards: list[str] = []
         try:
             b = self.board_cards
