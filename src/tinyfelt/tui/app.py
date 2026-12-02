@@ -99,6 +99,7 @@ class TableScreen(Screen):
         Binding("s", "settings", "settings", show=False), Binding("t", "toggle_sidebar", "sidebar", show=False),
         Binding("w", "who", "who", show=False), Binding("p", "progress", "progress", show=False),
         Binding("m", "menu", "menu"), Binding("question_mark", "help", "keys"),
+        Binding("slash", "chat", show=False), Binding("z", "sit_out", show=False),  # LAN tables only
     ]
 
     def __init__(self) -> None:
@@ -172,6 +173,8 @@ class TableScreen(Screen):
             self._turn_ready(m["legal"])
         elif t == "hand_over":
             self._hand_over(m)
+        elif t == "chat":  # LAN chat / server notices
+            self.query_one("#log", LogPanel).line(Text(f"{m['name']}: {m['text']}" if m["name"] else m["text"], style=DIM))
 
     def _hand_started(self, m: dict[str, Any]) -> None:
         self.events = list(m["events"])
@@ -445,6 +448,17 @@ class TableScreen(Screen):
     def action_help(self) -> None:
         self.app.push_screen(HelpScreen())
 
+    def action_chat(self) -> None:
+        if hasattr(self.ctl, "chat"):
+            from .lobby import ask_chat
+            ask_chat(self.app)
+
+    def action_sit_out(self) -> None:
+        if hasattr(self.ctl, "sit_out"):
+            self.sitting_out = not getattr(self, "sitting_out", False)
+            self.ctl.sit_out(self.sitting_out)
+            self.app.notify("sitting out" if self.sitting_out else "back in", timeout=2)
+
     def action_progress(self) -> None:
         self.app.open_progress()
 
@@ -556,8 +570,11 @@ class PokerApp(App[None]):
         from tinyfelt.engine.hand import load_pokerkit
         threading.Thread(target=load_pokerkit, daemon=True).start()  # overlap the 0.2s import with the splash
         getattr(self.controller, "set_hints", lambda on: None)(self.hints_on)
-        self.push_screen(SplashScreen() if self.splash else (MenuScreen() if self.menu else TableScreen()))
+        self.push_screen(self.first_screen())
         self._start_reviewer()
+
+    def first_screen(self) -> Screen:
+        return SplashScreen() if self.splash else (MenuScreen() if self.menu else TableScreen())
 
     def _start_reviewer(self) -> None:
         """Review earlier sessions' hands in a low-priority thread (never the live session)."""

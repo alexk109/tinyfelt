@@ -44,6 +44,10 @@ DEFAULT_TOML = """\
 # bot_rebuy_pct = 0       # bots rebuy when below this % of the starting stack (0 = only when busted)
 # hero_rebuy_pct = 0      # same for you
 # hero_rebuy = "auto"     # auto | ask (prompt before rebuying)
+# lan_name = ""           # your name at LAN tables
+# lan_port = 7777         # `tinyfelt host` port
+# lan_timer_s = 30        # LAN action timer per decision (auto check/fold on timeout)
+# lan_hold_min = 5        # minutes a disconnected player's seat is held
 """
 
 
@@ -94,6 +98,10 @@ class Config:
     bot_rebuy_pct: float = 0.0
     hero_rebuy_pct: float = 0.0
     hero_rebuy: str = "auto"
+    lan_name: str = ""
+    lan_port: int = 7777
+    lan_timer_s: int = 30
+    lan_hold_min: int = 5
 
     @property
     def stack(self) -> int:

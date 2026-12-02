@@ -30,15 +30,7 @@ class TableController(Protocol):
     def subscribe(self, cb: Callable[[Message], None]) -> None: ...
     def view(self, seat: int) -> dict[str, Any]: ...
     def legal(self, seat: int) -> dict[str, Any] | None: ...
-    def rebuy(self, accept: bool) -> None:
-        """Answer a rebuy_prompt: accept tops the hero up and deals the next hand; decline does nothing."""
-        g = self.game
-        if accept and g.hand_over and not self._busy:
-            for s in g.rebuy_due():
-                if g.seats[s] is None:
-                    g.rebuy(s)
-            self.next_hand()
-
+    def rebuy(self, accept: bool) -> None: ...
     def act(self, seat: int, action: dict[str, Any]) -> None: ...
     def next_hand(self) -> None: ...
     def histories(self) -> list[dict[str, Any]]: ...
@@ -51,6 +43,8 @@ class TableController(Protocol):
     def close(self) -> None: ...
 
 
+
+
 def filter_event(e: dict[str, Any], seat: int) -> dict[str, Any] | None:
     """What `seat` may see: other seats' hole cards and decision info are removed."""
     if e["type"] == "HoleCardsDealt" and e["seat"] != seat:
@@ -189,6 +183,16 @@ class LocalController:
         self._busy = True
         threading.Thread(target=self._run, args=(Action(action["kind"], int(action.get("amount", 0))),),
                          daemon=True).start()
+
+    def rebuy(self, accept: bool) -> None:
+        """Answer a rebuy_prompt: accept tops the hero up and deals the next hand; decline does nothing."""
+        g = self.game
+        if accept and g.hand_over and not self._busy:
+            for s in g.rebuy_due():
+                if g.seats[s] is None:
+                    g.rebuy(s)
+            self.next_hand()
+
 
     def set_hints(self, on: bool) -> None:
         """Tell the controller whether hints are shown (then the hero's solver mix is solved ahead of time)."""
@@ -196,157 +200,6 @@ class LocalController:
         if on and self._prefetch is not None and not self._busy and not self.game.hand_over:
             self._prefetch.cancel()  # re-trigger the current street with hints now on
             self._prefetch.on_step(self.game.engine)
-
-    def close(self) -> None: ...
-
-
-def filter_event(e: dict[str, Any], seat: int) -> dict[str, Any] | None:
-    """What `seat` may see: other seats' hole cards and decision info are removed."""
-    if e["type"] == "HoleCardsDealt" and e["seat"] != seat:
-        return None
-    if e["type"] == "ActionTaken" and e["seat"] != seat and e.get("info"):
-        return {**e, "info": {}}
-    return e
-
-
-class LocalController:
-    """Wraps Game; runs bots (with a delay) in a background thread and publishes events."""
-
-    def __init__(self, settings: Settings, seed: int | None = None, save_dir: str | None = None,
-                 use_solver: bool = True) -> None:
-        """seed None = random deal sequence. save_dir: optional jsonl export (the db store is always used)."""
-        self.solver_path = settings.solver_path or None
-        self.solver_ok = use_solver and solver_available(self.solver_path)
-        if seed is None:
-            seed = secrets.randbelow(2**31)
-        self._settings = settings.copy()
-        self._settings.solver = self._settings.solver and self.solver_ok
-        self._pending: Settings | None = None
-        self.seed = seed
-        self._client = SolverClient(binary=self.solver_path, threads=get_perf(settings.perf).solver_threads,
-                                    max_mb=get_perf(settings.perf).cache_max_mb) if self._settings.solver else None
-        self.game = build_game(self._settings, seed, save_dir, self._client)
-        self._hints_on = False
-        self._prefetch = None
-        if self._client is not None and get_perf(settings.perf).name != "low":
-            from tinyfelt.solver.think import Prefetcher  # think-time solving (tier low: off)
-            self._prefetch = Prefetcher(self._client, lambda: {s: b for s, b in enumerate(self.game.seats) if b},
-                                        hero_seat=HERO, hints_on=lambda: self._hints_on)
-            self.game.on_step = self._prefetch.on_step
-        self._subs: list[Callable[[Message], None]] = []
-        self._events: list[dict[str, Any]] = []   # unfiltered
-        self._busy = False
-        self._thinking: int | None = None
-        self._closed = False
-
-    # ---- protocol
-    def subscribe(self, cb: Callable[[Message], None]) -> None:
-        self._subs.append(cb)
-
-    def capabilities(self) -> dict[str, Any]:
-        return {"solver": self.solver_ok}
-
-    def settings(self) -> dict[str, Any]:
-        s = self._pending or self._settings
-        return {"styles": list(s.styles), "solver": s.solver, "speed": s.speed, **s.table_values}
-
-    def set_settings(self, s: dict[str, Any]) -> None:
-        """Bot styles/solver apply at the next hand; speed immediately."""
-        table = {k: s[k] for k in ("rake_pct", "rake_cap_bb", "no_flop_no_drop", "ante_bb", "straddle",
-                                   "bot_rebuy_pct", "hero_rebuy_pct", "hero_rebuy") if k in s}
-        new = replace(self._pending or self._settings, styles=list(s["styles"]),
-                      solver=bool(s["solver"]) and self.solver_ok, speed=str(s["speed"]), **table)
-        self._pending = new
-        self._settings.speed = new.speed
-
-    def histories(self) -> list[dict[str, Any]]:
-        return list(self.game.histories)
-
-    def store(self) -> Any:
-        """The db Store (None when persistence is off); used by progress/drill screens and the background reviewer."""
-        return self.game.store
-
-    def session_id(self) -> int | None:
-        return self.game.db_session_id
-
-    # ---- learning aids (blocking; call from a worker). Return only derived, seat-safe data.
-    def _snapshot(self) -> dict[str, Any] | None:
-        eng = self.game.engine
-        return None if eng is None else eng.history()
-
-    def hint(self, seat: int, solver: bool = False) -> dict[str, Any] | None:
-        from tinyfelt.coach.hints import add_solver, compute_hint
-        h = self._snapshot()
-        if h is None or seat != HERO:
-            return None
-        client = self._client or (SolverClient(binary=self.solver_path) if self.solver_ok else None)
-        try:
-            hint = compute_hint(h, seat)
-            if hint is not None and solver and client is not None:
-                add_solver(hint, h, seat, client)
-        except Exception:
-            return None
-        return None if hint is None else hint.to_dict()
-
-    def hud(self) -> dict[str, dict[str, Any]]:
-        """Per seat (hero included): name, all-time + session stats and the bot's profile (sidebar table, `w`)."""
-        from tinyfelt.stats.hud import seat_hud
-        g = self.game
-        out = seat_hud(g.store, list(g.histories), g.names)
-        return {str(s): {**v,
-                         "profile": g.seats[s].profile.to_dict() if g.seats[s] else None}
-                for s, v in out.items()}
-
-    def opp_ranges(self, seat: int) -> dict[str, dict[str, float]]:
-        from tinyfelt.coach.rangeview import visible_ranges
-        h = self._snapshot()
-        return {} if h is None else {str(s): r for s, r in visible_ranges(h, seat).items()}
-
-    def view(self, seat: int) -> dict[str, Any]:
-        g = self.game
-        evs = [f for e in self._events if (f := filter_event(e, seat)) is not None]
-        eng = g.engine
-        over = eng is None or eng.is_over
-        return {"hand_no": g.hand_no, "names": g.names, "seat": seat, "events": evs, "over": over,
-                "busy": self._busy, "thinking": self._thinking,
-                "to_act": None if over or self._busy else eng.to_act,
-                "legal": self.legal(seat)}
-
-    def legal(self, seat: int) -> dict[str, Any] | None:
-        eng = self.game.engine
-        if self._busy or eng is None or eng.is_over or eng.to_act != seat or self.game.seats[seat] is not None:
-            return None
-        return asdict(eng.legal())
-
-    def next_hand(self) -> None:
-        if self._busy or not self.game.hand_over:
-            return
-        if self._pending is not None:  # table rules/rebuy settings take effect before the rebuy check
-            self.game.hero_rebuy = self._pending.hero_rebuy
-            self.game.hero_rebuy_pct = self._pending.hero_rebuy_pct
-        if self.game.hero_rebuy_pending():
-            hero = next(s for s in range(self.game.n) if self.game.seats[s] is None)
-            self._emit({"type": "rebuy_prompt", "seat": hero, "stack": self.game.stacks[hero],
-                        "amount": self.game.start_stack - self.game.stacks[hero]})
-            return
-        self._busy = True
-        threading.Thread(target=self._run, args=(None,), daemon=True).start()
-
-    def act(self, seat: int, action: dict[str, Any]) -> None:
-        if self.legal(seat) is None:
-            return
-        self._busy = True
-        threading.Thread(target=self._run, args=(Action(action["kind"], int(action.get("amount", 0))),),
-                         daemon=True).start()
-
-    def set_hints(self, on: bool) -> None:
-        """Tell the controller whether hints are shown (then the hero's solver mix is solved ahead of time)."""
-        self._hints_on = on
-        if on and self._prefetch is not None:
-            self._prefetch.on_step(None if self.game.hand_over else self.game.engine)
-            self._prefetch._state = None  # allow re-trigger for the current street with hints now on
-            if not self.game.hand_over:
-                self._prefetch.on_step(self.game.engine)
 
     def close(self) -> None:
         self._closed = True

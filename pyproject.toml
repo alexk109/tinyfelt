@@ -8,6 +8,7 @@ dependencies = [
     "eval7>=0.1.11",
     "pokerkit>=0.7.8",
     "textual>=8.2.8",
+    "websockets>=17.4",
 ]
 
 [project.scripts]

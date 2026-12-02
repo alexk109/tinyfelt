@@ -15,7 +15,8 @@ TABLE_ACTIONS = {"history": ("history", "h"), "session_review": ("session_review
                  "progress": ("progress", "p"), "who": ("who", "w"), "ranges": ("range_view", "g")}
 PAUSE_ITEMS = [("resume", "resume"), ("history", "hand history"), ("session_review", "review this session"),
                ("progress", "progress · leaks · drills"), ("who", "player stats"), ("ranges", "ranges")]
-ITEMS = [("6max", "6-max"), ("hu", "heads-up"), ("review", "review"), ("settings", "settings"), ("quit", "quit")]
+ITEMS = [("6max", "6-max"), ("hu", "heads-up"), ("host", "host LAN game"), ("join", "join LAN game"),
+         ("review", "review"), ("settings", "settings"), ("quit", "quit")]
 
 
 class MenuScreen(Screen):
@@ -30,7 +31,7 @@ class MenuScreen(Screen):
         """paused: opened from a live table (adds "resume"; Esc/m return to the table)."""
         super().__init__()
         self.paused = paused
-        self.items = (PAUSE_ITEMS + [i for i in ITEMS if i[0] != "review"]) if paused else list(ITEMS)
+        self.items = (PAUSE_ITEMS + [i for i in ITEMS if i[0] not in ("review", "host", "join")]) if paused else list(ITEMS)
         self.cursor = 0
 
     def compose(self) -> ComposeResult:
@@ -81,6 +82,9 @@ class MenuScreen(Screen):
             getattr(target, f"action_{action}")()
         elif k in ("6max", "hu"):
             self.app.start_mode(k)
+        elif k in ("host", "join"):
+            from .lobby import open_lan
+            open_lan(self.app, k)
         elif k == "review":
             self.app.open_last_review()
         elif k == "settings":
