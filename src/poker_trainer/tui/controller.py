@@ -1,0 +1,189 @@
+"""TableController: the only thing the UI talks to. Everything crossing it is JSON-serializable, so a
+RemoteController (websocket) can later implement the same protocol.
+
+Messages delivered to subscribers (dicts, always from the controller's own thread):
+  {"type": "hand_started", "hand_no", "names", "events": [...]}   seat-filtered initial events
+  {"type": "event", "event": {...}}                               one new seat-filtered event
+  {"type": "thinking", "seat": int | None}                        a bot is deciding
+  {"type": "turn", "seat", "legal": {...}}                        it is `seat`'s turn (human)
+  {"type": "hand_over", "net": {seat: chips}, "stats": {...}}
+"""
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import asdict
+from typing import Any, Callable, Protocol
+
+from poker_trainer.engine.hand import Action
+from poker_trainer.solver.client import SolverClient
+from poker_trainer.stats.player_stats import compute_stats
+
+from .driver import (HERO, Settings, apply_settings, bot_step, build_game, event_dicts, human_step,
+                     solver_available)
+
+Message = dict[str, Any]
+
+
+class TableController(Protocol):
+    def subscribe(self, cb: Callable[[Message], None]) -> None: ...
+    def view(self, seat: int) -> dict[str, Any]: ...
+    def legal(self, seat: int) -> dict[str, Any] | None: ...
+    def act(self, seat: int, action: dict[str, Any]) -> None: ...
+    def next_hand(self) -> None: ...
+    def histories(self) -> list[dict[str, Any]]: ...
+    def stats(self) -> dict[str, dict[str, Any]]: ...
+    def settings(self) -> dict[str, Any]: ...
+    def set_settings(self, s: dict[str, Any]) -> None: ...
+    def capabilities(self) -> dict[str, Any]: ...
+    def close(self) -> None: ...
+
+
+def filter_event(e: dict[str, Any], seat: int) -> dict[str, Any] | None:
+    """What `seat` may see: other seats' hole cards and decision info are removed."""
+    if e["type"] == "HoleCardsDealt" and e["seat"] != seat:
+        return None
+    if e["type"] == "ActionTaken" and e["seat"] != seat and e.get("info"):
+        return {**e, "info": {}}
+    return e
+
+
+class LocalController:
+    """Wraps Game; runs bots (with a delay) in a background thread and publishes events."""
+
+    def __init__(self, settings: Settings, seed: int = 1, save_dir: str | None = "hands",
+                 use_solver: bool = True) -> None:
+        self.solver_ok = use_solver and solver_available()
+        self._settings = settings.copy()
+        self._settings.solver = self._settings.solver and self.solver_ok
+        self._pending: Settings | None = None
+        self.seed = seed
+        self._client = SolverClient() if self._settings.solver else None
+        self.game = build_game(self._settings, seed, save_dir, self._client)
+        self._subs: list[Callable[[Message], None]] = []
+        self._events: list[dict[str, Any]] = []   # unfiltered
+        self._busy = False
+        self._thinking: int | None = None
+        self._closed = False
+
+    # ---- protocol
+    def subscribe(self, cb: Callable[[Message], None]) -> None:
+        self._subs.append(cb)
+
+    def capabilities(self) -> dict[str, Any]:
+        return {"solver": self.solver_ok}
+
+    def settings(self) -> dict[str, Any]:
+        s = self._pending or self._settings
+        return {"styles": list(s.styles), "solver": s.solver, "delay": s.delay}
+
+    def set_settings(self, s: dict[str, Any]) -> None:
+        """Bot styles/solver apply at the next hand; delay immediately."""
+        new = Settings(list(s["styles"]), bool(s["solver"]) and self.solver_ok, float(s["delay"]))
+        self._pending = new
+        self._settings.delay = new.delay
+
+    def histories(self) -> list[dict[str, Any]]:
+        return list(self.game.histories)
+
+    def stats(self) -> dict[str, dict[str, Any]]:
+        return {str(k): v for k, v in compute_stats(self.game.histories).items()}
+
+    def view(self, seat: int) -> dict[str, Any]:
+        g = self.game
+        evs = [f for e in self._events if (f := filter_event(e, seat)) is not None]
+        eng = g.engine
+        over = eng is None or eng.is_over
+        return {"hand_no": g.hand_no, "names": g.names, "seat": seat, "events": evs, "over": over,
+                "busy": self._busy, "thinking": self._thinking,
+                "to_act": None if over or self._busy else eng.to_act,
+                "legal": self.legal(seat)}
+
+    def legal(self, seat: int) -> dict[str, Any] | None:
+        eng = self.game.engine
+        if self._busy or eng is None or eng.is_over or eng.to_act != seat or self.game.seats[seat] is not None:
+            return None
+        return asdict(eng.legal())
+
+    def next_hand(self) -> None:
+        if self._busy or not self.game.hand_over:
+            return
+        self._busy = True
+        threading.Thread(target=self._run, args=(None,), daemon=True).start()
+
+    def act(self, seat: int, action: dict[str, Any]) -> None:
+        if self.legal(seat) is None:
+            return
+        self._busy = True
+        threading.Thread(target=self._run, args=(Action(action["kind"], int(action.get("amount", 0))),),
+                         daemon=True).start()
+
+    def close(self) -> None:
+        self._closed = True
+
+    # ---- internals
+    def _emit(self, m: Message) -> None:
+        for cb in self._subs:
+            try:
+                cb(m)
+            except Exception:
+                pass
+
+    def _run(self, hero_action: Action | None) -> None:
+        g = self.game
+        try:
+            if hero_action is None:
+                if self._pending is not None:
+                    apply_settings(g, self._settings, self._pending, self.seed, self._client)
+                    self._settings, self._pending = self._pending, None
+                evs = event_dicts(g.start_hand())
+                self._events = list(evs)
+                self._emit({"type": "hand_started", "hand_no": g.hand_no, "names": g.names,
+                            "events": [f for e in evs if (f := filter_event(e, HERO)) is not None]})
+            else:
+                self._publish(event_dicts(human_step(g, hero_action)))
+            self._bots()
+        finally:
+            self._busy = False
+        if not self._closed:
+            self._finish_turn()
+
+    def _hero_folded(self) -> bool:
+        return any(e["type"] == "ActionTaken" and e["seat"] == HERO and e["kind"] == "fold" for e in self._events)
+
+    def _publish(self, evs: list[dict[str, Any]]) -> None:
+        for i, e in enumerate(evs):
+            if self._closed:
+                return
+            if i and e["type"] in ("StreetDealt", "Showdown"):
+                time.sleep(self._settings.delay * (0.35 if self._hero_folded() else 0.8))
+            self._events.append(e)
+            f = filter_event(e, HERO)
+            if f is not None:
+                self._emit({"type": "event", "event": f})
+
+    def _bots(self) -> None:
+        g = self.game
+        eng = g.engine
+        while not eng.is_over and not self._closed:
+            seat = eng.to_act
+            if g.seats[seat] is None:
+                break
+            self._thinking = seat
+            self._emit({"type": "thinking", "seat": seat})
+            time.sleep(self._settings.delay * (0.35 if self._hero_folded() else 1.0))
+            evs = event_dicts(bot_step(g))
+            self._thinking = None
+            self._emit({"type": "thinking", "seat": None})
+            self._publish(evs)
+
+    def _finish_turn(self) -> None:
+        g = self.game
+        if g.hand_over:
+            h = g.last_history
+            end = next(e for e in reversed(h["events"]) if e["type"] == "HandEnded")
+            net = {str(s): end["final_stacks"][s] - h["config"]["stacks"][s] for s in range(g.n)}
+            self._emit({"type": "hand_over", "net": net, "stats": self.stats()})
+        else:
+            seat = g.engine.to_act
+            self._emit({"type": "turn", "seat": seat, "legal": self.legal(seat)})
