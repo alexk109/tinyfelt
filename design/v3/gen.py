@@ -254,6 +254,10 @@ class Style:
     chip_color: Color | None = None
     pot_label: str = "POT"
     upper: bool = False              # uppercase labels
+    on_accent: Color = "#000000"     # text on an accent fill
+    plate_folded: Color | None = None
+    plate_dim: Color | None = None   # secondary text on a live plate (defaults to dim)
+    log_ink: dict[str, Color] = field(default_factory=dict)  # suit colours on the dark page
     swatches: list[Color] = field(default_factory=list)
 
 
@@ -334,28 +338,24 @@ def legible(c: Color, st: Style) -> Color:
 
 
 def seat_plate(g: Grid, x: int, y: int, w: int, s: Seat, st: Style) -> None:
-    folded = s.folded
-    fg = st.faint if folded else st.plate_text
-    if st.plate and not folded:
-        col = st.accent if s.hero else st.plate
-        pill(g, x, y, w, 2, col)
-        fg = st.paper if s.hero and st.paper != st.accent else fg
-        bgc: Color | None = col
+    """Always a solid plate: text never sits on rim or texture."""
+    if s.folded:
+        col, fg, sub = st.plate_folded or st.plate, st.dim, st.dim
+    elif s.hero:
+        col, fg, sub = st.accent, st.on_accent, st.on_accent
     else:
-        bgc = None
+        col, fg, sub = st.plate, st.plate_text, st.plate_dim or st.dim
+    pill(g, x, y, w, 2, col)
     name = lab(st, s.name)
-    l1 = f"{name} {s.pos}"
-    g.text(x + 2, y, name, fg if not s.hero or st.plate else st.accent, bgc, bold=not folded)
-    g.text(x + 3 + len(name), y, s.pos, st.dim if not (s.hero and st.plate) else fg, bgc)
+    g.text(x + 2, y, name, fg, col, bold=not s.folded)
+    g.text(x + 3 + len(name), y, s.pos, sub, col)
     if s.button:
-        g.ch(x + w - 3, y, "◉", fg if st.plate else st.accent, bgc)
-    stat = "folded" if folded else s.status
-    g.text(x + 2, y + 1, s.stack, fg, bgc, bold=not folded)
-    g.text(x + 2 + len(s.stack), y + 1, " bb", st.dim if not (s.hero and st.plate) else fg, bgc)
+        g.ch(x + w - 3, y, "◉", fg, col)
+    stat = "folded" if s.folded else s.status
+    g.text(x + 2, y + 1, s.stack, fg, col, bold=not s.folded)
+    g.text(x + 2 + len(s.stack), y + 1, " bb", sub, col)
     if stat:
-        g.text(x + w - 2 - len(stat), y + 1, lab(st, stat), fg if (s.hero or folded) else st.dim, bgc,
-               italic=not s.hero)
-    del l1
+        g.text(x + w - 2 - len(stat), y + 1, lab(st, stat), sub, col, italic=not s.hero)
 
 
 def default_buttons(g: Grid, x: int, y: int, st: Style) -> None:
@@ -415,8 +415,9 @@ def scene(st: Style) -> Grid:
             t = f"{st.chip} {s.bet}"
             bxx = TX + centres[i][0] + int(math.copysign(sw / 2 + 2, dx)) - (0 if dx > 0 else len(t))
             byy = TY + centres[i][1]
-            g.ch(bxx, byy, st.chip, st.chip_color or st.accent)
-            g.text(bxx + 2, byy, s.bet, st.text, bold=True)
+            pill(g, bxx - 1, byy, len(t) + 2, 1, st.plate)
+            g.ch(bxx, byy, st.chip, st.chip_color or st.accent, st.plate)
+            g.text(bxx + 2, byy, s.bet, st.plate_text, st.plate, bold=True)
     # action bar
     (st.buttons or default_buttons)(g, 4, 31, st)
     # sidebar log
@@ -430,7 +431,7 @@ def scene(st: Style) -> Grid:
             for part in t[7:].split(" "):
                 if len(part) == 2 and part[1] in "♠♥♦♣":
                     sk = {"♠": "s", "♥": "h", "♦": "d", "♣": "c"}[part[1]]
-                    g.text(x, ly, part, legible(st.ink[sk], st), bold=True)
+                    g.text(x, ly, part, (st.log_ink or st.ink)[sk], bold=True)
                     x += 3
         elif kind == "y":
             g.text(lx, ly, t[:7], st.accent, bold=True)
@@ -445,7 +446,7 @@ def scene(st: Style) -> Grid:
         g.text(lx, 29 + j, n, st.text, bold=True)
         g.text(lx + 6, 29 + j, v, st.dim)
     # footer + header (style chrome may overwrite)
-    g.text(2, 35, "f fold  c call  r raise  h history  v review  s settings  ? help", st.faint)
+    g.text(2, 35, "f fold  c call  r raise  h history  v review  s settings  ? help", st.dim)
     g.text(3, 1, "tinyfelt", st.text, bold=True)
     g.text(14, 1, "hand 42  ·  you +12.5 bb", st.dim)
     if st.chrome:
@@ -473,38 +474,41 @@ def ellipse_layers(g: Grid, cx: float, cy: float, rx: float, ry: float,
 
 
 # ================================================================== the styles
+# Value ladder for every style (dark only): page darkest -> felt dark -> plates -> cards/text brightest.
+# Text tiers: text >= 7:1, dim >= 4.5:1 on every surface it touches; faint is decoration only.
+
 # ---------- A. Arcade felt (Balatro-ish juice: CRT-dark, saturated chips, chunky pixels)
 def a_bg(x: int, py: int) -> Color:
     t = 0.5 + 0.5 * math.sin(0.07 * x + 0.11 * py + 2.2 * math.sin(0.045 * py - 0.03 * x))
-    return dither("#0d1417", "#132128", t * 0.55, x, py)
+    return dither("#0a0f12", "#0f191e", t * 0.55, x, py)
 
 
 def a_table(g: Grid, cx: float, cy: float, rx: float, ry: float) -> None:
-    ellipse_layers(g, cx, cy + 0.6, rx, ry, [(0, lambda x, y, d: "#070b0c")])  # drop shadow
+    ellipse_layers(g, cx, cy + 0.6, rx, ry, [(0, lambda x, y, d: "#050809")])  # drop shadow
     ellipse_layers(g, cx, cy, rx, ry, [
-        (0, lambda x, y, d: "#3c2a22" if y % 2 else "#45312a"),
-        (2, lambda x, y, d: "#1e5a45"),
-        (3, lambda x, y, d: ramp(["#348a68", "#2d7a5c", "#256650"], d, x, y)),
+        (0, lambda x, y, d: "#3a271e" if y % 2 else "#2f1f18"),
+        (2, lambda x, y, d: "#0b2a21"),
+        (3, lambda x, y, d: ramp(["#174d3c", "#144434", "#103a2c"], d, x, y)),
     ])
 
 
 def a_back(x: int, y: int, w: int, h: int) -> Color:
     if x in (0, w - 1) or y in (0, h - 1):
         return "#f3ecdc"
-    return "#ef7d6a" if (x + y) % 3 == 0 or (x - y) % 3 == 0 else "#d1453a"
+    return "#e2675a" if (x + y) % 3 == 0 or (x - y) % 3 == 0 else "#b8352a"
 
 
 def a_buttons(g: Grid, x: int, y: int, st: Style) -> None:
-    items = [("FOLD", "#d1453a", "#f3ecdc", False), ("CALL 4.0", "#2f8ee0", "#f3ecdc", True),
-             ("RAISE", "#f0a73a", "#2a1a10", False)]
+    items = [("FOLD", "#b8352a", "#fff6e6", False), ("CALL 4.0", "#1c64b0", "#ffffff", True),
+             ("RAISE", "#f2b23e", "#1a1208", False)]
     xx = x
     for t, col, fg, sel in items:
         w = len(t) + 6
-        if sel:   # selected button 'pops': lighter, with a shadow row under it
-            g.cfill(xx + 1, y + 1, w - 2, 1, "#070b0c")
-            pill(g, xx, y - 1, w, 2, mix(col, "#ffffff", 0.18))
-            g.text(xx + 3, y - 1, "▲", fg, mix(col, "#ffffff", 0.18))
-            g.text(xx + 3, y, t, fg, mix(col, "#ffffff", 0.18), bold=True)
+        if sel:   # selected button 'pops': lifted one row, with a shadow under it
+            g.cfill(xx + 1, y + 1, w - 2, 1, "#050809")
+            pill(g, xx, y - 1, w, 2, col)
+            g.text(xx + 3, y - 1, "▲", fg, col)
+            g.text(xx + 3, y, t, fg, col, bold=True)
         else:
             pill(g, xx, y, w, 1, col)
             g.text(xx + 3, y, t, fg, col, bold=True)
@@ -513,16 +517,16 @@ def a_buttons(g: Grid, x: int, y: int, st: Style) -> None:
 
 
 def a_chrome(g: Grid, st: Style) -> None:
-    g.cfill(0, 0, W, 2, "#0a1012")
-    pill(g, 2, 0, 12, 2, "#d1453a")
-    g.text(4, 0, "TINY", "#f3ecdc", "#d1453a", bold=True)
-    g.text(4, 1, "FELT", "#f3ecdc", "#d1453a", bold=True)
-    pill(g, 16, 0, 12, 2, "#2f8ee0")
-    g.text(18, 0, "HAND", "#cfe6fb", "#2f8ee0")
-    g.text(18, 1, "42", "#f3ecdc", "#2f8ee0", bold=True)
-    pill(g, 30, 0, 14, 2, "#1b2a30")
-    g.text(32, 0, "SESSION", st.dim, "#1b2a30")
-    g.text(32, 1, "+12.5 bb", "#f0a73a", "#1b2a30", bold=True)
+    g.cfill(0, 0, W, 2, "#070b0d")
+    pill(g, 2, 0, 12, 2, "#b8352a")
+    g.text(4, 0, "TINY", "#fff6e6", "#b8352a", bold=True)
+    g.text(4, 1, "FELT", "#fff6e6", "#b8352a", bold=True)
+    pill(g, 16, 0, 12, 2, "#1c64b0")
+    g.text(18, 0, "HAND", "#ffffff", "#1c64b0")
+    g.text(18, 1, "42", "#ffffff", "#1c64b0", bold=True)
+    pill(g, 30, 0, 14, 2, "#15232a")
+    g.text(32, 0, "SESSION", st.dim, "#15232a")
+    g.text(32, 1, "+12.5 bb", "#f2b23e", "#15232a", bold=True)
 
 
 ARCADE = Style(
@@ -531,35 +535,36 @@ ARCADE = Style(
     "(red fold, blue call, gold raise) carry meaning; 'juice' comes later from motion: counting "
     "numbers, a 1-cell button pop, card slide-ins.",
     a_bg, a_table, "#f3ecdc",
-    {"s": "#25303a", "h": "#d1453a", "d": "#2f7fd0", "c": "#2e8a55"},
-    a_back, "#f3ecdc", "#8fa6a0", "#4b5c59", "#f0a73a",
-    plate="#15242a", plate_text="#f3ecdc", sidebar="#0a1012", rule="#22343a",
-    buttons=a_buttons, chrome=a_chrome, chip="◉", chip_color="#2f8ee0", upper=True,
-    slot="#2a7056",
-    swatches=["#0d1417", "#256650", "#348a68", "#45312a", "#f3ecdc", "#d1453a", "#2f8ee0", "#f0a73a"],
+    {"s": "#1d242c", "h": "#b8352a", "d": "#1c5fae", "c": "#1f6e44"},
+    a_back, "#f6efe0", "#a9bdb7", "#3c4a48", "#f2b23e",
+    plate="#0c1518", plate_text="#f6efe0", sidebar="#070b0d", rule="#22343a",
+    buttons=a_buttons, chrome=a_chrome, chip="◉", chip_color="#5aa9ff", upper=True,
+    slot="#1a5644", on_accent="#1a1208", plate_folded="#0a1013",
+    log_ink={"s": "#f6efe0", "h": "#ff6b5e", "d": "#5aa9ff", "c": "#5fcf8a"},
+    swatches=["#0a0f12", "#103a2c", "#174d3c", "#3a271e", "#f3ecdc", "#b8352a", "#1c64b0", "#f2b23e"],
 )
 
 
-# ---------- B. Marseille (18th-c. woodcut tarot / playing cards, stencil-coloured)
+# ---------- B. Marseille, by candlelight (woodcut tarot / playing cards on a dark oak table)
 def b_bg(x: int, py: int) -> Color:
-    n = noise(x, py, 3)
-    return "#d8c8a3" if n < 0.10 else ("#e9dcbd" if n < 0.97 else "#c9b48a")
+    grain = 0.5 + 0.5 * math.sin(py * 0.9 + math.sin(x * 0.05) * 3)   # wood grain, horizontal
+    return dither("#120e0b", "#18130f", grain * 0.5, x, py)
 
 
 def b_table(g: Grid, cx: float, cy: float, rx: float, ry: float) -> None:
     def felt(x: int, y: int, d: float) -> Color:
-        hatch = (x + y) % 5 == 0 and d > 0.55   # woodcut hatching toward the rim
-        return "#2a4f86" if hatch else "#3a67a6"
+        hatch = (x + y) % 5 == 0 and d > 0.6   # woodcut hatching toward the rim
+        return "#12274a" if hatch else ramp(["#1d3a68", "#19335c", "#152c50"], d, x, y)
     ellipse_layers(g, cx, cy, rx, ry, [
-        (0, lambda x, y, d: "#1d1915"),
-        (1, lambda x, y, d: "#d9a03a" if (x // 2 + y // 2) % 2 else "#c98e2c"),
-        (3, lambda x, y, d: "#1d1915"),
+        (0, lambda x, y, d: "#060504"),
+        (1, lambda x, y, d: "#d9a03a" if (x // 2 + y // 2) % 2 else "#b8822a"),
+        (3, lambda x, y, d: "#060504"),
         (4, felt),
     ])
 
 
 def b_back(x: int, y: int, w: int, h: int) -> Color:
-    return "#c23b22" if (x + y // 2) % 2 else "#d9a03a"
+    return "#b8301c" if (x + y // 2) % 2 else "#d9a03a"
 
 
 def b_buttons(g: Grid, x: int, y: int, st: Style) -> None:
@@ -568,8 +573,8 @@ def b_buttons(g: Grid, x: int, y: int, st: Style) -> None:
         sel = i == 1
         s = f"[ {t} ]"
         if sel:
-            g.text(xx, y, "☞ ", st.accent, bold=True)
-            g.text(xx + 2, y, s, st.paper, st.accent, bold=True)
+            g.text(xx, y, "☞", st.accent, bold=True)
+            g.text(xx + 2, y, s, "#fbf3df", "#a52a17", bold=True)
         else:
             g.text(xx + 2, y, s, st.text)
         xx += len(s) + 6
@@ -577,64 +582,55 @@ def b_buttons(g: Grid, x: int, y: int, st: Style) -> None:
 
 
 def b_chrome(g: Grid, st: Style) -> None:
-    ink = st.text
+    ink = "#b8822a"
     for x in range(1, W - 1):
         g.ch(x, 0, "═", ink)
-        g.ch(x, H - 2, "─", ink)
+        g.ch(x, H - 2, "─", "#4a3c2a")
     g.ch(0, 0, "╔", ink)
     g.ch(W - 1, 0, "╗", ink)
     title = "  ✠  T I N Y F E L T  ✠  "
     g.text(W // 2 - len(title) // 2, 0, title, st.accent, bold=True)
-    g.cells.pop((3, 1), None)
     for x in range(3, 45):
         g.cells.pop((x, 1), None)
     g.text(3, 1, "Hand XLII", st.dim, italic=True)
     g.text(14, 1, "·  up 12½ bb", st.dim, italic=True)
     for y in range(2, 34):
-        g.ch(86, y, "┆", st.faint)
-    g.text(89, 26, "❦", st.accent)
+        g.ch(86, y, "┆", "#4a3c2a")
 
 
 MARSEILLE = Style(
-    "marseille", "Marseille", "Tarot de Marseille (Conver 1760), French woodcut playing cards",
+    "marseille", "Marseille by candlelight", "Tarot de Marseille (Conver 1760), French woodcut playing cards",
     "Woodcut = black outline + flat stencil colour, which is literally what box-drawing on a filled cell "
-    "is. A LIGHT theme: parchment ground, ink text. Hatching via sparse diagonal pixels. Ornaments "
-    "(✠ ❦ ☞) and roman numerals give the period voice for free.",
-    b_bg, b_table, "#f6edd6",
-    {"s": "#1d1915", "h": "#c23b22", "d": "#2a5ea3", "c": "#3d7a37"},
-    b_back, "#1d1915", "#6b5d48", "#a8977a", "#c23b22",
-    plate="#f6edd6", plate_text="#1d1915", sidebar=None, rule="#b9a77f",
-    card_mode="box", card_edge="#1d1915", slot="#335d97",
-    buttons=b_buttons, chrome=b_chrome, chip="⊙", chip_color="#d9a03a",
-    swatches=["#e9dcbd", "#1d1915", "#c23b22", "#d9a03a", "#3a67a6", "#3d7a37", "#f6edd6"],
+    "is. Here the parchment lives only on the cards and plates; the page is dark oak, the cloth is "
+    "Marseille blue with hatching, the rim is the ochre stencil. Ornaments (✠ ☞) and roman numerals "
+    "give the period voice.",
+    b_bg, b_table, "#f4e9cf",
+    {"s": "#1d1915", "h": "#a52a17", "d": "#1f4f8f", "c": "#2f6a2a"},
+    b_back, "#f4e9cf", "#bfae8e", "#4a3c2a", "#e8a53c",
+    plate="#f4e9cf", plate_text="#1d1915", sidebar=None, rule="#4a3c2a",
+    card_mode="box", card_edge="#1d1915", slot="#203f70",
+    buttons=b_buttons, chrome=b_chrome, chip="⊙", chip_color="#b8301c",
+    on_accent="#1d1915", plate_folded="#221b15", plate_dim="#5e4f3a",
+    log_ink={"s": "#f4e9cf", "h": "#f0664a", "d": "#7fa8e8", "c": "#8cc276"},
+    swatches=["#120e0b", "#152c50", "#1d3a68", "#d9a03a", "#f4e9cf", "#1d1915", "#a52a17", "#e8a53c"],
 )
 
 
-# ---------- C. Ukiyo-e (Edo woodblock: Prussian blue, bokashi gradients, vermilion seals)
+# ---------- C. Ukiyo-e nocturne (Hiroshige night scenes: Prussian-blue dark, bokashi sky, vermilion seal)
 def c_bg(x: int, py: int) -> Color:
     t = py / (2 * H)
-    sky = ramp(["#e8c39a", "#eed6b4", "#f0e6d0"], min(1.0, t * 3.2), x, py)  # bokashi: dawn band at top
-    return "#e3d6ba" if noise(x, py, 9) < 0.05 and t > 0.3 else sky
-
-
-def seigaiha(x: int, y: int, base: Color, line: Color) -> Color:
-    """Overlapping-wave scales: rows of half-circles, alternate rows offset."""
-    tw, th = 8, 4
-    row = y // th
-    ox = (tw // 2) if row % 2 else 0
-    lx, ly = (x + ox) % tw, y % th
-    r = math.hypot(lx - tw / 2 + 0.5, (ly - th + 0.5) * 2)
-    return line if abs(r - 3.2) < 0.55 or abs(r - 1.4) < 0.5 else base
+    sky = ramp(["#1b2a45", "#121d33", "#0c1424"], min(1.0, t * 3.0), x, py)  # bokashi: night band at top
+    star = noise(x, py, 9) < 0.006 and t < 0.25
+    return "#c9d2e0" if star else sky
 
 
 def c_table(g: Grid, cx: float, cy: float, rx: float, ry: float) -> None:
     def felt(x: int, y: int, d: float) -> Color:
-        # bokashi: hand-wiped gradient, dark at the rim; plus one soft kasumi (mist) band
-        base = ramp(["#3a73a6", "#2f6596", "#244f7c", "#1c4068"], d, x, y)
-        band = abs((y - 2 * cy) / 2 - (x - cx) * 0.08 - 1.5)
-        return dither(base, "#4a83b4", max(0.0, 0.9 - band * 0.45), x, y) if band < 2 and d < 0.85 else base
+        base = ramp(["#1d4670", "#183c61", "#133252", "#0f2843"], d, x, y)
+        band = abs((y - 2 * cy) / 2 - (x - cx) * 0.08 - 1.5)   # one soft kasumi (mist) band
+        return dither(base, "#22507d", max(0.0, 0.9 - band * 0.45), x, y) if band < 2 and d < 0.85 else base
     ellipse_layers(g, cx, cy, rx, ry, [
-        (0, lambda x, y, d: "#1b2f4a"),
+        (0, lambda x, y, d: "#070c16"),
         (2, felt),
     ])
 
@@ -649,12 +645,12 @@ def c_buttons(g: Grid, x: int, y: int, st: Style) -> None:
     for i, t in enumerate(["fold", "call 4.0", "raise"]):
         sel = i == 1
         if sel:   # the hanko: a vermilion seal stamp
-            g.cfill(xx, y - 1, len(t) + 4, 3, "#c8402a")
-            g.text(xx + 2, y, t, "#f7f0de", "#c8402a", bold=True)
+            g.cfill(xx, y - 1, len(t) + 4, 3, "#b0341f")
+            g.text(xx + 2, y, t, "#fbf3e2", "#b0341f", bold=True)
             xx += len(t) + 7
         else:
             g.text(xx, y, t, st.text)
-            g.text(xx, y + 1, "‾" * len(t), st.faint)
+            g.text(xx, y + 1, "‾" * len(t), st.dim)
             xx += len(t) + 5
     g.text(x, y + 3, "⅓ 5.1   ½ 7.8   ¾ 10.6   pot 19.5   all-in", st.dim)
 
@@ -662,26 +658,28 @@ def c_buttons(g: Grid, x: int, y: int, st: Style) -> None:
 def c_chrome(g: Grid, st: Style) -> None:
     for x in range(3, 50):
         g.cells.pop((x, 1), None)
-    g.cfill(3, 1, 4, 2, "#c8402a")
-    g.text(4, 1, "ti", "#f7f0de", "#c8402a", bold=True)
-    g.text(4, 2, "fe", "#f7f0de", "#c8402a", bold=True)
+    g.cfill(3, 1, 4, 2, "#b0341f")
+    g.text(4, 1, "ti", "#fbf3e2", "#b0341f", bold=True)
+    g.text(4, 2, "fe", "#fbf3e2", "#b0341f", bold=True)
     g.text(9, 1, "tinyfelt", st.text, bold=True)
     g.text(19, 1, "hand 42 · +12.5 bb", st.dim)
     for y in range(3, 34):
-        g.ch(86, y, "│", st.faint)
+        g.ch(86, y, "│", "#26344d")
 
 
 UKIYOE = Style(
-    "ukiyoe", "Ukiyo-e", "Hokusai & Hiroshige woodblock prints (Prussian blue, bokashi sky)",
-    "Woodblock printing is a flat-colour, few-block medium: each colour is one carved block, gradients "
-    "(bokashi) are hand-wiped — a dither ramp is the exact analogue. Pattern (seigaiha waves) as "
-    "texture, and a single vermilion seal as the only accent: the 'stamp' marks your decision.",
-    c_bg, c_table, "#f7f0de",
-    {"s": "#2a2520", "h": "#c8402a", "d": "#1f4670", "c": "#3e6b45"},
-    c_back, "#2a2520", "#7a6d5c", "#b5a78e", "#c8402a",
-    plate="#f7f0de", plate_text="#2a2520", sidebar=None, rule="#cbbd9f",
-    buttons=c_buttons, chrome=c_chrome, chip="◍", chip_color="#c8402a",
-    swatches=["#f0e6d0", "#e8c39a", "#2f6596", "#1f4670", "#1b2f4a", "#2a2520", "#c8402a", "#3e6b45"],
+    "ukiyoe", "Ukiyo-e nocturne", "Hiroshige night prints (Saruwaka-machi, Kinryūzan), Prussian blue",
+    "Woodblock printing is a flat-colour, few-block medium; gradients (bokashi) were hand-wiped onto the "
+    "block — a dither ramp is the exact analogue. Night prints are mostly Prussian blue with washi-white "
+    "highlights and one vermilion seal: the 'stamp' marks your decision.",
+    c_bg, c_table, "#f4ecda",
+    {"s": "#221e1a", "h": "#a8301c", "d": "#1a4170", "c": "#2e5a36"},
+    c_back, "#eef0f4", "#a3b0c4", "#33425c", "#f06a4c",
+    plate="#f4ecda", plate_text="#221e1a", sidebar=None, rule="#26344d",
+    buttons=c_buttons, chrome=c_chrome, chip="◍", chip_color="#b0341f",
+    on_accent="#1a0e0a", plate_folded="#141f33", slot="#16395e", plate_dim="#6a5e4e",
+    log_ink={"s": "#eef0f4", "h": "#ff7a5c", "d": "#7fb0ec", "c": "#86c494"},
+    swatches=["#0c1424", "#1b2a45", "#133252", "#1d4670", "#f4ecda", "#221e1a", "#b0341f", "#e0563c"],
 )
 
 
@@ -694,15 +692,15 @@ def d_bg(x: int, py: int) -> Color:
     ray = int((a + math.pi) / (2 * math.pi) * 36) % 2
     r = math.hypot(x - _DCX, (py - _DCY))
     t = min(1.0, r / 70)
-    return dither("#0f0e0c", "#1a1712", (1 - t) * 0.8, x, py) if ray else "#0f0e0c"
+    return dither("#0b0a08", "#16130e", (1 - t) * 0.8, x, py) if ray else "#0b0a08"
 
 
 def d_table(g: Grid, cx: float, cy: float, rx: float, ry: float) -> None:
     ellipse_layers(g, cx, cy, rx, ry, [
-        (0, lambda x, y, d: "#d4ad55"),
-        (1, lambda x, y, d: "#0f0e0c"),
-        (2, lambda x, y, d: "#8f7337"),
-        (3, lambda x, y, d: ramp(["#175246", "#134338", "#0e342c"], d, x, y)),
+        (0, lambda x, y, d: "#d9b45e"),
+        (1, lambda x, y, d: "#0b0a08"),
+        (2, lambda x, y, d: "#8a6f35"),
+        (3, lambda x, y, d: ramp(["#103d33", "#0d342b", "#0a2a23"], d, x, y)),
     ])
 
 
@@ -718,7 +716,7 @@ def d_buttons(g: Grid, x: int, y: int, st: Style) -> None:
         s = " ".join(t) if len(t) < 6 else t
         if sel:
             g.text(xx, y, "◢", st.accent)
-            g.text(xx + 1, y, f" {s} ", "#0f0e0c", st.accent, bold=True)
+            g.text(xx + 1, y, f" {s} ", st.on_accent, st.accent, bold=True)
             g.text(xx + 3 + len(s), y, "◣", st.accent)
         else:
             g.text(xx + 2, y, s, st.text)
@@ -745,11 +743,13 @@ DECO = Style(
     "chevrons and a dithered sunburst are all native glyph/pixel shapes. Letter-spaced capitals do the "
     "typography that a terminal can't do with fonts.",
     d_bg, d_table, "#f1e9d4",
-    {"s": "#141210", "h": "#9b2d2d", "d": "#2a4c9a", "c": "#1f6a4c"},
-    d_back, "#eee3c6", "#8b7f66", "#4a4234", "#d4ad55",
-    plate="#1a1814", plate_text="#eee3c6", sidebar=None, rule="#3a3222",
-    buttons=d_buttons, chrome=d_chrome, chip="◆", chip_color="#d4ad55", upper=True, slot="#1b5a4c",
-    swatches=["#0f0e0c", "#d4ad55", "#8f7337", "#175246", "#0e342c", "#f1e9d4", "#9b2d2d", "#2a4c9a"],
+    {"s": "#141210", "h": "#8e2424", "d": "#244590", "c": "#1a5e43"},
+    d_back, "#f2e8cc", "#b9ab88", "#4a4234", "#e0bd66",
+    plate="#15130f", plate_text="#f2e8cc", sidebar=None, rule="#3a3222",
+    buttons=d_buttons, chrome=d_chrome, chip="◆", chip_color="#e0bd66", upper=True, slot="#12463a",
+    on_accent="#14110a", plate_folded="#100e0b",
+    log_ink={"s": "#f2e8cc", "h": "#e86a5c", "d": "#7d9de8", "c": "#6cc29a"},
+    swatches=["#0b0a08", "#d9b45e", "#8a6f35", "#103d33", "#0a2a23", "#f1e9d4", "#8e2424", "#244590"],
 )
 
 STYLES = [ARCADE, MARSEILLE, UKIYOE, DECO]
