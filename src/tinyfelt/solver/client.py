@@ -27,7 +27,9 @@ def request_key(request: dict[str, Any]) -> str:
 class SolverClient:
     def __init__(self, binary: str | Path | None = None, timeout_s: float = 20.0,
                  cache_dir: str | Path | None = ".solver_cache", lru_size: int = 256,
-                 threads: int = 0) -> None:
+                 threads: int = 0, max_mb: float = 0) -> None:
+        self.max_mb = max_mb  # on-disk cache limit (LRU by mtime); 0 = unlimited
+        self._writes = 0
         self.threads = threads  # 0 = all cores, else RAYON_NUM_THREADS
         self.binary = str(binary or DEFAULT_BINARY)
         self.timeout_s = timeout_s
@@ -60,6 +62,8 @@ class SolverClient:
             try:
                 if f.exists():
                     hit = json.loads(f.read_text())
+                    from .cache import touch
+                    touch(f)
                     self._remember(key, hit)
             except (OSError, ValueError):
                 hit = None
@@ -145,6 +149,10 @@ class SolverClient:
             try:
                 self.cache_dir.mkdir(parents=True, exist_ok=True)
                 (self.cache_dir / f"{key}.json").write_text(json.dumps(out, separators=(",", ":")))
+                self._writes += 1
+                if self.max_mb > 0 and self._writes % 20 == 1:
+                    from .cache import evict_lru
+                    evict_lru(self.cache_dir, self.max_mb)
             except OSError:
                 pass
         return out

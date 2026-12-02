@@ -24,7 +24,19 @@ PRESOLVE_ITERS = 100
 PRESOLVE_EXPL_PCT = 1.5
 DUMP_DEPTH = 4
 SRP_POT = (400, 700)    # flop pot (chips, 100 = 1bb) range in which the SRP BTN-vs-BB presolve applies
+TBP_POT = (1700, 2600)  # same for the 3-bet pot (BB 3bets ~10bb, BTN calls)
+MEM_BUNDLES = 24       # parsed bundles kept in memory per store
 SPOT = "srp_hu"
+SPOT_3BP = "3bp_hu"
+SPOT_POTS = {SPOT: SRP_POT, SPOT_3BP: TBP_POT}
+
+
+def spot_for_pot(pot: int, eff_stack: int) -> str | None:
+    """Presolved spot family matching a flop-root pot/stack (None = no family applies)."""
+    for name, (lo, hi) in SPOT_POTS.items():
+        if lo <= pot <= hi and eff_stack >= (8000 if name == SPOT else 6500):
+            return name
+    return None
 
 
 # ------------------------------------------------------------------ canonical flops
@@ -56,13 +68,135 @@ def map_combo(combo: str, perm: dict[str, str]) -> str:
 def representative_flops(n: int = 100, seed: int = 7) -> list[str]:
     """n canonical flops spread over the 1755 strategically distinct ones (rank-high, paired, suitedness)
     by deterministic stratified sampling: sorted by (high rank, texture) then every k-th."""
-    seen: dict[str, None] = {}
-    deck = [r + s for r in RANKS for s in SUITS]
-    for a, b, c in itertools.combinations(deck, 3):
-        seen.setdefault(canon_flop([a, b, c])[0], None)
-    flops = sorted(seen, key=lambda f: (-_RI[f[0]], -_RI[f[2]], -_RI[f[4]], f))
+    flops = all_canonical_flops()
     step = len(flops) / n
     return [flops[int(i * step)] for i in range(n)]
+
+
+_ALL: list[str] | None = None
+
+
+def all_canonical_flops() -> list[str]:
+    """All 1755 suit-isomorphic flops (canonical strings), sorted by (high, mid, low rank, string)."""
+    global _ALL
+    if _ALL is None:
+        deck = [r + s for r in RANKS for s in SUITS]
+        seen: dict[str, None] = {}
+        for a, b, c in itertools.combinations(deck, 3):
+            seen.setdefault(canon_flop([a, b, c])[0], None)
+        _ALL = sorted(seen, key=lambda f: (-_RI[f[0]], -_RI[f[2]], -_RI[f[4]], f))
+    return _ALL
+
+
+def texture(canon: str) -> dict[str, Any]:
+    """Texture features of a canonical flop: ranks (12 = A ... 0 = 2), pairedness, suitedness, span."""
+    ranks = [12 - _RI[canon[i]] for i in (0, 2, 4)]
+    ns = len(set(canon[1] + canon[3] + canon[5]))
+    return {"hi": ranks[0], "mid": ranks[1], "lo": ranks[2],
+            "paired": "trips" if ranks[0] == ranks[2] else "pair" if len(set(ranks)) == 2 else "none",
+            "suited": {3: "rainbow", 2: "twotone", 1: "mono"}[ns], "span": ranks[0] - ranks[2]}
+
+
+def _shape(canon: str) -> tuple:
+    """(rank-equality pattern, suit string): flops with equal shape differ only in rank values."""
+    r, s = canon[0::2], canon[1::2]
+    return (r[0] == r[1], r[1] == r[2], s)
+
+
+def priority_order(flops: list[str] | None = None) -> list[str]:
+    """Flops ordered so that any prefix is well spread over the texture-sorted list (golden-ratio sequence):
+    stop presolving whenever and the finished set is still a stratified sample."""
+    flops = flops or all_canonical_flops()
+    n, seen, out, x = len(flops), set(), [], 0.0
+    while len(out) < n:
+        x = (x + 0.6180339887498949) % 1.0
+        i = int(x * n)
+        while i in seen:
+            i = (i + 1) % n
+        seen.add(i)
+        out.append(flops[i])
+    return out
+
+
+def nearest_flop(canon: str, available: set[str] | list[str]) -> tuple[str | None, float]:
+    """Closest available flop with the same shape (pairedness + suit pattern); L1 rank distance with the high
+    card counted double. (None, inf) when no available flop has the shape."""
+    shape = _shape(canon)
+    t = texture(canon)
+    best, bd = None, float("inf")
+    for c in sorted(available):
+        if c == canon:
+            return c, 0.0
+        if _shape(c) != shape:
+            continue
+        u = texture(c)
+        d = 2 * abs(t["hi"] - u["hi"]) + abs(t["mid"] - u["mid"]) + abs(t["lo"] - u["lo"])
+        if d < bd:
+            best, bd = c, d
+    return best, bd
+
+
+_ALL: list[str] | None = None
+
+
+def all_canonical_flops() -> list[str]:
+    """All 1755 suit-isomorphic flops (canonical strings), sorted by (high, mid, low rank, string)."""
+    global _ALL
+    if _ALL is None:
+        deck = [r + s for r in RANKS for s in SUITS]
+        seen: dict[str, None] = {}
+        for a, b, c in itertools.combinations(deck, 3):
+            seen.setdefault(canon_flop([a, b, c])[0], None)
+        _ALL = sorted(seen, key=lambda f: (-_RI[f[0]], -_RI[f[2]], -_RI[f[4]], f))
+    return _ALL
+
+
+def texture(canon: str) -> dict[str, Any]:
+    """Texture features of a canonical flop: ranks (12 = A ... 0 = 2), pairedness, suitedness, span."""
+    ranks = [12 - _RI[canon[i]] for i in (0, 2, 4)]
+    ns = len(set(canon[1] + canon[3] + canon[5]))
+    return {"hi": ranks[0], "mid": ranks[1], "lo": ranks[2],
+            "paired": "trips" if ranks[0] == ranks[2] else "pair" if len(set(ranks)) == 2 else "none",
+            "suited": {3: "rainbow", 2: "twotone", 1: "mono"}[ns], "span": ranks[0] - ranks[2]}
+
+
+def _shape(canon: str) -> tuple:
+    """(rank-equality pattern, suit string): flops with equal shape differ only in rank values."""
+    r, s = canon[0::2], canon[1::2]
+    return (r[0] == r[1], r[1] == r[2], s)
+
+
+def priority_order(flops: list[str] | None = None) -> list[str]:
+    """Flops ordered so that any prefix is well spread over the texture-sorted list (golden-ratio sequence):
+    stop presolving whenever and the finished set is still a stratified sample."""
+    flops = flops or all_canonical_flops()
+    n, seen, out, x = len(flops), set(), [], 0.0
+    while len(out) < n:
+        x = (x + 0.6180339887498949) % 1.0
+        i = int(x * n)
+        while i in seen:
+            i = (i + 1) % n
+        seen.add(i)
+        out.append(flops[i])
+    return out
+
+
+def nearest_flop(canon: str, available: set[str] | list[str]) -> tuple[str | None, float]:
+    """Closest available flop with the same shape (pairedness + suit pattern); L1 rank distance with the high
+    card counted double. (None, inf) when no available flop has the shape."""
+    shape = _shape(canon)
+    t = texture(canon)
+    best, bd = None, float("inf")
+    for c in sorted(available):
+        if c == canon:
+            return c, 0.0
+        if _shape(c) != shape:
+            continue
+        u = texture(c)
+        d = 2 * abs(t["hi"] - u["hi"]) + abs(t["mid"] - u["mid"]) + abs(t["lo"] - u["lo"])
+        if d < bd:
+            best, bd = c, d
+    return best, bd
 
 
 # ------------------------------------------------------------------ request building
@@ -100,37 +234,77 @@ def flop_request(req: dict[str, Any], hero_range: Range, villain_range: Range, h
 
 # ------------------------------------------------------------------ pre-solved store
 class FlopStore:
-    def __init__(self, cache_dir: str | Path | None = ".solver_cache") -> None:
-        self.dir = Path(cache_dir) / "presolved" / SPOT if cache_dir else None
-        self._mem: dict[str, dict[str, Any] | None] = {}
+    """Pre-solved flop bundles on disk: ``<cache>/presolved/<spot>/<canon>.json``. Reads touch the file's mtime
+    (LRU for ``cache_max_mb`` eviction, see solver/cache.py)."""
+
+    def __init__(self, cache_dir: str | Path | None = ".solver_cache", spot: str = SPOT, max_mb: float = 0) -> None:
+        self.spot = spot
+        self.max_mb = max_mb
+        self.root = Path(cache_dir) if cache_dir else None
+        self.dir = self.root / "presolved" / spot if self.root else None
+        self._mem: dict[str, dict[str, Any]] = {}
+        self._avail: set[str] | None = None
 
     def _file(self, canon: str) -> Path | None:
         return self.dir / f"{canon}.json" if self.dir else None
 
     def get(self, canon: str) -> dict[str, Any] | None:
         if canon in self._mem:
+            self._mem[canon] = self._mem.pop(canon)  # LRU order
             return self._mem[canon]
         f = self._file(canon)
-        val = None
         try:
             if f is not None and f.exists():
+                from .cache import touch
                 val = json.loads(f.read_text())
+                touch(f)
+                self._mem[canon] = val
+                while len(self._mem) > MEM_BUNDLES:  # bundles are big once parsed
+                    self._mem.pop(next(iter(self._mem)))
+                return val
         except (OSError, ValueError):
-            val = None
-        self._mem[canon] = val
-        return val
+            pass
+        return None
 
     def has(self, canon: str) -> bool:
         f = self._file(canon)
-        return canon in self._mem and self._mem[canon] is not None or bool(f and f.exists())
+        return canon in self._mem or bool(f and f.exists())
+
+    def available(self, refresh: bool = False) -> set[str]:
+        """Canonical flops stored on disk for this spot (listing cached per store object)."""
+        if self._avail is None or refresh:
+            self._avail = {f.stem for f in self.dir.glob("*.json")} if self.dir and self.dir.exists() else set()
+        return self._avail
+
+    def lookup(self, board: list[str], approx: bool = False
+               ) -> tuple[dict[str, Any], dict[str, str], str, bool] | None:
+        """(bundle, suit map actual->bundle suits, bundle flop, approximate?) for `board`; the nearest stored
+        flop only when `approx`. None if nothing usable."""
+        canon, perm = canon_flop(board)
+        b = self.get(canon)
+        if b is not None:
+            return b, perm, canon, False
+        if not approx:
+            return None
+        near, _ = nearest_flop(canon, self.available())
+        b = self.get(near) if near else None
+        return None if b is None else (b, perm, near, True)
 
     def put(self, canon: str, bundle: dict[str, Any]) -> None:
         f = self._file(canon)
         if f is None:
             return
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps(bundle, separators=(",", ":")))
-        self._mem[canon] = bundle
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(bundle, separators=(",", ":")))
+        tmp.replace(f)  # atomic: a killed presolve never leaves a truncated bundle
+        if self._avail is not None:
+            self._avail.add(canon)
+        if self.max_mb > 0:
+            from .cache import evict_lru
+            if evict_lru(self.root, self.max_mb):
+                self._mem.clear()
+                self._avail = None
 
 
 # ------------------------------------------------------------------ bundle walking
