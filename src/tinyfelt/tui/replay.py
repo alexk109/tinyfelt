@@ -99,7 +99,8 @@ class ReplayScreen(Screen):
     BINDINGS = [
         Binding("left", "step(-1)", "Back"), Binding("right", "step(1)", "Forward"),
         Binding("home", "goto(0)", "Start", show=False), Binding("end", "goto(-1)", "End", show=False),
-        Binding("v", "review", "Review hand"), Binding("escape", "app.pop_screen", "Back"),
+        Binding("v", "review", "Review hand"), Binding("a", "analyze", "Analyze"),
+        Binding("escape", "app.pop_screen", "Back"),
         Binding("q", "app.pop_screen", "Back", show=False),
     ]
 
@@ -190,6 +191,10 @@ class ReplayScreen(Screen):
             out.append_text(decision_text(d, self.bb, is_cur))
             out.append("\n")
         self.query_one("#rp-review", Static).update(out)
+
+    def action_analyze(self) -> None:
+        from .analysis import open_from_replay
+        open_from_replay(self.app, self.hist, self.idx, self.hero)
 
     def action_review(self) -> None:
         if self.review is not None:

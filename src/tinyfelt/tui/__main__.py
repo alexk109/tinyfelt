@@ -32,13 +32,16 @@ def cmd_import(argv: list[str]) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] in ("import", "review", "sim", "bench", "progress", "presolve", "setup", "host", "join"):
+    if argv and argv[0] in ("import", "review", "sim", "bench", "progress", "presolve", "setup", "host", "join", "analyze"):
         cmd, rest = argv[0], argv[1:]
         if cmd == "import":
             return cmd_import(rest)
         if cmd in ("host", "join"):
             from tinyfelt.net import cli
             raise SystemExit((cli.host_main if cmd == "host" else cli.join_main)(rest))
+        if cmd == "analyze":
+            from tinyfelt.analysis.__main__ import main as amain
+            raise SystemExit(amain(rest))
         if cmd == "setup":
             from tinyfelt.setup_cmd import main as setmain
             raise SystemExit(setmain(rest))
@@ -62,7 +65,7 @@ def main(argv: list[str] | None = None) -> None:
     from .app import PokerApp
     cfg = load_config()
     ap = argparse.ArgumentParser(prog="tinyfelt", description="Terminal NLHE trainer. Subcommands: "
-                                 "setup, host, join, import FILES, review [...], sim [...], bench, progress, presolve. Defaults come from ~/.tinyfelt/config.toml.")
+                                 "setup, host, join, analyze, import FILES, review [...], sim [...], bench, progress, presolve. Defaults come from ~/.tinyfelt/config.toml.")
     ap.add_argument("--version", action="version", version=f"tinyfelt {__version__}")
     ap.add_argument("--difficulty", choices=STYLES, help="one difficulty for all bots (default: config / mixed)")
     ap.add_argument("--profiles", help="comma-separated styles for seats 1-5 (difficulties or TAG/LAG/...)")

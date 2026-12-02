@@ -16,7 +16,7 @@ TABLE_ACTIONS = {"history": ("history", "h"), "session_review": ("session_review
 PAUSE_ITEMS = [("resume", "resume"), ("history", "hand history"), ("session_review", "review this session"),
                ("progress", "progress · leaks · drills"), ("who", "player stats"), ("ranges", "ranges")]
 ITEMS = [("6max", "6-max"), ("hu", "heads-up"), ("host", "host LAN game"), ("join", "join LAN game"),
-         ("review", "review"), ("settings", "settings"), ("quit", "quit")]
+         ("review", "review"), ("analysis", "analysis board"), ("settings", "settings"), ("quit", "quit")]
 
 
 class MenuScreen(Screen):
@@ -87,6 +87,8 @@ class MenuScreen(Screen):
             open_lan(self.app, k)
         elif k == "review":
             self.app.open_last_review()
+        elif k == "analysis":
+            self.app.open_analysis()
         elif k == "settings":
             self.app.open_settings()
         else:

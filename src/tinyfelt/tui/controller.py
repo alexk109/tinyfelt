@@ -58,8 +58,9 @@ class LocalController:
     """Wraps Game; runs bots (with a delay) in a background thread and publishes events."""
 
     def __init__(self, settings: Settings, seed: int | None = None, save_dir: str | None = None,
-                 use_solver: bool = True) -> None:
-        """seed None = random deal sequence. save_dir: optional jsonl export (the db store is always used)."""
+                 use_solver: bool = True, game_factory: Callable[[Settings, int, Any], Any] | None = None) -> None:
+        """game_factory(settings, seed, client) builds the Game instead of the default (analysis play-it-out).
+        seed None = random deal sequence. save_dir: optional jsonl export (the db store is always used)."""
         self.solver_path = settings.solver_path or None
         self.solver_ok = use_solver and solver_available(self.solver_path)
         if seed is None:
@@ -70,7 +71,8 @@ class LocalController:
         self.seed = seed
         self._client = SolverClient(binary=self.solver_path, threads=get_perf(settings.perf).solver_threads,
                                     max_mb=get_perf(settings.perf).cache_max_mb) if self._settings.solver else None
-        self.game = build_game(self._settings, seed, save_dir, self._client)
+        self.game = (game_factory(self._settings, seed, self._client) if game_factory
+                     else build_game(self._settings, seed, save_dir, self._client))
         self._hints_on = False
         self._prefetch = None
         if self._client is not None and get_perf(settings.perf).name != "low":

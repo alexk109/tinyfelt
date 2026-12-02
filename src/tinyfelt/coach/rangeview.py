@@ -92,6 +92,11 @@ def strategy_grid(history: dict[str, Any], upto: int | None, client: SolverClien
         cached = client.last_cached
     if out is None:
         return None
+    return grid_from_output(out, seat, eng.street, cached)
+
+
+def grid_from_output(out: dict[str, Any], seat: int | str, street: str, cached: bool = False) -> StrategyGrid:
+    """13x13 [fold, passive, aggressive] grid from a solver output dict (seat may be a position label)."""
     names = out["actions"]
     cat = [_cat(n) for n in names]
     # per class: reach-weighted sum of category mix
@@ -114,4 +119,4 @@ def strategy_grid(history: dict[str, Any], upto: int | None, client: SolverClien
             csum[idx][ci] += w * float(p)
     cats = [[v / wsum[i] for v in csum[i]] if wsum[i] > 0 else [0.0, 0.0, 0.0] for i in range(169)]
     weights = [grid_w[i // 13][i % 13] for i in range(169)]
-    return StrategyGrid(seat, eng.street, names, cats, weights, cached)
+    return StrategyGrid(seat, street, names, cats, weights, cached)

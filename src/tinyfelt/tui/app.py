@@ -617,6 +617,10 @@ class PokerApp(App[None]):
             self.solver_ok = bool(self.controller.capabilities()["solver"])
         self.switch_screen(TableScreen())
 
+    def open_analysis(self) -> None:
+        from .analysis import AnalysisScreen
+        self.push_screen(AnalysisScreen())
+
     def open_last_review(self) -> None:
         """Session review of the most recent stored session that has hands."""
         from tinyfelt.config import load_config

@@ -149,7 +149,7 @@ def test_migration_from_v1(tmp_path):
     c.commit()
     c.close()
     s = Store.open(p)
-    assert s.schema_version() == SCHEMA_VERSION == 2
+    assert s.schema_version() == SCHEMA_VERSION == 3
     assert s.sessions()[0]["label"] == "old"
     assert s.drills() == []
     s.save_drill(1, "k", 2, "AsKd", "2c3d4h", "call", 0.1, True, "solver")

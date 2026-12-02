@@ -54,6 +54,7 @@ class Game:
         self._queued_rebuys: dict[int, int] = {}
         self._recorded: HandEngine | None = None
         self.on_step: Callable[[HandEngine | None], None] | None = None  # called after every action / hand start
+        self.preset: HandEngine | None = None  # engine for the next hand instead of a fresh deal (analysis board)
         for i, b in enumerate(seats):
             if b is not None and b.seed is None:
                 b.reseed(seed * 1009 + i)
@@ -69,6 +70,9 @@ class Game:
     def start_hand(self) -> list[Event]:
         """Rebuy busted seats, rotate the button, deal. Returns the initial events (all hole cards: UI must filter)."""
         assert self.hand_over, "previous hand still running"
+        if self.preset is not None:
+            eng, self.preset = self.preset, None
+            return self.start_from(eng)
         for s in self.rebuy_due(auto=True):
             self.rebuy(s)
         self._hand_rebuys, self._queued_rebuys = self._queued_rebuys, {}
@@ -80,6 +84,19 @@ class Game:
         self.hand_no += 1
         self.notify()
         return list(self.engine.events)
+
+    def start_from(self, eng: HandEngine) -> list[Event]:
+        """Adopt an already-built (possibly mid-hand) engine as the next hand; it must have ``n`` seats."""
+        assert self.hand_over, "previous hand still running"
+        if eng.n != self.n:
+            raise ValueError(f"engine has {eng.n} seats, game has {self.n}")
+        self._hand_rebuys, self._queued_rebuys = self._queued_rebuys, {}
+        self.stacks = list(eng.start_stacks)
+        self.button = eng.button
+        self.engine = eng
+        self.hand_no += 1
+        self.notify()
+        return list(eng.events)
 
     def notify(self) -> None:
         """Tell the observer (think-time prefetcher) that the engine state changed."""

@@ -46,6 +46,12 @@ MIGRATIONS: list[str] = [
         method TEXT, detail_json TEXT NOT NULL DEFAULT '{}');
     CREATE INDEX drills_set ON drills(set_id);
     """,
+    # v3: analysis-board spot library (named spots; spot_json = analysis.spot.Spot.to_dict())
+    """
+    CREATE TABLE spots(
+        id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, spot_json TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+        created_at REAL NOT NULL, updated_at REAL NOT NULL);
+    """,
 ]
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -281,6 +287,31 @@ class Store:
             "method FROM drills ORDER BY id")]
 
     # ---- import
+    # ---- analysis spot library
+    def save_spot(self, name: str, spot: dict[str, Any], notes: str = "") -> int:
+        """Insert or overwrite the spot called `name`; returns its id."""
+        now = time.time()
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO spots(name, spot_json, notes, created_at, updated_at) VALUES(?,?,?,?,?) "
+                "ON CONFLICT(name) DO UPDATE SET spot_json=excluded.spot_json, notes=excluded.notes, "
+                "updated_at=excluded.updated_at", (name, json.dumps(spot), notes, now, now))
+        return int(self.conn.execute("SELECT id FROM spots WHERE name=?", (name,)).fetchone()[0])
+
+    def get_spot(self, name: str) -> dict[str, Any] | None:
+        r = self.conn.execute("SELECT spot_json FROM spots WHERE name=?", (name,)).fetchone()
+        return json.loads(r[0]) if r else None
+
+    def list_spots(self) -> list[dict[str, Any]]:
+        rows = self.conn.execute("SELECT id, name, spot_json, notes, updated_at FROM spots "
+                                 "ORDER BY updated_at DESC, id DESC").fetchall()
+        return [{"id": r["id"], "name": r["name"], "spot": json.loads(r["spot_json"]), "notes": r["notes"],
+                 "updated_at": r["updated_at"]} for r in rows]
+
+    def delete_spot(self, name: str) -> bool:
+        with self.conn:
+            return self.conn.execute("DELETE FROM spots WHERE name=?", (name,)).rowcount > 0
+
     def import_jsonl(self, path: str | Path) -> tuple[int, int]:
         """Import a hands/*.jsonl file as one session (label = file stem; skipped if already imported).
         Returns (session_id, hands_imported)."""
@@ -312,7 +343,8 @@ def _locked(fn):
 
 for _name in ("close", "schema_version", "start_session", "end_session", "sessions", "session_by_label",
               "save_hand", "hand_rows", "save_review", "get_review", "import_jsonl", "get_hand",
-              "review_status", "review_rows", "save_drill", "new_drill_set_id", "drills"):
+              "review_status", "review_rows", "save_drill", "new_drill_set_id", "drills",
+              "save_spot", "get_spot", "list_spots", "delete_spot"):
     _fn = Store.__dict__.get(_name)
     if callable(_fn):
         setattr(Store, _name, _locked(_fn))
