@@ -19,6 +19,11 @@ class Bot:
         self.postflop_hu = postflop_hu  # heads-up postflop solver policy; may return None to fall back
         self.reseed(seed)
 
+    def apply_perf(self, perf: Any) -> None:
+        """Scale equity sampling to the compute tier."""
+        self.post.samples = perf.equity_samples
+        self.post.hi_samples = perf.equity_samples * 2
+
     def reseed(self, seed: int | None) -> None:
         self.seed = seed
         self.rng = random.Random(seed)

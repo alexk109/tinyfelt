@@ -49,20 +49,35 @@ def to_engine_action(kind: str, amt: int, ctx: DecisionContext) -> Action:
 class SolverPolicy:
     def __init__(self, client: SolverClient, profile: Profile | None = None,
                  streets: tuple[str, ...] = ("turn", "river"), flop: bool = False,
-                 seed: int | None = None, iterations: int | None = None) -> None:
+                 seed: int | None = None, iterations: int | None = None, perf: Any = None) -> None:
         self.client = client
         self.profile = profile or Profile()
         self.streets = tuple(streets) + (("flop",) if flop and "flop" not in streets else ())
         self.rng = random.Random(seed)
         self.iterations = iterations
+        from tinyfelt.solver import flop as F
+        self.store = F.FlopStore(client.cache_dir)
+        self.flop_cap, self.flop_iters, self.flop_timeout = F.LIVE_CAP, F.LIVE_ITERS, 8.0
+        self.perf = perf
+        if perf is not None:
+            if not perf.flop:
+                self.streets = tuple(s for s in self.streets if s != 'flop')
+            else:
+                self.flop_cap, self.flop_iters, self.flop_timeout = perf.flop_cap, perf.flop_iters, perf.flop_budget_s
 
     def decide(self, ctx: DecisionContext) -> tuple[Action, dict[str, Any]] | None:
         if ctx.street not in self.streets or ctx.engine is None:
             return None
-        sp = spot_with_meta(ctx.engine, ctx.seat, self.iterations)
+        its = self.iterations or (None if self.perf is None else
+                                 self.perf.turn_iters if ctx.street == 'turn' else self.perf.river_iters)
+        sp = spot_with_meta(ctx.engine, ctx.seat, its)
         if sp is None:
             return None
         req, meta = sp
+        if self.perf is not None and ctx.street != 'flop':
+            req['target_exploitability_pct'] = self.perf.expl_pct
+        if ctx.street == "flop":
+            return self._decide_flop(ctx, req, meta)
         t0 = time.perf_counter()
         out = self.client.solve(req)
         ms = int((time.perf_counter() - t0) * 1000)
@@ -84,6 +99,49 @@ class SolverPolicy:
                 "ev": row.get("ev"), "chosen": names[i], "mapped_path": out.get("mapped_path"),
                 "request_path": req["action_path"], "solve_ms": ms, "cached": cached,
                 "exploitability_pct": out.get("exploitability_pct")}
+        return action, info
+
+
+    def _decide_flop(self, ctx: DecisionContext, req: dict[str, Any], meta: dict[str, Any]
+                     ) -> tuple[Action, dict[str, Any]] | None:
+        """Flop: pre-solved canonical bundle if available, else one reduced live solve whose dumped
+        tree serves every decision of this flop. None (heuristic fallback) on timeout/miss."""
+        from tinyfelt.solver import flop as F
+        t0 = time.perf_counter()
+        canon, perm = F.canon_flop(ctx.board)
+        inv = {v: k for k, v in perm.items()}
+        hole = norm_combo("".join(ctx.hole))
+        chole = F.map_combo(hole, perm)
+        bundle, src = None, "live"
+        if F.SRP_POT[0] <= req["pot"] <= F.SRP_POT[1] and req["eff_stack"] >= 8000:
+            bundle = self.store.get(canon)
+            src = "presolved"
+        row = node = None
+        if bundle is not None:
+            node = F.walk(bundle, req["action_path"])
+            row = node["hands"].get(chole) if node else None
+        if row is None:
+            src, bundle = "live", None
+            hero_oop = meta["hero"] == meta["oop"]
+            vr = meta["villain_range"]
+            lreq = F.flop_request(req, meta["hero_range"], vr, hero_oop, hole,
+                                  cap=self.flop_cap, iters=self.flop_iters)
+            out = self.client.solve(lreq, timeout=self.flop_timeout)
+            if out is None:
+                return None
+            node = F.walk(out, req["action_path"])
+            row = node["hands"].get(hole) if node else None
+            if row is None:
+                return None
+        names = node["actions"]
+        parsed = [parse_action(n) for n in names]
+        probs = [max(0.0, float(p)) for p in row["strategy"]]
+        tilted = tilt_mix(probs, [k for k, _ in parsed], self.profile.tilt)
+        i = self.rng.choices(range(len(names)), weights=tilted)[0]
+        action = to_engine_action(parsed[i][0], parsed[i][1], ctx)
+        info = {"src": "solver", "flop": src, "actions": names, "mix": probs, "tilted_mix": tilted,
+                "chosen": names[i], "request_path": req["action_path"],
+                "solve_ms": int((time.perf_counter() - t0) * 1000), "cached": self.client.last_cached}
         return action, info
 
 

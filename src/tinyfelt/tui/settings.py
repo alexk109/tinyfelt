@@ -10,6 +10,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Static
 
 from tinyfelt.config import CARD_BACKS, THEMES
+from tinyfelt.perf import TIERS
 
 from . import theme as th
 from .driver import SPEEDS, STYLES, Settings
@@ -39,6 +40,7 @@ class SettingsScreen(ModalScreen[Settings | None]):
         self.rows.append(("Card deck", ["4-colour", "2-colour"], 0 if self.s.four_color else 1))
         self.rows.append(("Card back", list(CARD_BACKS),
                           CARD_BACKS.index(self.s.card_back) if self.s.card_back in CARD_BACKS else 0))
+        self.rows.append(("Compute", list(TIERS), TIERS.index(self.s.perf) if self.s.perf in TIERS else 0))
         self.rows.append(("Style", list(THEMES), THEMES.index(self.s.theme) if self.s.theme in THEMES else 0))
 
     def compose(self) -> ComposeResult:
@@ -88,4 +90,4 @@ class SettingsScreen(ModalScreen[Settings | None]):
         styles = [self.value(i) for i in range(n)]
         solver = self.solver_ok and self.value(n) == "on"
         self.dismiss(Settings(styles, solver, self.value(n + 1), self.value(n + 2) == "4-colour", self.value(n + 3),
-                              theme=self.value(n + 4)))
+                              perf=self.value(n + 4), theme=self.value(n + 5)))

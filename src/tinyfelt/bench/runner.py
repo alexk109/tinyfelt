@@ -20,7 +20,7 @@ _CLIENT_KEY: tuple | None = None
 def _worker(task: tuple) -> tuple[int, list[float]]:
     """task = (idx, test, ref, n_seats, seed, start, stop, solver_path or None, cache_dir)."""
     global _CLIENT, _CLIENT_KEY
-    idx, test, ref, n, seed, a, b, solver, cache = task
+    idx, test, ref, n, seed, a, b, solver, cache, flop = task
     client = None
     if solver is not None:
         if _CLIENT is None or _CLIENT_KEY != (solver, cache):
@@ -28,16 +28,18 @@ def _worker(task: tuple) -> tuple[int, list[float]]:
             _CLIENT = SolverClient(binary=solver or None, cache_dir=cache)  # one client per worker process
             _CLIENT_KEY = (solver, cache)
         client = _CLIENT
+        client.bench_flop = flop
     return idx, run_chunk(test, ref, n, seed, range(a, b), client)
 
 
 def run_matches(matches: list[tuple[str, str, int]], deals: int, seed: int = 1, workers: int = 12,
-                solver: str | None = None, cache_dir: str = ".solver_cache", chunk: int = 10) -> list[dict]:
+                solver: str | None = None, cache_dir: str = ".solver_cache", chunk: int = 10,
+                flop: tuple[int, int] | None = None) -> list[dict]:
     """matches: (test_level, ref_level, n_seats). Returns one result dict per match."""
     tasks = []
     for mi, (t, r, n) in enumerate(matches):
         for a in range(0, deals, chunk):
-            tasks.append((mi, t, r, n, seed, a, min(deals, a + chunk), solver, cache_dir))
+            tasks.append((mi, t, r, n, seed, a, min(deals, a + chunk), solver, cache_dir, flop))
     samples: list[list[float]] = [[] for _ in matches]
     with ProcessPoolExecutor(max_workers=workers) as ex:
         for mi, vals in ex.map(_worker, tasks):
@@ -104,6 +106,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--deals", type=int, default=None, help="duplicated deals per match")
     ap.add_argument("--quick", action="store_true", help="small regression run (a few minutes)")
     ap.add_argument("--solver", action="store_true", help="HU turn/river solver on (flop off)")
+    ap.add_argument("--flop", default=None, metavar="CAP,ITERS", help="with --solver: also solve HU flops (reduced tree), e.g. 70,30")
     ap.add_argument("--solver-path", default=None)
     ap.add_argument("--cache-dir", default=".solver_cache")
     ap.add_argument("--workers", type=int, default=12)
@@ -125,10 +128,12 @@ def main(argv: list[str] | None = None) -> None:
         matches = [(a.a, a.b, 6)]
     else:
         matches = [(x, y, 2) for i, x in enumerate(levels) for y in levels[i + 1:]]
+    flop = tuple(int(x) for x in a.flop.split(",")) if (a.flop and a.solver) else None
     t0 = time.time()
-    res = run_matches(matches, ring_deals if a.mode == "ring" else deals, a.seed, a.workers, solver, a.cache_dir)
+    res = run_matches(matches, ring_deals if a.mode == "ring" else deals, a.seed, a.workers, solver, a.cache_dir,
+                      flop=flop)
     if a.mode == "ladder":
-        res += run_matches([(x, a.ref, 6) for x in levels], ring_deals, a.seed, a.workers, solver, a.cache_dir)
+        res += run_matches([(x, a.ref, 6) for x in levels], ring_deals, a.seed, a.workers, solver, a.cache_dir, flop=flop)
     elapsed = time.time() - t0
 
     if a.mode in ("rr", "ladder"):

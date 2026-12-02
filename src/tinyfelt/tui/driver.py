@@ -19,6 +19,7 @@ from tinyfelt.config import DEFAULT_MIX
 # bot speed presets -> seconds between bot actions (always 0 once the hero has folded)
 SPEEDS = {"instant": 0.0, "fast": 0.15, "normal": 0.35, "slow": 0.7}
 N_SEATS = 6
+HU_SEATS = 2
 HERO = 0
 
 
@@ -37,11 +38,13 @@ class Settings:
     bb: int = 100
     solver_path: str = ""
     theme: str = "ukiyo"             # look: arcade | ukiyo | ledger
+    perf: str = "auto"
+    mode: str = "6max"  # 6max | hu
 
     @classmethod
     def from_config(cls, cfg: Any) -> "Settings":
         return cls(cfg.styles, cfg.solver, cfg.speed if cfg.speed in SPEEDS else "normal", cfg.four_color,
-                   cfg.card_back, cfg.stack, cfg.bb, cfg.solver_path, cfg.theme)
+                   cfg.card_back, cfg.stack, cfg.bb, cfg.solver_path, theme=cfg.theme, perf=cfg.perf, mode=cfg.mode)
 
     @property
     def delay(self) -> float:
@@ -58,24 +61,33 @@ def profile_for(style: str):
         return get_profile(style)
 
 
-def make_bot(style: str, seed: int, solver: bool, client: SolverClient | None) -> Bot:
+def make_bot(style: str, seed: int, solver: bool, client: SolverClient | None, perf: str = "auto",
+             flop: bool = False) -> Bot:
+    from tinyfelt.perf import get_perf
+    pf = get_perf(perf)
     prof = profile_for(style)
     if solver:
-        return make_solver_bot(prof, seed, client=client)
-    return Bot(prof, seed)
+        bot = make_solver_bot(prof, seed, client=client, flop=flop, perf=pf)
+    else:
+        bot = Bot(prof, seed)
+    bot.apply_perf(pf)
+    return bot
 
 
 def build_game(settings: Settings, seed: int, save_dir: str | None, client: SolverClient | None) -> Game:
-    seats: list[Bot | None] = [None] + [make_bot(st, seed * 31 + i, settings.solver, client)
-                                        for i, st in enumerate(settings.styles, 1)]
-    return Game(N_SEATS, seats, stack=settings.stack, seed=seed, save_dir=save_dir, bb=settings.bb)
+    hu = settings.mode == "hu"
+    n = HU_SEATS if hu else N_SEATS
+    styles = settings.styles[:1] if hu else settings.styles
+    seats: list[Bot | None] = [None] + [make_bot(st, seed * 31 + i, settings.solver, client, settings.perf, flop=hu)
+                                        for i, st in enumerate(styles, 1)]
+    return Game(n, seats, stack=settings.stack, seed=seed, save_dir=save_dir, bb=settings.bb)
 
 
 def apply_settings(game: Game, old: Settings, new: Settings, seed: int, client: SolverClient | None) -> None:
     """Swap bots whose style / solver flag changed (call between hands)."""
-    for i, st in enumerate(new.styles, 1):
+    for i, st in enumerate(new.styles[:len(game.seats) - 1], 1):
         if st != old.styles[i - 1] or new.solver != old.solver:
-            b = make_bot(st, seed * 31 + i + game.hand_no, new.solver, client)
+            b = make_bot(st, seed * 31 + i + game.hand_no, new.solver, client, new.perf, flop=new.mode == 'hu')
             b.reseed(seed * 1009 + i + game.hand_no)
             game.seats[i] = b
 

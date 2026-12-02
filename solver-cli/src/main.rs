@@ -30,6 +30,47 @@ fn act_str(a: &Action) -> String {
     }
 }
 
+fn node_hands(game: &PostFlopGame) -> Result<(String, Vec<String>, Map<String, Value>), String> {
+    let player = game.current_player();
+    let actions: Vec<String> = game.available_actions().iter().map(act_str).collect();
+    let na = actions.len();
+    let cards = game.private_cards(player).to_vec();
+    let names = holes_to_strings(&cards)?;
+    let nh = cards.len();
+    let strat = game.strategy();
+    let reach = game.weights(player).to_vec();
+    let mut hands = Map::new();
+    for h in 0..nh {
+        if reach[h] <= 0.0 {
+            continue;
+        }
+        let s: Vec<f32> = (0..na).map(|a| ((strat[a * nh + h] * 1000.0).round()) / 1000.0).collect();
+        hands.insert(names[h].clone(), json!({"strategy": s, "weight": reach[h]}));
+    }
+    Ok((if player == 0 { "oop" } else { "ip" }.to_string(), actions, hands))
+}
+
+fn dump_nodes(game: &mut PostFlopGame, hist: &mut Vec<usize>, key: &str, depth: usize, max_depth: usize,
+              out: &mut Map<String, Value>) -> Result<(), String> {
+    game.apply_history(hist);
+    if game.is_terminal_node() || game.is_chance_node() {
+        return Ok(());
+    }
+    let (player, actions, hands) = node_hands(game)?;
+    out.insert(key.to_string(), json!({"player": player, "actions": actions, "hands": hands}));
+    if depth >= max_depth {
+        return Ok(());
+    }
+    for (i, a) in actions.iter().enumerate() {
+        hist.push(i);
+        let k = if key.is_empty() { a.clone() } else { format!("{key}/{a}") };
+        dump_nodes(game, hist, &k, depth + 1, max_depth, out)?;
+        hist.pop();
+        game.apply_history(hist);
+    }
+    Ok(())
+}
+
 fn run(input: &str) -> Result<Value, String> {
     let v: Value = serde_json::from_str(input).map_err(|e| format!("invalid JSON: {e}"))?;
     let gs = |k: &str| v.get(k).and_then(|x| x.as_str()).ok_or(format!("missing string '{k}'"));
@@ -94,6 +135,17 @@ fn run(input: &str) -> Result<Value, String> {
     finalize(&mut game);
     let expl = compute_exploitability(&game);
     let solve_ms = t0.elapsed().as_millis() as u64;
+
+    if v.get("dump_nodes").and_then(|x| x.as_bool()).unwrap_or(false) {
+        let max_depth = v.get("dump_depth").and_then(|x| x.as_u64()).unwrap_or(4) as usize;
+        let mut nodes = Map::new();
+        game.back_to_root();
+        dump_nodes(&mut game, &mut vec![], "", 0, max_depth, &mut nodes)?;
+        return Ok(json!({
+            "ok": true, "nodes": nodes, "exploitability": expl,
+            "exploitability_pct": expl / pot as f32 * 100.0, "iterations": iters, "solve_ms": solve_ms,
+        }));
+    }
 
     // walk path
     game.back_to_root();

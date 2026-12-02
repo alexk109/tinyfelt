@@ -204,7 +204,7 @@ def test_themes_switch_and_render():
     keys = set(theme.THEMES["ukiyo"])
     assert all(set(t) == keys for t in theme.THEMES.values())          # every look defines every token
     assert set(theme.LOOKS) == set(theme.THEMES) and theme.DEFAULT_THEME in theme.THEMES
-    st = table_state(_hist()["events"], hero=0)                          # full hand: hole cards + board dealt
+    st = table_state(_hist()["events"], hero=0)
     try:
         for name in theme.THEME_NAMES:
             assert theme.set_theme(name) == name
@@ -217,7 +217,7 @@ def test_themes_switch_and_render():
             bgs = {c[1].bgcolor.name for row in cv.rows for c in row if isinstance(c[1], Style) and c[1].bgcolor}
             rims = {theme.TOKENS[tok] for _, tok in theme.LOOK.rim}
             assert rims <= bgs and (theme.TOKENS["felt"] in bgs)             # ledger: no rim, felt is the page
-            assert theme.TOKENS["card"] in bgs                               # filled card faces
+            assert theme.TOKENS["slot"] in bgs                               # filled (empty) board slots
         assert theme.set_theme("nope") == theme.DEFAULT_THEME
     finally:
         theme.set_theme(theme.DEFAULT_THEME)
@@ -240,7 +240,7 @@ def test_live_theme_switch_and_settings_row():
             got = []
             sc = SettingsScreen(Settings(solver=False, theme="ledger"), False)
             await app.push_screen(sc, got.append)
-            await pilot.press(*["down"] * 9, "right", "enter")             # last row = Style, ledger -> arcade
+            await pilot.press(*["down"] * 10, "right", "enter")            # last row = Style, ledger -> arcade
             await pilot.pause()
         assert got[0].theme == "arcade"
     try:

@@ -10,6 +10,12 @@ from .range import Range, parse
 CHART_DIR = Path(__file__).parent / "charts"
 POSITIONS = ["UTG", "HJ", "CO", "BTN", "SB", "BB"]
 DEFAULT_CHART = "6max_100bb"
+HU_CHART = "hu_100bb"
+
+
+def chart_for(n_players: int) -> str:
+    """Chart name by table size (heads-up has its own charts)."""
+    return HU_CHART if n_players == 2 else DEFAULT_CHART
 
 _ACTIONS = {"open": "open", "vs_open": "3bet", "vs_3bet": "4bet", "vs_4bet": "5bet"}
 _ALIASES = {"raise": None, "open": None}  # 'raise' resolves to the scenario's aggressive action
@@ -41,13 +47,14 @@ def _nearest(keys: list[str], target: str) -> str | None:
 
 
 def preflop_range(position: str, scenario: str, opener: str | None = None, threebettor: str | None = None,
-                  action: str | None = None, chart: str = DEFAULT_CHART) -> Range:
+                  action: str | None = None, chart: str = DEFAULT_CHART, size: str | None = None) -> Range:
     """Look up a chart range.
 
     scenario 'open': position opens (action 'open'/'raise').
     'vs_open': hero=position facing opener; action '3bet' | 'call'.
     'vs_3bet': hero=position (the opener) facing threebettor; action '4bet' | 'call'.
     'vs_4bet': action '5bet' | 'call'.
+    `size` (e.g. 'big') prefers a ``<hero>_vs_<villain>_<size>`` entry.
     Missing keys fall back to the nearest position, else an empty range.
     """
     data = load_chart(chart).get(scenario, {})
@@ -58,7 +65,7 @@ def preflop_range(position: str, scenario: str, opener: str | None = None, three
         s = data.get(k) if k else None
     elif scenario in ("vs_open", "vs_3bet"):
         villain = opener if scenario == "vs_open" else threebettor
-        entry = data.get(f"{position}_vs_{villain}")
+        entry = (data.get(f"{position}_vs_{villain}_{size}") if size else None) or data.get(f"{position}_vs_{villain}")
         if entry is None and villain:
             pairs = [(h, v) for h, v in (key.split("_vs_", 1) for key in data)]
             same_hero = [v for h, v in pairs if h == position]
@@ -73,7 +80,7 @@ def preflop_range(position: str, scenario: str, opener: str | None = None, three
                         entry = data[f"{nh}_vs_{nv}"]
         s = (entry or {}).get(action)
     elif scenario == "vs_4bet":
-        entry = data.get("any") or next(iter(data.values()), None)
+        entry = data.get(position) or data.get("any") or next(iter(data.values()), None)
         s = (entry or {}).get(action)
     else:
         s = None

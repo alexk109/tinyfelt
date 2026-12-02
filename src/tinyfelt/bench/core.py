@@ -26,7 +26,11 @@ def make_bot(level: str, seed: int, solver_client: Any = None) -> Bot:
     prof = level_profile(level)
     if solver_client is not None:
         from tinyfelt.bots.solver_policy import make_solver_bot
-        return make_solver_bot(prof, seed, client=solver_client)
+        flop = getattr(solver_client, "bench_flop", None)  # None = off, else (cap, iters)
+        bot = make_solver_bot(prof, seed, client=solver_client, flop=flop is not None)
+        if flop is not None:
+            bot.postflop_hu.flop_cap, bot.postflop_hu.flop_iters = flop
+        return bot
     return Bot(prof, seed)
 
 

@@ -6,6 +6,8 @@ import json
 import logging
 import subprocess
 import threading
+from concurrent.futures import Future
+from concurrent.futures import TimeoutError as FutureTimeout
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any
@@ -14,7 +16,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_BINARY = Path(__file__).resolve().parents[3] / "solver-cli" / "target" / "release" / "solver-cli"
 _KEY_FIELDS = ("board", "oop_range", "ip_range", "pot", "eff_stack", "sizes", "action_path",
-               "max_iterations", "target_exploitability_pct")
+               "max_iterations", "target_exploitability_pct", "dump_nodes", "dump_depth")
 
 
 def request_key(request: dict[str, Any]) -> str:
@@ -24,7 +26,9 @@ def request_key(request: dict[str, Any]) -> str:
 
 class SolverClient:
     def __init__(self, binary: str | Path | None = None, timeout_s: float = 20.0,
-                 cache_dir: str | Path | None = ".solver_cache", lru_size: int = 256) -> None:
+                 cache_dir: str | Path | None = ".solver_cache", lru_size: int = 256,
+                 threads: int = 0) -> None:
+        self.threads = threads  # 0 = all cores, else RAYON_NUM_THREADS
         self.binary = str(binary or DEFAULT_BINARY)
         self.timeout_s = timeout_s
         self.cache_dir = Path(cache_dir) if cache_dir else None
@@ -32,6 +36,7 @@ class SolverClient:
         self._lru: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._lock = threading.Lock()
         self.last_cached = False
+        self._inflight: dict[str, Future] = {}
         self.stats = {"hits": 0, "misses": 0, "timeouts": 0, "errors": 0}
 
     def _remember(self, key: str, val: dict[str, Any]) -> None:
@@ -41,10 +46,11 @@ class SolverClient:
             while len(self._lru) > self.lru_size:
                 self._lru.popitem(last=False)
 
-    def solve(self, request: dict[str, Any]) -> dict[str, Any] | None:
-        """Return the solver JSON output, or None on timeout/error. Sets ``last_cached``."""
-        key = request_key(request)
-        self.last_cached = False
+    def peek(self, request: dict[str, Any]) -> dict[str, Any] | None:
+        """Cached solver output for `request` (memory or disk), or None; never launches the solver."""
+        return self._lookup(request_key(request))
+
+    def _lookup(self, key: str) -> dict[str, Any] | None:
         with self._lock:
             hit = self._lru.get(key)
             if hit is not None:
@@ -57,17 +63,70 @@ class SolverClient:
                     self._remember(key, hit)
             except (OSError, ValueError):
                 hit = None
+        return hit
+
+    def prefetch(self, request: dict[str, Any], timeout: float | None = None) -> None:
+        """Start solving `request` in a background thread (no-op if cached or already running);
+        a later ``solve`` of the same request waits for it instead of starting a second solve."""
+        key = request_key(request)
+        with self._lock:
+            if key in self._inflight:
+                return
+            if key in self._lru:
+                return
+            fut: Future = Future()
+            self._inflight[key] = fut
+        if self._lookup(key) is not None:
+            with self._lock:
+                self._inflight.pop(key, None)
+            fut.set_result(None)
+            return
+
+        def work() -> None:
+            try:
+                fut.set_result(self._compute(key, request, timeout or self.timeout_s))
+            except Exception as e:  # never leave waiters hanging
+                fut.set_exception(e)
+            finally:
+                with self._lock:
+                    self._inflight.pop(key, None)
+        threading.Thread(target=work, daemon=True).start()
+
+    def solve(self, request: dict[str, Any], timeout: float | None = None) -> dict[str, Any] | None:
+        """Return the solver JSON output, or None on timeout/error. Sets ``last_cached``.
+        `timeout` overrides the client default (also bounds the wait for a prefetch)."""
+        key = request_key(request)
+        self.last_cached = False
+        with self._lock:
+            fut = self._inflight.get(key)
+        if fut is not None:
+            try:
+                out = fut.result(timeout or self.timeout_s)
+            except (FutureTimeout, Exception):
+                return None
+            if out is not None:
+                return out
+        hit = self._lookup(key)
         if hit is not None:
             self.stats["hits"] += 1
             self.last_cached = True
             return hit
+        return self._compute(key, request, timeout or self.timeout_s)
+
+    def _env(self) -> dict[str, str] | None:
+        if self.threads <= 0:
+            return None
+        import os
+        return {**os.environ, "RAYON_NUM_THREADS": str(self.threads)}
+
+    def _compute(self, key: str, request: dict[str, Any], timeout_s: float) -> dict[str, Any] | None:
         self.stats["misses"] += 1
         try:
             proc = subprocess.run([self.binary], input=json.dumps(request, separators=(",", ":")),
-                                  capture_output=True, text=True, timeout=self.timeout_s)
+                                  capture_output=True, text=True, timeout=timeout_s, env=self._env())
         except subprocess.TimeoutExpired:  # run() kills the child on timeout
             self.stats["timeouts"] += 1
-            log.warning("solver timeout after %.1fs (board=%s)", self.timeout_s, request.get("board"))
+            log.warning("solver timeout after %.1fs (board=%s)", timeout_s, request.get("board"))
             return None
         except OSError as e:
             self.stats["errors"] += 1

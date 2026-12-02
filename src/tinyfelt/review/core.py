@@ -173,12 +173,11 @@ def _map_action(names: list[str], act: Action, pot: int, to_call: int) -> tuple[
     return i, dist / max(1, pot)
 
 
-def _review_postflop(eng: HandEngine, seat: int, act: Action, base: dict[str, Any],
-                     client: SolverClient | None, solve: bool) -> DecisionReview:
+def postflop_spot_key(eng: HandEngine, seat: int) -> tuple[str, bool, int]:
+    """(spot_key, heads_up, to_call) for ``seat`` to act postflop: ``street|potType|IP/OOP|facing[|MW]``."""
     pf = classify_preflop(eng.action_log["preflop"], seat, eng.positions)
     live = eng.live_seats
     hu = len(live) == 2
-    n_raises = pf["n_raises"]
     ip = all(_ip_rank(eng, seat) > _ip_rank(eng, o) for o in live if o != seat)
     to_call = eng.legal().call_amount
     st_acts = eng.action_log[eng.street]
@@ -188,7 +187,13 @@ def _review_postflop(eng: HandEngine, seat: int, act: Action, base: dict[str, An
         facing = "facing_check"
     else:
         facing = "first_to_act"
-    key = "|".join([eng.street, _pot_type(n_raises), "IP" if ip else "OOP", facing]) + ("" if hu else "|MW")
+    key = "|".join([eng.street, _pot_type(pf["n_raises"]), "IP" if ip else "OOP", facing]) + ("" if hu else "|MW")
+    return key, hu, to_call
+
+
+def _review_postflop(eng: HandEngine, seat: int, act: Action, base: dict[str, Any],
+                     client: SolverClient | None, solve: bool) -> DecisionReview:
+    key, hu, to_call = postflop_spot_key(eng, seat)
     d = DecisionReview(**base, spot_key=key, method="solver")
     if not hu:
         return _equity_review(eng, seat, act, d, "multiway")
@@ -237,7 +242,8 @@ def _ip_rank(eng: HandEngine, seat: int) -> int:
 
 # ---------------- hand / session
 def review_hand(history: dict[str, Any], hero_seat: int, client: SolverClient | None = None,
-                solve_flop: bool = True, timeout_s: float = 60, hand_index: int = 0) -> HandReview:
+                solve_flop: bool = True, timeout_s: float = 60, hand_index: int = 0,
+                only_index: int | None = None) -> HandReview:
     c = history["config"]
     eng = HandEngine(c["stacks"], c["button"], history["seed"], c["sb"], c["bb"], c["names"], c.get("deck"))
     if client is not None:
@@ -249,7 +255,7 @@ def review_hand(history: dict[str, Any], hero_seat: int, client: SolverClient | 
             continue
         ai += 1
         act = Action(e["kind"], e["amount"] if e["kind"] == "raise" else 0)
-        if e["seat"] == hero_seat and not eng.is_over:
+        if e["seat"] == hero_seat and not eng.is_over and (only_index is None or ai == only_index):
             lg = eng.legal()
             base = {"hand_no": history.get("hand_no"), "hand_index": hand_index, "seat": hero_seat,
                     "street": eng.street, "action_index": ai, "board": eng.board, "hole": eng.hole(hero_seat),

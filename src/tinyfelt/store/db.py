@@ -38,6 +38,14 @@ MIGRATIONS: list[str] = [
         ev_loss_bb REAL, created_at REAL NOT NULL, reviewer_version TEXT NOT NULL DEFAULT '',
         hero_seat INTEGER NOT NULL DEFAULT -1, PRIMARY KEY(hand_id, hero_seat));
     """,
+    # v2: drill results (one row per answered drill spot; set_id groups a drill set)
+    """
+    CREATE TABLE drills(
+        id INTEGER PRIMARY KEY, set_id INTEGER NOT NULL, created_at REAL NOT NULL, spot_key TEXT NOT NULL,
+        n_players INTEGER, hole TEXT, board TEXT, hero_action TEXT, ev_loss_bb REAL, best INTEGER,
+        method TEXT, detail_json TEXT NOT NULL DEFAULT '{}');
+    CREATE INDEX drills_set ON drills(set_id);
+    """,
 ]
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -201,6 +209,14 @@ class Store:
             args = (session_id,)
         return [dict(r) for r in self.conn.execute(q + " ORDER BY id", args)]
 
+    def get_hand(self, hand_id: int) -> dict[str, Any] | None:
+        r = self.conn.execute("SELECT history_json FROM hands WHERE id=?", (hand_id,)).fetchone()
+        if r is None:
+            return None
+        h = json.loads(r["history_json"])
+        h["db_id"] = hand_id
+        return h
+
     # ---- reviews
     def save_review(self, hand_id: int, review: dict[str, Any], ev_loss_bb: float | None = None,
                     reviewer_version: str = "", hero_seat: int = -1) -> None:
@@ -217,6 +233,52 @@ class Store:
         if r is None or (reviewer_version is not None and r["reviewer_version"] != reviewer_version):
             return None
         return json.loads(r["review_json"])
+
+    def review_status(self, hero_only: bool = True, exclude_session: int | None = None) -> dict[str, list[int]]:
+        """Hand ids by review state: ``todo`` (no review), ``flop`` (reviewed without flop solves)."""
+        q = ("SELECT h.id, r.reviewer_version AS rv FROM hands h LEFT JOIN reviews r "
+             "ON r.hand_id=h.id AND r.hero_seat=h.hero_seat WHERE h.hero_seat IS NOT NULL")
+        args: tuple = ()
+        if exclude_session is not None:
+            q += " AND h.session_id<>?"
+            args = (exclude_session,)
+        todo, flop = [], []
+        for r in self.conn.execute(q + " ORDER BY h.id DESC", args):
+            if r["rv"] is None:
+                todo.append(r["id"])
+            elif r["rv"].endswith(":nf"):
+                flop.append(r["id"])
+        return {"todo": todo, "flop": flop}
+
+    def review_rows(self, since: float | None = None) -> list[dict[str, Any]]:
+        """Cached reviews joined with hand columns, chronological (review_json still serialised)."""
+        q = ("SELECT r.hand_id, r.review_json, r.ev_loss_bb, h.started_at, h.hero_seat, h.n_players, h.session_id "
+             "FROM reviews r JOIN hands h ON h.id=r.hand_id WHERE r.hero_seat=h.hero_seat")
+        args: tuple = ()
+        if since is not None:
+            q += " AND h.started_at>=?"
+            args = (since,)
+        return [dict(r) for r in self.conn.execute(q + " ORDER BY h.started_at, h.id", args)]
+
+    # ---- drills
+    def save_drill(self, set_id: int, spot_key: str, n_players: int, hole: str, board: str, hero_action: str,
+                   ev_loss_bb: float, best: bool, method: str, detail: dict[str, Any] | None = None) -> int:
+        with self.conn:
+            cur = self.conn.execute(
+                "INSERT INTO drills(set_id, created_at, spot_key, n_players, hole, board, hero_action, ev_loss_bb, "
+                "best, method, detail_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (set_id, time.time(), spot_key, n_players, hole, board, hero_action, ev_loss_bb, int(best),
+                 method, json.dumps(detail or {})))
+        return int(cur.lastrowid)
+
+    def new_drill_set_id(self) -> int:
+        r = self.conn.execute("SELECT COALESCE(MAX(set_id), 0) FROM drills").fetchone()
+        return int(r[0]) + 1
+
+    def drills(self) -> list[dict[str, Any]]:
+        return [dict(r) for r in self.conn.execute(
+            "SELECT id, set_id, created_at, spot_key, n_players, hole, board, hero_action, ev_loss_bb, best, "
+            "method FROM drills ORDER BY id")]
 
     # ---- import
     def import_jsonl(self, path: str | Path) -> tuple[int, int]:
@@ -249,7 +311,8 @@ def _locked(fn):
 
 
 for _name in ("close", "schema_version", "start_session", "end_session", "sessions", "session_by_label",
-              "save_hand", "hand_rows", "save_review", "get_review", "import_jsonl"):
+              "save_hand", "hand_rows", "save_review", "get_review", "import_jsonl", "get_hand",
+              "review_status", "review_rows", "save_drill", "new_drill_set_id", "drills"):
     _fn = Store.__dict__.get(_name)
     if callable(_fn):
         setattr(Store, _name, _locked(_fn))
