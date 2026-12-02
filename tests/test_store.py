@@ -73,9 +73,14 @@ def test_import_jsonl(tmp_path):
 
 
 def test_game_default_store_uses_config_home():
-    g = Game(2, [Bot(Profile(name="a")), Bot(Profile(name="b"))], seed=1)
+    from tinyfelt.engine.hand import Action
+    g = Game(2, [None, Bot(Profile(name="b"))], seed=1)  # needs a human seat: bot-only games don't save
     g.start_hand()
     g.advance()
+    while not g.hand_over:
+        lg = g.engine.legal()
+        g.human_act(Action("check") if lg.can_check else Action("fold"))
+        g.advance()
     g.close()
     s = Store.open(load_config().resolved_db_path)
     assert len(list(s.iter_hands())) == 1
