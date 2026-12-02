@@ -31,13 +31,16 @@ def cmd_import(argv: list[str]) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] in ("import", "review", "sim", "bench"):
+    if argv and argv[0] in ("import", "review", "sim", "bench", "presolve"):
         cmd, rest = argv[0], argv[1:]
         if cmd == "import":
             return cmd_import(rest)
         if cmd == "review":
             from tinyfelt.review.__main__ import main as rmain
             return rmain(rest)
+        if cmd == "presolve":
+            from tinyfelt.solver.presolve import main as pmain
+            return pmain(rest)
         if cmd == "bench":
             from tinyfelt.bench.runner import main as bmain
             return bmain(rest)
@@ -52,6 +55,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--profiles", help="comma-separated styles for seats 1-5 (difficulties or TAG/LAG/...)")
     ap.add_argument("--seed", type=int, default=None, help="fixed seed to replay a deal sequence (default: random)")
     ap.add_argument("--no-solver", action="store_true")
+    ap.add_argument("--mode", choices=["6max", "hu"], default=None, help="skip the start menu and play this mode")
+    ap.add_argument("--perf", choices=["auto", "low", "medium", "high"], default=None,
+                    help="compute tier for solver/equity budgets (default: config / auto)")
     ap.add_argument("--speed", choices=list(SPEEDS), default=None, help="bot speed")
     ap.add_argument("--stack-bb", type=int, default=None, help="starting stack in big blinds")
     ap.add_argument("--card-back", choices=CARD_BACKS, default=None)
@@ -74,7 +80,11 @@ def main(argv: list[str] | None = None) -> None:
         s.stack = a.stack_bb * s.bb
     if a.card_back:
         s.card_back = a.card_back
-    PokerApp(s, a.seed, a.export_jsonl, s.solver, splash=True).run()
+    if a.perf:
+        s.perf = a.perf
+    if a.mode:
+        s.mode = a.mode
+    PokerApp(s, a.seed, a.export_jsonl, s.solver, splash=True, menu=a.mode is None).run()
 
 
 if __name__ == "__main__":

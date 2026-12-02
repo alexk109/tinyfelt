@@ -6,7 +6,7 @@ from functools import lru_cache
 from typing import Any
 
 from tinyfelt.engine.hand import Action
-from tinyfelt.ranges.charts import preflop_range
+from tinyfelt.ranges.charts import chart_for, preflop_range
 from tinyfelt.ranges.range import RANKS, Range, class_combos, combos_count
 
 from .base import NOMINAL, DecisionContext, Profile, clamp_raise, postflop_order
@@ -89,10 +89,12 @@ class PreflopBot:
         p, pf = self.profile, ctx.preflop
         sc, pos = pf["scenario"], ctx.position
         rs = p.range_scale
+        ch = chart_for(len(ctx.positions))
+        hu = len(ctx.positions) == 2
         if sc == "open":
             lookup = "BTN" if (pos == "BB" or (len(ctx.positions) == 2)) else pos
-            raise_r = preflop_range(lookup, "open")
-            raise_r = scale_range(raise_r, rs * p.pfr_target / NOMINAL["pfr"])
+            raise_r = preflop_range(lookup, "open", chart=ch)
+            raise_r = scale_range(raise_r, rs if hu else rs * p.pfr_target / NOMINAL["pfr"])  # HU chart is already ~83%
             call_r: Range = {}
             if pf["limpers"] and pos != "BB":
                 key = "iso"
@@ -102,23 +104,24 @@ class PreflopBot:
         if sc == "vs_open" or (sc == "vs_3bet" and not pf["hero_is_opener"]):
             opener = pf["opener_pos"] if sc == "vs_open" else pf["opener_pos"]
             if sc == "vs_open":
-                r3 = preflop_range(pos, "vs_open", opener=opener, action="3bet")
-                rc = preflop_range(pos, "vs_open", opener=opener, action="call")
+                size = "big" if hu and ctx.bets[pf["last_raiser"]] >= 3.4 * ctx.bb else None
+                r3 = preflop_range(pos, "vs_open", opener=opener, action="3bet", chart=ch, size=size)
+                rc = preflop_range(pos, "vs_open", opener=opener, action="call", chart=ch, size=size)
             else:  # we called/limped and now face a 3bet from someone else: tight
-                r3 = preflop_range(pos, "vs_4bet", action="5bet")
-                rc = preflop_range(pos, "vs_4bet", action="call")
+                r3 = preflop_range(pos, "vs_4bet", action="5bet", chart=ch)
+                rc = preflop_range(pos, "vs_4bet", action="call", chart=ch)
             r3 = scale_range(r3, rs * p.threebet_target / NOMINAL["threebet"])
-            cw = rs * p.cold_call_widen * max(0.2, (p.vpip_target - p.pfr_target) / (NOMINAL["vpip"] - NOMINAL["pfr"]))
+            cw = rs * p.cold_call_widen * (1.0 if hu else max(0.2, (p.vpip_target - p.pfr_target) / (NOMINAL["vpip"] - NOMINAL["pfr"])))
             rc = scale_range(rc, cw, exclude=set(r3))
             return sc, r3, rc
         if sc == "vs_3bet":  # hero opened
-            r4 = preflop_range(pos, "vs_3bet", threebettor=pf["last_raiser_pos"], action="4bet")
-            rc = preflop_range(pos, "vs_3bet", threebettor=pf["last_raiser_pos"], action="call")
+            r4 = preflop_range(pos, "vs_3bet", threebettor=pf["last_raiser_pos"], action="4bet", chart=ch)
+            rc = preflop_range(pos, "vs_3bet", threebettor=pf["last_raiser_pos"], action="call", chart=ch)
             r4 = scale_range(r4, rs)
             rc = scale_range(rc, rs * p.cold_call_widen, exclude=set(r4))
             return sc, r4, rc
-        r5 = preflop_range(pos, "vs_4bet", action="5bet")
-        rc = preflop_range(pos, "vs_4bet", action="call")
+        r5 = preflop_range(pos, "vs_4bet", action="5bet", chart=ch)
+        rc = preflop_range(pos, "vs_4bet", action="call", chart=ch)
         return "vs_4bet", scale_range(r5, rs), scale_range(rc, rs, exclude=set(r5))
 
     # ---- sizing
@@ -156,7 +159,7 @@ class PreflopBot:
         u = self.rng.random()
         if pf["scenario"] == "open" and ctx.position == "BB" and lg.can_check:
             # facing limps only: raise with premium-ish hands
-            top = preflop_range("BTN", "open")
+            top = preflop_range("BTN", "open", chart=chart_for(len(ctx.positions)))
             act = "raise" if u < 0.35 * min(1.0, top.get(combo, 0.0)) and pf["limpers"] else "check"
             info["scenario"] = "bb_vs_limps"
             if act == "raise":
