@@ -52,6 +52,15 @@ MIGRATIONS: list[str] = [
         id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, spot_json TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
         created_at REAL NOT NULL, updated_at REAL NOT NULL);
     """,
+    # v4: per-hand notes and tags; review-queue "done" marks
+    """
+    CREATE TABLE IF NOT EXISTS hand_notes(
+        hand_id INTEGER PRIMARY KEY REFERENCES hands(id), note TEXT NOT NULL, updated_at REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS hand_tags(
+        hand_id INTEGER NOT NULL REFERENCES hands(id), tag TEXT NOT NULL, PRIMARY KEY(hand_id, tag));
+    CREATE INDEX IF NOT EXISTS hand_tags_tag ON hand_tags(tag);
+    CREATE TABLE IF NOT EXISTS review_done(hand_id INTEGER PRIMARY KEY REFERENCES hands(id), done_at REAL NOT NULL);
+    """,
 ]
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -223,6 +232,64 @@ class Store:
         h["db_id"] = hand_id
         return h
 
+    def hand_ids(self, session_id: int) -> dict[int, int]:
+        """hand_no -> hand id for one session."""
+        return {r[0]: r[1] for r in self.conn.execute(
+            "SELECT hand_no, id FROM hands WHERE session_id=? ORDER BY id", (session_id,))}
+
+    # ---- notes and tags
+    def set_note(self, hand_id: int, note: str) -> None:
+        """Free-text note for a hand ('' removes it)."""
+        note = note.strip()
+        with self.conn:
+            if note:
+                self.conn.execute("INSERT OR REPLACE INTO hand_notes(hand_id, note, updated_at) VALUES (?,?,?)",
+                                  (hand_id, note, time.time()))
+            else:
+                self.conn.execute("DELETE FROM hand_notes WHERE hand_id=?", (hand_id,))
+
+    def get_note(self, hand_id: int) -> str:
+        r = self.conn.execute("SELECT note FROM hand_notes WHERE hand_id=?", (hand_id,)).fetchone()
+        return r[0] if r else ""
+
+    def set_tags(self, hand_id: int, tags: list[str]) -> None:
+        """Replace a hand's tags (lower-cased, deduplicated). Adding "review" puts it back in the review queue."""
+        clean = sorted({t.strip().lower() for t in tags if t.strip()})
+        with self.conn:
+            self.conn.execute("DELETE FROM hand_tags WHERE hand_id=?", (hand_id,))
+            self.conn.executemany("INSERT INTO hand_tags(hand_id, tag) VALUES (?,?)", [(hand_id, t) for t in clean])
+            if "review" in clean:
+                self.conn.execute("DELETE FROM review_done WHERE hand_id=?", (hand_id,))
+
+    def get_tags(self, hand_id: int) -> list[str]:
+        return [r[0] for r in self.conn.execute("SELECT tag FROM hand_tags WHERE hand_id=? ORDER BY tag", (hand_id,))]
+
+    def tags_map(self) -> dict[int, list[str]]:
+        out: dict[int, list[str]] = {}
+        for r in self.conn.execute("SELECT hand_id, tag FROM hand_tags ORDER BY tag"):
+            out.setdefault(r[0], []).append(r[1])
+        return out
+
+    def notes_map(self) -> dict[int, str]:
+        return {r[0]: r[1] for r in self.conn.execute("SELECT hand_id, note FROM hand_notes")}
+
+    def all_tags(self) -> list[str]:
+        return [r[0] for r in self.conn.execute(
+            "SELECT tag FROM hand_tags GROUP BY tag ORDER BY COUNT(*) DESC, tag")]
+
+    def mark_review_done(self, hand_id: int, done: bool = True) -> None:
+        """Take a hand out of (or put it back into) the review queue; done also drops its "review" tag."""
+        with self.conn:
+            if done:
+                self.conn.execute("INSERT OR REPLACE INTO review_done(hand_id, done_at) VALUES (?,?)",
+                                  (hand_id, time.time()))
+                self.conn.execute("DELETE FROM hand_tags WHERE hand_id=? AND tag='review'", (hand_id,))
+            else:
+                self.conn.execute("DELETE FROM review_done WHERE hand_id=?", (hand_id,))
+
+    def review_done_ids(self) -> set[int]:
+        return {r[0] for r in self.conn.execute("SELECT hand_id FROM review_done")}
+
     # ---- reviews
     def save_review(self, hand_id: int, review: dict[str, Any], ev_loss_bb: float | None = None,
                     reviewer_version: str = "", hero_seat: int = -1) -> None:
@@ -344,7 +411,9 @@ def _locked(fn):
 for _name in ("close", "schema_version", "start_session", "end_session", "sessions", "session_by_label",
               "save_hand", "hand_rows", "save_review", "get_review", "import_jsonl", "get_hand",
               "review_status", "review_rows", "save_drill", "new_drill_set_id", "drills",
-              "save_spot", "get_spot", "list_spots", "delete_spot"):
+              "save_spot", "get_spot", "list_spots", "delete_spot", "hand_ids", "set_note", "get_note",
+              "set_tags", "get_tags", "tags_map", "notes_map", "all_tags", "mark_review_done",
+              "review_done_ids"):
     _fn = Store.__dict__.get(_name)
     if callable(_fn):
         setattr(Store, _name, _locked(_fn))
