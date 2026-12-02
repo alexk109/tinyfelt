@@ -204,7 +204,7 @@ TIERS = [Tier((7, 5), (7, 5), True), Tier((7, 5), (6, 5), True), Tier((7, 5), (5
 
 
 def seat_block(s: SeatState | None, seat: int, tier: Tier, hero: bool, button: bool, acting: bool,
-               thinking: bool, frame: int, bb: int) -> list[Text]:
+               thinking: bool, frame: int, bb: int, hud: str = "") -> list[Text]:
     if s is None:
         return [Text("")]
     folded = s.folded
@@ -240,6 +240,8 @@ def seat_block(s: SeatState | None, seat: int, tier: Tier, hero: bool, button: b
         lines = cards + [l1, l2]
     else:
         lines = [l1, l2, l3 if l3.plain else (Text("") if folded else inline_cards(s))]
+    if hud and not hero:
+        lines.append(Text(hud, style=FAINT if folded else DIM))
     w = max(max(l.cell_len for l in lines), (15 if hero else 19) if (hero or tier.bot_cards) else 11)
     return centre(lines, w)
 
@@ -249,14 +251,17 @@ def bet_text(s: SeatState, bb: int) -> Text:
 
 
 def render_scene(st: TableState | None, w: int, h: int, message: str = "", thinking: int | None = None,
-                 acting: int | None = None, frame: int = 0) -> Canvas:
+                 acting: int | None = None, frame: int = 0, hud: dict[int, str] | None = None) -> Canvas:
     cv = Canvas(w, h)
     if st is None or not st.seats or w < 20 or h < 8:
         return cv
     n = len(st.seats)
     hero = st.hero
-    for tier in TIERS:
-        blocks = [seat_block(s, i, tier, i == hero, st.button == i, acting == i, thinking == i, frame, st.bb)
+    # seat HUD line: kept through every tier; only the smallest tier may drop it when nothing else fits
+    combos = [(t, bool(hud)) for t in TIERS] + ([(TIERS[-1], False)] if hud else [])
+    for tier, with_hud in combos:
+        blocks = [seat_block(s, i, tier, i == hero, st.button == i, acting == i, thinking == i, frame, st.bb,
+                             (hud or {}).get(i, "") if with_hud else "")
                   for i, s in enumerate(st.seats)]
         sizes = [(max(l.cell_len for l in b), len(b)) for b in blocks]
         centres, (cx, cy, rx, ry) = seat_centres(w, h, sizes)
@@ -267,7 +272,7 @@ def render_scene(st: TableState | None, w: int, h: int, message: str = "", think
                      for i in side for j in side if i < j and (centres[i][0] < cx) == (centres[j][0] < cx))
         room_v = (centres[0][1] - sizes[0][1] / 2) - (centres[top_i][1] + sizes[top_i][1] / 2)
         if (inner_w >= 5 * tier.board_card[0] + 4 and gap_ok and room_v >= tier.board_card[1] + 3) \
-                or tier is TIERS[-1]:
+                or (tier, with_hud) == combos[-1]:
             break
     # table rim
     for (x, y), mask in braille_ellipse(w, h, cx, cy, rx * 0.94, max(2.0, ry - 2.5)).items():

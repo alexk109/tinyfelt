@@ -1,4 +1,4 @@
-"""Textual widgets: SeatPanel, BoardView, ActionBar, LogPanel, StatsTable."""
+"""Textual widgets: SeatPanel, BoardView, ActionBar, LogPanel."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -8,7 +8,7 @@ from rich.text import Text
 from rich.segment import Segment
 from textual.strip import Strip
 from textual.widget import Widget
-from textual.widgets import DataTable, RichLog, Static
+from textual.widgets import RichLog, Static
 
 from .theme import ACCENT, ACCENT2, BAD, DIM, FAINT, GOOD, SHIMMER, TEXT, WIN
 from .table_layout import Canvas, render_scene
@@ -123,27 +123,6 @@ class LogPanel(RichLog):
         self.write(t if isinstance(t, Text) else Text(t))
 
 
-class StatsTable(DataTable):
-    def on_mount(self) -> None:
-        self.cursor_type = "none"
-        self.show_header = True
-        self.add_columns("", "VPIP", "PFR", "AF", "bb/100")
-
-    def refresh_stats(self, names: list[str], stats: dict[int, dict[str, Any]], hero: int = 0) -> None:
-        self.clear()
-        def pct(x: float | None) -> str:
-            return "-" if x is None else f"{x * 100:.0f}"
-        for s, name in enumerate(names):
-            d = stats.get(str(s)) or stats.get(s)
-            label = Text("You" if s == hero else name, style=ACCENT if s == hero else TEXT)
-            if not d:
-                self.add_row(label, "-", "-", "-", "-")
-                continue
-            af = "-" if d["af"] is None else f"{d['af']:.1f}"
-            bph = "-" if d["bb_per_100"] is None else f"{d['bb_per_100']:+.0f}"
-            self.add_row(label, pct(d["vpip"]), pct(d["pfr"]), af, bph)
-
-
 class TableView(Widget):
     """The whole felt as one custom-rendered widget: oval rim, seats on an ellipse (hero bottom centre,
     clockwise), board + pot in the middle, bets between seat and centre. Layout in ``table_layout``."""
@@ -156,6 +135,7 @@ class TableView(Widget):
         self.message = ""
         self.thinking: int | None = None
         self.acting: int | None = None
+        self.hud: dict[int, str] = {}
         self.frame = 0
         self._cache: tuple[Any, ...] | None = None
         self._canvas: Canvas | None = None
@@ -169,13 +149,15 @@ class TableView(Widget):
             self.refresh()
 
     def show(self, st: TableState | None, message: str = "", thinking: int | None = None,
-             acting: int | None = None) -> None:
+             acting: int | None = None, hud: dict[int, str] | None = None) -> None:
         self.state, self.message, self.thinking, self.acting = st, message, thinking, acting
+        if hud is not None:
+            self.hud = hud
         self.refresh()
 
     def _scene(self) -> Canvas:
         w, h = self.size.width, self.size.height
-        return render_scene(self.state, w, h, self.message, self.thinking, self.acting, self.frame)
+        return render_scene(self.state, w, h, self.message, self.thinking, self.acting, self.frame, self.hud)
 
     def render_lines(self, crop: Any) -> Any:
         self._canvas = self._scene()

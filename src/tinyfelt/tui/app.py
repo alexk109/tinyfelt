@@ -18,7 +18,8 @@ from tinyfelt.solver.client import SolverClient
 from .controller import LocalController
 from .driver import HERO, Settings
 from .theme import ACCENT, ACCENT2, BAD, DIM, TEXT, css_vars
-from .learn import HintPanel, HudPanel
+from .learn import HintPanel
+from .player import PlayerScreen, SeatPicker
 from .logo import set_card_back
 from .range_view import RangeScreen, live_loader, replay_loader
 from .menu import MenuScreen
@@ -29,7 +30,7 @@ from .review_status import ReviewStatus
 from .session_review import SessionReviewScreen
 from .settings import SettingsScreen
 from .splash import SplashScreen
-from .widgets import ActionBar, LogPanel, Preset, StatsTable, TableView, WinBanner
+from .widgets import ActionBar, LogPanel, Preset, TableView, WinBanner
 
 BIG_WIN_BB = 10  # hero net win (bb) that triggers the WinBanner
 
@@ -47,8 +48,10 @@ HELP = f"""\
   v  session review (EV loss, leaks)
   p  progress, leaks and drills
   s  settings (bot styles, solver, speed)
-  t  toggle stats panel      ?  this help
-  i  hints (equity, pot odds, solver mix)   u  opponent HUD   g  range viewer      ctrl+q  quit
+  w  who: pick a seat for full stats (session vs all-time, style); for you, p opens progress
+  t  toggle sidebar (hand log + session line)      ?  this help
+  i  hints (equity, pot odds, solver mix)   g  range viewer      ctrl+q  quit
+  u  seat HUD: VPIP/PFR · AF · n under each bot (all-time; ~ = session numbers while n<20)
 
 Amounts are in big blinds.  esc closes this screen."""
 
@@ -74,7 +77,7 @@ class TableScreen(Screen):
         Binding("enter", "confirm", "confirm", show=False), Binding("space", "confirm", show=False),
         Binding("escape", "close_input", show=False),
         Binding("h", "history", "history"), Binding("v", "session_review", "review"),
-        Binding("s", "settings", "settings"), Binding("t", "toggle_stats", "stats"),
+        Binding("s", "settings", "settings"), Binding("t", "toggle_sidebar", "sidebar"), Binding("w", "who", "who"),
         Binding("p", "progress", "progress"),
         Binding("question_mark", "help", "help"),
     ]
@@ -99,17 +102,18 @@ class TableScreen(Screen):
                 yield Input(placeholder="amount in bb, Enter to confirm, Esc to cancel", id="custom")
                 yield HintPanel(id="hint")
             with Vertical(id="sidebar"):
+                yield Static(id="hero")
                 yield LogPanel(id="log")
-                yield HudPanel(id="hud")
-                yield StatsTable(id="stats")
         yield WinBanner(id="win")
         yield ReviewStatus()
         yield Footer()
 
     def on_mount(self) -> None:
         self.query_one("#custom").display = False
-        self.query_one("#hud", HudPanel).display = self.app.hud_on
+        self.query_one("#sidebar").display = self.app.sidebar_on
         self.names: list[str] = []
+        self.hud_data: dict[str, dict[str, Any]] = {}
+        self._hud_tok = 0
         self.hand_no = 0
         self.ctl.subscribe(lambda m: self.app.call_from_thread(self._on_msg, m))
         self.start_hand()
@@ -163,7 +167,37 @@ class TableScreen(Screen):
         self._redraw()
 
     def refresh_hud(self) -> None:
-        self.query_one("#hud", HudPanel).refresh_hud(self.ctl, self.names, self.app.hud_on)
+        """Recompute seat HUD + detail-screen data off the UI thread (store scan)."""
+        self._hud_tok += 1
+        tok = self._hud_tok
+        if self.names:
+            self.run_worker(lambda: self._hud_work(tok), thread=True, exclusive=True, group="hud")
+
+    def _hud_work(self, tok: int) -> None:
+        try:
+            data = self.ctl.hud()
+            self.app.call_from_thread(self._hud_done, tok, data)
+        except Exception:  # app shutting down
+            pass
+
+    def _hud_done(self, tok: int, data: dict[str, dict[str, Any]]) -> None:
+        if tok == self._hud_tok:
+            self.hud_data = data
+            self.show_hud()
+            self._hero_line()
+
+    def show_hud(self) -> None:
+        lines = {int(s): d["line"] for s, d in self.hud_data.items() if int(s) != HERO} if self.app.hud_on else {}
+        tv = self.query_one("#table", TableView)
+        tv.show(tv.state, tv.message, tv.thinking, tv.acting, hud=lines)
+
+    def _hero_line(self) -> None:
+        hs = self.ctl.histories()
+        net = sum(hero_result(h) for h in hs)
+        amt = f"{fmt_bb(net, 100, signed=True)} bb"
+        t = Text.assemble(("session ", DIM), (amt, f"bold {TEXT}"), (f" · {len(hs)} hands", DIM),
+                          (f" · {net / len(hs):+.1f} bb/100" if hs else "", DIM))
+        self.query_one("#hero", Static).update(t)
 
     def refresh_hint(self) -> None:
         self.query_one("#hint", HintPanel).turn(self.ctl, HERO, self.app.hints_on and self.hero_turn)
@@ -196,7 +230,7 @@ class TableScreen(Screen):
                  style="bold " + (ACCENT2 if r > 0 else BAD if r < 0 else DIM)), gap=True)
         if r >= BIG_WIN_BB * 100:
             self.query_one("#win", WinBanner).flash(f"{fmt_bb(r, 100, signed=True)}bb")
-        self.query_one("#stats", StatsTable).refresh_stats(self.names, m["stats"])
+        self._hero_line()
         self.query_one("#hint", HintPanel).clear()
         self.refresh_hud()
         self.query_one("#actions", ActionBar).reset("Enter  next hand")
@@ -347,9 +381,24 @@ class TableScreen(Screen):
     def action_progress(self) -> None:
         self.app.open_progress()
 
-    def action_toggle_stats(self) -> None:
-        s = self.query_one("#stats")
-        s.display = not s.display
+    def action_toggle_sidebar(self) -> None:
+        self.app.sidebar_on = not self.app.sidebar_on
+        self.app.save_flag("sidebar", self.app.sidebar_on)
+        self.query_one("#sidebar").display = self.app.sidebar_on
+
+    def action_who(self) -> None:
+        if not self.names:
+            return
+
+        def picked(seat: int | None) -> None:
+            if seat is None:
+                return
+            e = self.hud_data.get(str(seat))
+            if e is None:
+                self.notify("Stats still loading", timeout=1.5)
+            else:
+                self.app.push_screen(PlayerScreen(e, seat == HERO))
+        self.app.push_screen(SeatPicker(self.names, HERO), picked)
 
 
 CSS = css_vars() + """
@@ -364,7 +413,7 @@ TableView { height: 1fr; }
 #custom { margin: 0 2; border: none; border-bottom: solid $t-line; background: $t-bg; padding: 0; height: 2; }
 #custom:focus { border-bottom: solid $t-accent; }
 #log { height: 1fr; background: $t-bg; scrollbar-size-vertical: 1; scrollbar-color: $t-line; scrollbar-background: $t-bg; }
-#stats { height: auto; max-height: 10; background: $t-bg; margin-top: 1; }
+#hero { height: auto; margin-bottom: 1; }
 DataTable { background: $t-bg; color: $t-text; scrollbar-size-vertical: 1; }
 DataTable > .datatable--header { background: $t-bg; color: $t-dim; text-style: none; }
 DataTable > .datatable--cursor { background: $t-panel; color: $t-accent; text-style: bold; }
@@ -411,7 +460,7 @@ class PokerApp(App[None]):
 
     def __init__(self, settings: Settings | None = None, seed: int | None = None, save_dir: str | None = None,
                  use_solver: bool = True, controller: Any = None, splash: bool = False,
-                 persist: bool = True, hints: bool = False, hud: bool = False, menu: bool = False) -> None:
+                 persist: bool = True, hints: bool = False, hud: bool = True, sidebar: bool = True, menu: bool = False) -> None:
         """seed None = random. save_dir = optional jsonl export. persist: write settings-screen changes to config.toml."""
         super().__init__()
         self.splash = splash
@@ -419,6 +468,7 @@ class PokerApp(App[None]):
         self.persist = persist
         self.hints_on = hints
         self.hud_on = hud
+        self.sidebar_on = sidebar
         settings = settings or Settings()
         self.four_color = settings.four_color
         self.card_back = settings.card_back
@@ -518,7 +568,7 @@ class PokerApp(App[None]):
                             "four_color": s.four_color, "card_back": s.card_back, "perf": s.perf})
 
     # ---- learning aids (keys i / u / g)
-    def _save_flag(self, key: str, val: bool) -> None:
+    def save_flag(self, key: str, val: bool) -> None:
         if self.persist:
             from tinyfelt.config import save_config_values
             save_config_values({key: val})
@@ -527,7 +577,7 @@ class PokerApp(App[None]):
         if not isinstance(self.screen, TableScreen):
             return
         self.hints_on = not self.hints_on
-        self._save_flag("hints", self.hints_on)
+        self.save_flag("hints", self.hints_on)
         self.screen.refresh_hint()
         self.notify(f"Hints {'on' if self.hints_on else 'off'}", timeout=1.5)
 
@@ -535,8 +585,8 @@ class PokerApp(App[None]):
         if not isinstance(self.screen, TableScreen):
             return
         self.hud_on = not self.hud_on
-        self._save_flag("hud", self.hud_on)
-        self.screen.refresh_hud()
+        self.save_flag("hud", self.hud_on)
+        self.screen.show_hud()
         self.notify(f"HUD {'on' if self.hud_on else 'off'}", timeout=1.5)
 
     def action_range_view(self) -> None:

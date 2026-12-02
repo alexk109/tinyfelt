@@ -1,6 +1,6 @@
-"""Learning aids on the table screen: hint panel (key i) and opponent HUD (key u).
+"""Learning aids on the table screen: hint panel (key i). The opponent HUD now lives on the seats (table_layout).
 
-Thin renderers over the controller: all numbers come from `ctl.hint()` / `ctl.hud()`, computed in worker
+Thin renderers over the controller: all numbers come from `ctl.hint()`, computed in worker
 threads so the UI never blocks. Colours come from theme tokens only."""
 from __future__ import annotations
 
@@ -53,19 +53,6 @@ def render_hint(h: dict[str, Any] | None, bb: int = 100, pending: bool = False) 
     return t
 
 
-def render_hud(stats: dict[str, dict[str, Any]], names: list[str], hero: int = 0) -> Text:
-    t = Text()
-    t.append("opponents  VPIP/PFR · AF · hands\n", style=DIM)
-    for s, name in enumerate(names):
-        if s == hero:
-            continue
-        d = stats.get(str(s)) or stats.get(s)
-        t.append(f"{name:<6}", style=TEXT)
-        t.append(f"{d['line'] if d else '-'}\n", style=DIM)
-    t.rstrip()
-    return t
-
-
 class HintPanel(Static):
     DEFAULT_CSS = "HintPanel { height: auto; padding: 0 2; }"
 
@@ -106,31 +93,3 @@ class HintPanel(Static):
                     self.app.call_from_thread(self._post, tok, h, False)
         except Exception:  # app shutting down / hand moved on
             pass
-
-
-class HudPanel(Static):
-    DEFAULT_CSS = "HudPanel { height: auto; margin-top: 1; }"
-
-    def __init__(self, **kw: Any) -> None:
-        super().__init__(**kw)
-        self.display = False
-        self.token = 0
-
-    def refresh_hud(self, ctl: Any, names: list[str], enabled: bool) -> None:
-        self.token += 1
-        self.display = enabled
-        if not enabled or not names:
-            return
-        tok = self.token
-        self.run_worker(lambda: self._work(ctl, names, tok), thread=True, exclusive=True, group="hud")
-
-    def _work(self, ctl: Any, names: list[str], tok: int) -> None:
-        try:
-            st = ctl.hud()
-            self.app.call_from_thread(self._post, tok, st, names)
-        except Exception:
-            pass
-
-    def _post(self, tok: int, st: dict[str, Any], names: list[str]) -> None:
-        if tok == self.token:
-            self.update(render_hud(st, names))

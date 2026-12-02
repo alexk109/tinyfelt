@@ -6,7 +6,7 @@ Messages delivered to subscribers (dicts, always from the controller's own threa
   {"type": "event", "event": {...}}                               one new seat-filtered event
   {"type": "thinking", "seat": int | None}                        a bot is deciding
   {"type": "turn", "seat", "legal": {...}}                        it is `seat`'s turn (human)
-  {"type": "hand_over", "net": {seat: chips}, "stats": {...}}
+  {"type": "hand_over", "net": {seat: chips}}
 """
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ from typing import Any, Callable, Protocol
 from tinyfelt.engine.hand import Action
 from tinyfelt.perf import get_perf
 from tinyfelt.solver.client import SolverClient
-from tinyfelt.stats.player_stats import compute_stats
 
 from .driver import (HERO, Settings, apply_settings, bot_step, build_game, event_dicts, human_step,
                      solver_available)
@@ -34,7 +33,6 @@ class TableController(Protocol):
     def act(self, seat: int, action: dict[str, Any]) -> None: ...
     def next_hand(self) -> None: ...
     def histories(self) -> list[dict[str, Any]]: ...
-    def stats(self) -> dict[str, dict[str, Any]]: ...
     def settings(self) -> dict[str, Any]: ...
     def set_settings(self, s: dict[str, Any]) -> None: ...
     def capabilities(self) -> dict[str, Any]: ...
@@ -123,18 +121,18 @@ class LocalController:
         return None if hint is None else hint.to_dict()
 
     def hud(self) -> dict[str, dict[str, Any]]:
-        from tinyfelt.stats.hud import hud_lines
+        """Per seat (hero included): name, all-time + session stats, the seat HUD `line` and the bot's profile."""
+        from tinyfelt.stats.hud import hud_line, seat_hud
         g = self.game
-        st = hud_lines(g.store, list(g.histories), g.names, HERO)
-        return {str(s): {**v.to_dict(), "line": v.line()} for s, v in st.items()}
+        out = seat_hud(g.store, list(g.histories), g.names)
+        return {str(s): {**v, "line": hud_line(v),
+                         "profile": g.seats[s].profile.to_dict() if g.seats[s] else None}
+                for s, v in out.items()}
 
     def opp_ranges(self, seat: int) -> dict[str, dict[str, float]]:
         from tinyfelt.coach.rangeview import visible_ranges
         h = self._snapshot()
         return {} if h is None else {str(s): r for s, r in visible_ranges(h, seat).items()}
-
-    def stats(self) -> dict[str, dict[str, Any]]:
-        return {str(k): v for k, v in compute_stats(self.game.histories).items()}
 
     def view(self, seat: int) -> dict[str, Any]:
         g = self.game
@@ -237,7 +235,7 @@ class LocalController:
             h = g.last_history
             end = next(e for e in reversed(h["events"]) if e["type"] == "HandEnded")
             net = {str(s): end["final_stacks"][s] - h["config"]["stacks"][s] for s in range(g.n)}
-            self._emit({"type": "hand_over", "net": net, "stats": self.stats()})
+            self._emit({"type": "hand_over", "net": net})
         else:
             seat = g.engine.to_act
             self._emit({"type": "turn", "seat": seat, "legal": self.legal(seat)})

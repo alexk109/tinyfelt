@@ -5,7 +5,7 @@ from collections import defaultdict
 from typing import Any, Iterable
 
 _KEYS = ["hands", "vpip", "pfr", "tb_opp", "tb", "bets", "calls", "cbet_opp", "cbet", "fcb_opp", "fcb",
-         "saw_flop", "wtsd", "net"]
+         "saw_flop", "wtsd", "wsd", "net"]
 
 
 class StatsAccumulator:
@@ -93,19 +93,26 @@ class StatsAccumulator:
         if final:
             for s in range(n):
                 c[s]["net"] += (final[s] - cfg["stacks"][s]) / bb
+            for s in showdown & flop_seen:
+                if final[s] > cfg["stacks"][s]:
+                    c[s]["wsd"] += 1
 
     def result(self) -> dict[int, dict[str, float | None]]:
-        def r(a: float, b: float) -> float | None:
-            return a / b if b else None
-        out = {}
-        for s, d in sorted(self.c.items()):
-            out[s] = {
-                "hands": int(d["hands"]), "vpip": r(d["vpip"], d["hands"]), "pfr": r(d["pfr"], d["hands"]),
-                "3bet": r(d["tb"], d["tb_opp"]), "af": r(d["bets"], d["calls"]),
-                "cbet": r(d["cbet"], d["cbet_opp"]), "fold_to_cbet": r(d["fcb"], d["fcb_opp"]),
-                "wtsd": r(d["wtsd"], d["saw_flop"]), "bb_per_100": r(d["net"] * 100, d["hands"]),
-            }
-        return out
+        return {s: stats_from_counts(d) for s, d in sorted(self.c.items())}
+
+
+def stats_from_counts(d: dict[str, float]) -> dict[str, float | None]:
+    """Ratios from raw counters (summable across hands/sessions; missing keys = 0)."""
+    def r(a: float, b: float) -> float | None:
+        return a / b if b else None
+    g = lambda k: d.get(k, 0.0)  # noqa: E731
+    return {
+        "hands": int(g("hands")), "vpip": r(g("vpip"), g("hands")), "pfr": r(g("pfr"), g("hands")),
+        "3bet": r(g("tb"), g("tb_opp")), "af": r(g("bets"), g("calls")),
+        "cbet": r(g("cbet"), g("cbet_opp")), "fold_to_cbet": r(g("fcb"), g("fcb_opp")),
+        "wtsd": r(g("wtsd"), g("saw_flop")), "wsd": r(g("wsd"), g("wtsd")),
+        "bb_per_100": r(g("net") * 100, g("hands")),
+    }
 
 
 def compute_stats(histories: Iterable[dict[str, Any]]) -> dict[int, dict[str, float | None]]:

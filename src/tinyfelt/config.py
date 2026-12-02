@@ -30,7 +30,8 @@ DEFAULT_TOML = """\
 # four_color = true       # 4-colour deck (false = 2-colour)
 # card_back = "harlequin" # harlequin|checker|monogram|plain
 # hints = false           # in-hand hints panel (toggle with i)
-# hud = false             # opponent stat lines (toggle with u)
+# hud = true              # VPIP/PFR · AF · n under each bot seat (toggle with u)
+# sidebar = true          # hand log + session line on the right (toggle with t)
 # db_path = ""            # sqlite db ("" = <home>/trainer.db)
 # rake_pct = 0.0          # rake percent (unused for now)
 # rake_cap = 0            # rake cap in chips (unused for now)
@@ -69,7 +70,8 @@ class Config:
     four_color: bool = True
     card_back: str = "harlequin"
     hints: bool = False
-    hud: bool = False
+    hud: bool = True
+    sidebar: bool = True
     db_path: str = ""
     rake_pct: float = 0.0
     rake_cap: int = 0
