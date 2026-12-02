@@ -8,13 +8,35 @@ from rich.text import Text
 from textual.containers import Grid
 from textual.widgets import DataTable, RichLog, Static
 
-from .render import ACCENT, DIM, SeatState, TableState, cards_text, fmt_bb
+from .theme import ACCENT, ACCENT2, BAD, DIM, FAINT, GOOD, SHIMMER, TEXT, WIN
+from .render import (SeatState, TableState, card_lines, cards_lines, fmt_bb, hjoin)
 
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 
+def shimmer(text: str, frame: int) -> Text:
+    """Quiet moment: a soft highlight drifting across dim text."""
+    out = Text()
+    ramp = SHIMMER
+    for i, ch in enumerate(text):
+        out.append(ch, style=ramp[(i - frame) % len(ramp)])
+    return out
+
+
+def center_block(lines: list[Text], width: int) -> Text:
+    w = max((l.cell_len for l in lines), default=0)
+    pad = " " * max(0, (width - w) // 2)
+    out = Text(no_wrap=True, overflow="crop")
+    for i, l in enumerate(lines):
+        if i:
+            out.append("\n")
+        out.append(pad)
+        out.append_text(l)
+    return out
+
+
 class SeatPanel(Static):
-    """One seat: name, position, stack (bb), bet, cards, status."""
+    """One seat, almost typographic: cards (thin outline) beside three lines of text."""
 
     def __init__(self, seat: int, **kw: Any) -> None:
         super().__init__(**kw)
@@ -25,9 +47,10 @@ class SeatPanel(Static):
         self.thinking = False
         self.frame = 0
         self.hero = False
+        self.acting = False
 
     def on_mount(self) -> None:
-        self.set_interval(0.1, self._tick)
+        self.set_interval(0.12, self._tick)
 
     def _tick(self) -> None:
         if self.thinking:
@@ -37,39 +60,44 @@ class SeatPanel(Static):
     def set_state(self, s: SeatState | None, bb: int, button: bool, acting: bool, thinking: bool,
                   hero: bool, over: bool) -> None:
         self.seat_state, self.bb, self.is_button, self.thinking, self.hero = s, bb, button, thinking, hero
-        self.set_class(acting and not thinking, "acting")
-        self.set_class(thinking, "thinking")
+        self.acting = acting
         self.set_class(bool(s and s.folded), "folded")
         self.refresh()
 
     def render(self) -> Text:
         s = self.seat_state
-        out = Text()
         if s is None:
-            return out
+            return Text()
+        folded = s.folded
         name = "You" if self.hero else s.name
-        out.append(name, style="bold " + (ACCENT if self.hero else "#d6d3c8"))
-        out.append(f"  {s.position}", style=DIM)
+        l1 = Text()
+        l1.append(name, style=("bold " + ACCENT) if self.hero else (DIM if folded else "bold " + TEXT))
+        l1.append(f"  {s.position}", style=DIM)
         if self.is_button:
-            out.append(" ●", style="bold #e5c07b")
-        out.append("\n")
-        out.append(f"{fmt_bb(s.stack, self.bb)}bb", style="#c2c0b6")
+            l1.append("  ●", style=TEXT)
+        l2 = Text()
+        l2.append(f"{fmt_bb(s.stack, self.bb)}", style=DIM if folded else TEXT)
+        l2.append(" bb", style=DIM)
         if s.bet:
-            out.append(f"   bet {fmt_bb(s.bet, self.bb)}", style="#e8a35c")
-        out.append("\n")
-        if not s.folded:
-            if s.revealed and s.hole:
-                out.append_text(cards_text(s.hole))
-            else:
-                out.append_text(cards_text(None, back=2))
-        out.append("\n")
+            l2.append(f"   bet {fmt_bb(s.bet, self.bb)}", style=TEXT)
+        l3 = Text()
         if self.thinking:
-            out.append(f"{SPINNER[self.frame % len(SPINNER)]} thinking", style=ACCENT)
-        elif s.folded:
-            out.append("folded", style=DIM)
+            l3.append(SPINNER[self.frame % len(SPINNER)] + " ", style=ACCENT2)
+            l3.append_text(shimmer("is thinking", self.frame))
+        elif folded:
+            l3.append("folded", style=FAINT)
         elif s.all_in:
-            out.append("all-in", style="bold #e5c07b")
-        return out
+            l3.append("all-in", style="bold " + TEXT)
+        elif self.acting and not self.hero:
+            l3.append("to act", style=DIM)
+        if folded:
+            cards = [Text(" " * 11) for _ in range(4)]
+        elif s.revealed and s.hole:
+            cards = cards_lines(s.hole)
+        else:
+            cards = cards_lines(None, back=2)
+        text = [l1, l2, l3, Text("")]
+        return center_block(hjoin([cards, [Text("  ")] * 4, text], sep=""), self.size.width or 30)
 
 
 class BoardView(Static):
@@ -86,18 +114,17 @@ class BoardView(Static):
 
     def render(self) -> Text:
         st = self.state
-        out = Text(justify="center")
         if st is None:
-            return out
-        out.append_text(cards_text(st.board, pad_to=5, sep="  "))
-        out.append("\n\n")
-        out.append(f"{st.street}", style="#b4a7d6")
-        out.append("   pot ", style=DIM)
-        out.append(f"{fmt_bb(st.pot, st.bb)}bb", style="bold #e5c07b")
+            return Text()
+        lines = cards_lines(st.board, pad_to=5, sep=" ")
+        info = Text()
+        info.append(f"{st.street}", style=DIM)
+        info.append("   pot ", style=DIM)
+        info.append(f"{fmt_bb(st.pot, st.bb)} bb", style="bold " + ACCENT)
+        lines += [Text(""), info]
         if self.message:
-            out.append("\n")
-            out.append(self.message, style=ACCENT)
-        return out
+            lines.append(Text(self.message, style=DIM))
+        return center_block(lines, self.size.width or 30)
 
 
 @dataclass
@@ -181,17 +208,19 @@ class ActionBar(Static):
             return out
         for i, (k, label) in enumerate(self.row1):
             sel = i == self.sel1 and self.row == 0
-            out.append(f" {label} ", style=f"bold #1c1b19 on {ACCENT}" if sel else
-                       ("bold #e8a35c" if (i == self.sel1) else "#c2c0b6"))
-            out.append("   ")
+            out.append("❯ " if sel else "  ", style=ACCENT)
+            out.append(label, style=f"bold {ACCENT}" if sel else (TEXT if i == self.sel1 else DIM))
+            out.append("     ")
         out.append("\n\n")
         if self.raise_selected:
+            out.append("  ")
             for i, p in enumerate(self.presets):
                 sel = self.row == 1 and i == self.sel2
-                out.append(f" {p.text} ", style=f"bold #1c1b19 on {ACCENT}" if sel else "#c2c0b6")
-                out.append(" ")
+                out.append(f"{p.key} ", style=DIM)
+                out.append(p.text, style=f"bold {ACCENT} underline" if sel else TEXT)
+                out.append("   ")
             sel = self.row == 1 and self.sel2 >= len(self.presets)
-            out.append(" Custom ", style=f"bold #1c1b19 on {ACCENT}" if sel else "#c2c0b6")
+            out.append("custom", style=f"bold {ACCENT} underline" if sel else TEXT)
         return out
 
 
@@ -217,7 +246,7 @@ class StatsTable(DataTable):
             return "-" if x is None else f"{x * 100:.0f}"
         for s, name in enumerate(names):
             d = stats.get(str(s)) or stats.get(s)
-            label = Text("You" if s == hero else name, style=ACCENT if s == hero else "")
+            label = Text("You" if s == hero else name, style=ACCENT if s == hero else TEXT)
             if not d:
                 self.add_row(label, "-", "-", "-", "-")
                 continue
@@ -227,21 +256,29 @@ class StatsTable(DataTable):
 
 
 class TableView(Grid):
-    """6 seats around a central board. Hero (seat 0) bottom centre, seats go clockwise."""
+    """Seats around a central board, clockwise, hero bottom centre:
+         2   3   4
+         1  board  5
+             0
+    """
 
-    ORDER = [2, 3, 4, None, 1, 0, 5]
+    ORDER = [2, 3, 4, 1, None, 5, "", 0, ""]
 
     DEFAULT_CSS = """
-    TableView { grid-size: 3 3; grid-rows: 6 1fr 6; grid-gutter: 0 1; height: 1fr; }
-    TableView BoardView { column-span: 3; content-align: center middle; text-align: center; }
+    TableView { grid-size: 3 3; grid-rows: 4 1fr 4; grid-gutter: 0 0; height: 1fr; }
+    TableView BoardView { content-align: center middle; height: 100%; }
+    TableView SeatPanel { height: 4; }
+    TableView .mid { height: 100%; content-align: center middle; }
     """
 
     def compose(self):
         for s in self.ORDER:
             if s is None:
                 yield BoardView(id="board")
+            elif s == "":
+                yield Static()
             else:
-                yield SeatPanel(s, id=f"seat{s}", classes="seat")
+                yield SeatPanel(s, id=f"seat{s}", classes="seat" + (" mid" if s in (1, 5) else ""))
 
     def show(self, st: TableState | None, message: str = "", thinking: int | None = None,
              acting: int | None = None) -> None:
@@ -251,3 +288,24 @@ class TableView(Grid):
             p.set_state(seat, st.bb if st else 100, bool(st and st.button == p.seat),
                         acting == p.seat, thinking == p.seat, bool(st and st.hero == p.seat),
                         bool(st and st.over))
+
+
+class WinBanner(Static):
+    """Hook for a big-win moment: ``flash("+12.2bb")`` shows large text for ~1s, then fades out.
+    Deliberately plain; a later design will style it."""
+
+    DEFAULT_CSS = """
+    WinBanner { layer: overlay; width: 100%; height: 5; margin-top: 10; display: none;
+                content-align: center middle; text-align: center; background: transparent; }
+    """
+
+    def flash(self, text: str, hold: float = 0.7, fade: float = 0.3) -> None:
+        big = "  ".join(text)
+        self.update(Text(big, style="bold " + WIN, justify="center"))
+        self.styles.animate("opacity", 1.0, duration=0)  # reset
+        self.styles.opacity = 1.0
+        self.display = True
+        self.set_timer(hold, lambda: self.styles.animate("opacity", 0.0, duration=fade, on_complete=self._hide))
+
+    def _hide(self) -> None:
+        self.display = False

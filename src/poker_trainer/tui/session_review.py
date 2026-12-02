@@ -14,7 +14,8 @@ from textual.worker import get_current_worker
 
 from poker_trainer.review import review_session
 
-from .render import ACCENT, DIM, cards_plain, fmt_bb
+from .theme import ACCENT, BAD, DIM, FAINT, GOOD, TEXT
+from .render import cards_plain, fmt_bb
 from .replay import ReplayScreen
 
 
@@ -68,7 +69,7 @@ class SessionReviewScreen(Screen):
         self.query_one("#sr-body").display = True
         self.query_one("#sr-totals", Static).update(Text.assemble(
             (f"{r.hands}", "bold"), " hands   ", (f"{r.decisions}", "bold"), " decisions   EV loss ",
-            (f"{r.total_ev_loss_bb:.2f}bb", "bold #e06c75" if r.total_ev_loss_bb > 0.5 else "bold #7fb77e"),
+            (f"{r.total_ev_loss_bb:.2f}bb", "bold " + BAD if r.total_ev_loss_bb > 0.5 else "bold " + GOOD),
             (f"   ({r.elapsed_s:.0f}s)", DIM)))
         bb = self.hists[0]["config"]["bb"]
         w = self.query_one("#sr-worst", DataTable)

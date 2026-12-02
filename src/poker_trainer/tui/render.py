@@ -6,13 +6,14 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from rich.style import Style
 from rich.text import Text
 
-ACCENT = "#d97757"
-DIM = "#8a877d"
+from .theme import (ACCENT, BACK_EDGE, BACK_FILL, BACK_MARK, BAD, BG, DIM, GHOST, GOOD, OUTLINE, PANEL,  # noqa: F401
+                    SUIT_BLACK, SUIT_RED, TEXT)
+
 SUIT_SYM = {"s": "♠", "h": "♥", "d": "♦", "c": "♣"}
-SUIT_COLOR = {"s": "#1c1b19", "h": "#c0392b", "d": "#2563eb", "c": "#15803d"}
-CARD_BG = "#ece9df"
+CARD_W, CARD_H = 5, 4
 
 
 def fmt_bb(chips: int, bb: int = 100, signed: bool = False) -> str:
@@ -39,25 +40,58 @@ def parse_bb(text: str, bb: int = 100) -> int | None:
     return int(d * bb)
 
 
-def card_text(card: str | None, back: bool = False) -> Text:
-    if back or not card:
-        return Text(" ▒▒ " if back else " ·· ", style=f"bold #6b6a8f on #34344f" if back else DIM)
+def _suit_color(s: str) -> str:
+    return SUIT_RED if s in "hd" else TEXT
+
+
+def card_lines(card: str | None, back: bool = False, ghost: bool = False) -> list[Text]:
+    """A thin-outline card as 4 text rows of width 5. Backs: plain panel fill, outline, small centre mark."""
+    if back:
+        e = Style(color=BACK_EDGE, bgcolor=BACK_FILL)
+        m = Style(color=BACK_MARK, bgcolor=BACK_FILL)
+        return [Text("╭───╮", style=e), Text.assemble(("│", e), ("   ", m), ("│", e)),
+                Text.assemble(("│", e), (" ◆ ", m), ("│", e)), Text("╰───╯", style=e)]
+    if ghost or not card:
+        d = Style(color=GHOST)
+        return [Text("╭╌╌╌╮", style=d), Text("╎   ╎", style=d), Text("╎   ╎", style=d), Text("╰╌╌╌╯", style=d)]
     r, s = card[0], card[1]
     r = "10" if r == "T" else r
-    return Text(f" {r}{SUIT_SYM[s]}".ljust(4) if len(r) == 1 else f"{r}{SUIT_SYM[s]}".ljust(4),
-                style=f"bold {SUIT_COLOR[s]} on {CARD_BG}")
+    o = Style(color=OUTLINE)
+    ink = Style(color=_suit_color(s), bold=True)
+    return [Text("╭───╮", style=o),
+            Text.assemble(("│", o), (r.ljust(3), ink), ("│", o)),
+            Text.assemble(("│", o), (f" {SUIT_SYM[s]} ", ink), ("│", o)),
+            Text("╰───╯", style=o)]
+
+
+def hjoin(blocks: list[list[Text]], sep: str = " ") -> list[Text]:
+    """Join equal-height blocks of lines side by side."""
+    if not blocks:
+        return []
+    out = []
+    for row in zip(*blocks):
+        t = Text()
+        for i, c in enumerate(row):
+            if i:
+                t.append(sep)
+            t.append_text(c)
+        out.append(t)
+    return out
+
+
+def card_text(card: str | None, back: bool = False) -> Text:
+    return Text("\n").join(card_lines(card, back=back))
+
+
+def cards_lines(cards: list[str] | None, back: int = 0, pad_to: int = 0, sep: str = " ") -> list[Text]:
+    blocks = [card_lines(c) for c in (cards or [])] + [card_lines(None, back=True) for _ in range(back)]
+    for _ in range(max(0, pad_to - len(blocks))):
+        blocks.append(card_lines(None, ghost=True))
+    return hjoin(blocks, sep)
 
 
 def cards_text(cards: list[str] | None, back: int = 0, pad_to: int = 0, sep: str = " ") -> Text:
-    out = Text()
-    items: list[Text] = [card_text(c) for c in (cards or [])] + [card_text(None, back=True) for _ in range(back)]
-    for _ in range(max(0, pad_to - len(items))):
-        items.append(card_text(None))
-    for i, t in enumerate(items):
-        if i:
-            out.append(sep)
-        out.append_text(t)
-    return out
+    return Text("\n").join(cards_lines(cards, back, pad_to, sep))
 
 
 def cards_plain(cards: list[str]) -> Text:
@@ -70,7 +104,7 @@ def cards_plain(cards: list[str]) -> Text:
 
 
 def _plain_color(s: str) -> str:
-    return {"s": "#d6d3c8", "h": "#ef6a5b", "d": "#5b9bff", "c": "#4fc072"}[s]
+    return _suit_color(s)
 
 
 # ---------------------------------------------------------------- table state
@@ -170,36 +204,36 @@ def describe_event(e: dict[str, Any], names: list[str], bb: int = 100, hero: int
         who = "You" if e["seat"] == hero else names[e["seat"]]
         k = e["kind"]
         out = Text()
-        out.append(f"{who:<7}", style="bold " + (ACCENT if e["seat"] == hero else "#c2c0b6"))
+        out.append(f"{who:<7}", style="bold " + (ACCENT if e["seat"] == hero else TEXT))
         if k == "fold":
             out.append("folds", style=DIM)
         elif k == "check":
-            out.append("checks", style="#9ccfd8")
+            out.append("checks", style=TEXT)
         elif k == "call":
             out.append(f"calls {fmt_bb(e['amount'] - 0 if False else e['to_call_before'], bb)}bb"
-                       if e["to_call_before"] else "calls", style="#7fb77e")
+                       if e["to_call_before"] else "calls", style=GOOD)
             if e["stack_after"] == 0:
-                out.append(" all-in", style="bold #e5c07b")
+                out.append(" all-in", style="bold " + TEXT)
         else:
             verb = "bets" if e["to_call_before"] == 0 else "raises to"
-            out.append(f"{verb} {fmt_bb(e['amount'], bb)}bb", style="bold #e8a35c")
+            out.append(f"{verb} {fmt_bb(e['amount'], bb)}bb", style="bold " + TEXT)
             if e["stack_after"] == 0:
-                out.append(" all-in", style="bold #e5c07b")
+                out.append(" all-in", style="bold " + TEXT)
         return out
     if t == "StreetDealt":
-        out = Text(f"{street_name(e['street']):<7}", style="bold #b4a7d6")
+        out = Text(f"{street_name(e['street']):<7}", style="bold " + DIM)
         out.append_text(cards_plain(e["board"]))
         return out
     if t == "Showdown":
         who = "You" if e["seat"] == hero else names[e["seat"]]
-        out = Text(f"{who:<7}", style="bold #c2c0b6")
+        out = Text(f"{who:<7}", style="bold " + TEXT)
         out.append("shows ")
         out.append_text(cards_plain(e["cards"]))
         out.append(f"  {e['hand_desc']}", style=DIM)
         return out
     if t == "PotAwarded":
         who = "You" if e["seat"] == hero else names[e["seat"]]
-        return Text(f"{who:<7}wins {fmt_bb(e['amount'], bb)}bb", style="bold #e5c07b")
+        return Text(f"{who:<7}wins {fmt_bb(e['amount'], bb)}bb", style="bold " + TEXT)
     return None
 
 

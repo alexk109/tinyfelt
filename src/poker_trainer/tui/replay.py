@@ -14,7 +14,8 @@ from textual.worker import get_current_worker
 
 from poker_trainer.review import review_hand
 
-from .render import (ACCENT, DIM, cards_plain, describe_event, fmt_bb, hero_hole, hero_result, hist_board,
+from .theme import ACCENT, BAD, DIM, FAINT, GOOD, TEXT
+from .render import (cards_plain, describe_event, fmt_bb, hero_hole, hero_result, hist_board,
                      next_actor, table_state)
 from .widgets import LogPanel, TableView
 
@@ -25,18 +26,18 @@ def decision_text(d: Any, bb: int = 100, current: bool = False) -> Text:
     out.append("▶ " if current else "  ", style=ACCENT)
     ha = d.hero_action
     act = ha["kind"] + (f" {fmt_bb(ha['amount'], bb)}bb" if ha["kind"] == "raise" else "")
-    out.append(f"{d.street:<8}", style="bold #b4a7d6")
+    out.append(f"{d.street:<8}", style="bold " + DIM)
     out.append(f"you {act}", style="bold")
     out.append("\n")
     det = d.detail
     if d.method == "solver":
         good = d.verdict == "+"
         out.append("    solver  ", style=DIM)
-        out.append("good" if good else f"-{d.ev_loss_bb:.2f}bb", style="#7fb77e" if good else "bold #e06c75")
+        out.append("good" if good else f"-{d.ev_loss_bb:.2f}bb", style=GOOD if good else "bold " + BAD)
         out.append("\n")
         if "actions" in det:
             mix = "  ".join(f"{a} {m * 100:.0f}%" for a, m in zip(det["actions"], det["mix"]) if m >= 0.005)
-            out.append(f"    mix  {mix}\n", style="#c2c0b6")
+            out.append(f"    mix  {mix}\n", style=TEXT)
             out.append(f"    best {det['best_action']}", style=DIM)
             if d.approximate:
                 out.append("   (approx)", style=DIM)
@@ -48,12 +49,12 @@ def decision_text(d: Any, bb: int = 100, current: bool = False) -> Text:
             out.append("free check\n", style=DIM)
         else:
             ok = v == "ok"
-            out.append("in range" if ok else "deviation", style="#7fb77e" if ok else "bold #e5c07b")
+            out.append("in range" if ok else "deviation", style=GOOD if ok else "bold " + TEXT)
             out.append(f"  ({det['freq_of_chosen'] * 100:.0f}% of the time)\n", style=DIM)
     else:
         ok = d.verdict == "+"
         out.append("    equity  ", style=DIM)
-        out.append("fine" if ok else f"-{d.ev_loss_bb:.2f}bb", style="#7fb77e" if ok else "bold #e06c75")
+        out.append("fine" if ok else f"-{d.ev_loss_bb:.2f}bb", style=GOOD if ok else "bold " + BAD)
         eq, req = det.get("equity"), det.get("required_equity")
         if eq is not None:
             out.append(f"   {eq * 100:.0f}% vs {req * 100:.0f}% needed", style=DIM)
@@ -81,7 +82,7 @@ class HistoryScreen(Screen):
             r = hero_result(h)
             t.add_row(str(h.get("hand_no", i + 1)), cards_plain(hero_hole(h)), cards_plain(hist_board(h)),
                       Text(f"{fmt_bb(r, h['config']['bb'], signed=True)}bb",
-                           style="#7fb77e" if r > 0 else "#e06c75" if r < 0 else DIM),
+                           style=GOOD if r > 0 else BAD if r < 0 else DIM),
                       key=str(i))
         if self.hists:
             t.move_cursor(row=len(self.hists) - 1)

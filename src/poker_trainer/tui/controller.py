@@ -75,13 +75,13 @@ class LocalController:
 
     def settings(self) -> dict[str, Any]:
         s = self._pending or self._settings
-        return {"styles": list(s.styles), "solver": s.solver, "delay": s.delay}
+        return {"styles": list(s.styles), "solver": s.solver, "speed": s.speed}
 
     def set_settings(self, s: dict[str, Any]) -> None:
-        """Bot styles/solver apply at the next hand; delay immediately."""
-        new = Settings(list(s["styles"]), bool(s["solver"]) and self.solver_ok, float(s["delay"]))
+        """Bot styles/solver apply at the next hand; speed immediately."""
+        new = Settings(list(s["styles"]), bool(s["solver"]) and self.solver_ok, str(s["speed"]))
         self._pending = new
-        self._settings.delay = new.delay
+        self._settings.speed = new.speed
 
     def histories(self) -> list[dict[str, Any]]:
         return list(self.game.histories)
@@ -151,12 +151,18 @@ class LocalController:
     def _hero_folded(self) -> bool:
         return any(e["type"] == "ActionTaken" and e["seat"] == HERO and e["kind"] == "fold" for e in self._events)
 
+    def _pause(self, factor: float) -> None:
+        """Bot pacing; none once the hero has folded (fast-forward to the result)."""
+        d = 0.0 if self._hero_folded() else self._settings.delay * factor
+        if d > 0:
+            time.sleep(d)
+
     def _publish(self, evs: list[dict[str, Any]]) -> None:
         for i, e in enumerate(evs):
             if self._closed:
                 return
             if i and e["type"] in ("StreetDealt", "Showdown"):
-                time.sleep(self._settings.delay * (0.35 if self._hero_folded() else 0.8))
+                self._pause(0.8)
             self._events.append(e)
             f = filter_event(e, HERO)
             if f is not None:
@@ -171,7 +177,7 @@ class LocalController:
                 break
             self._thinking = seat
             self._emit({"type": "thinking", "seat": seat})
-            time.sleep(self._settings.delay * (0.35 if self._hero_folded() else 1.0))
+            self._pause(1.0)
             evs = event_dicts(bot_step(g))
             self._thinking = None
             self._emit({"type": "thinking", "seat": None})

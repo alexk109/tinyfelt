@@ -16,6 +16,8 @@ from poker_trainer.solver.client import DEFAULT_BINARY, SolverClient
 
 STYLES = list(DIFFICULTY) + [p.lower() for p in PRESETS]
 DEFAULT_MIX = ["rec", "fish", "reg", "rec", "pro"]
+# bot speed presets -> seconds between bot actions (always 0 once the hero has folded)
+SPEEDS = {"instant": 0.0, "fast": 0.15, "normal": 0.35, "slow": 0.7}
 N_SEATS = 6
 HERO = 0
 
@@ -28,10 +30,14 @@ def solver_available() -> bool:
 class Settings:
     styles: list[str] = field(default_factory=lambda: list(DEFAULT_MIX))  # seats 1..5
     solver: bool = True
-    delay: float = 0.4
+    speed: str = "normal"
+
+    @property
+    def delay(self) -> float:
+        return SPEEDS.get(self.speed, SPEEDS["normal"])
 
     def copy(self) -> "Settings":
-        return Settings(list(self.styles), self.solver, self.delay)
+        return Settings(list(self.styles), self.solver, self.speed)
 
 
 def profile_for(style: str):

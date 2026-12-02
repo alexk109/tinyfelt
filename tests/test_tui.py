@@ -6,6 +6,7 @@ from poker_trainer.tui.app import PokerApp, TableScreen
 from poker_trainer.tui.driver import Settings
 from poker_trainer.tui.render import fmt_bb, parse_bb, preset_sizes, table_state, card_text, next_actor
 from poker_trainer.tui.replay import HistoryScreen, ReplayScreen
+from poker_trainer.tui.settings import SettingsScreen
 from poker_trainer.tui.session_review import SessionReviewScreen
 
 
@@ -21,8 +22,9 @@ def test_parse_bb():
 
 
 def test_card_text():
-    assert "A♠" in card_text("As").plain and "10♥" in card_text("Th").plain
-    assert "▒" in card_text(None, back=True).plain
+    a, t = card_text("As").plain, card_text("Th").plain
+    assert "A" in a and "♠" in a and "10" in t and "♥" in t and len(a.split("\n")) == 4
+    assert "◆" in card_text(None, back=True).plain
 
 
 def _hist():
@@ -53,8 +55,22 @@ def test_table_state_from_events():
 
 def test_pilot_play_history_replay(tmp_path):
     async def run():
-        app = PokerApp(Settings(delay=0.0, solver=False), seed=2, save_dir=None, use_solver=False)
+        app = PokerApp(Settings(speed="instant", solver=False), seed=2, save_dir=None, use_solver=False)
         async with app.run_test(size=(140, 45)) as pilot:
+            await pilot.press("s")
+            await pilot.pause()
+            sc = app.screen
+            assert isinstance(sc, SettingsScreen) and sc.cursor == 0
+            await pilot.press("down", "down")
+            assert sc.cursor == 2
+            before = sc.value(2)
+            await pilot.press("right")
+            assert sc.value(2) != before and sc.cursor == 2
+            await pilot.press("down", "down", "down", "right")  # solver row (unavailable here)
+            assert sc.cursor == 5
+            await pilot.press("escape")
+            await pilot.pause()
+            assert isinstance(app.screen, TableScreen)
             for _ in range(6):
                 await _wait_turn(pilot, app)
                 await pilot.press("c")
@@ -95,3 +111,63 @@ def test_controller_filters_private_info():
     assert all((filter_event(e, 0) is None) == (e['seat'] != 0) for e in hole)
     act = next(e for e in h["events"] if e["type"] == "ActionTaken" and e["seat"] != 0)
     assert filter_event({**act, "info": {"x": 1}}, 0)["info"] == {}
+
+
+def test_settings_save_and_speed():
+    from poker_trainer.tui.driver import SPEEDS
+    assert SPEEDS == {"instant": 0.0, "fast": 0.15, "normal": 0.35, "slow": 0.7}
+    assert Settings().speed == "normal"
+
+    async def run():
+        app = PokerApp(Settings(speed="instant", solver=False), seed=2, save_dir=None, use_solver=False)
+        got = []
+        async with app.run_test(size=(120, 40)) as pilot:
+            sc = SettingsScreen(Settings(solver=False), False)
+            await app.push_screen(sc, got.append)
+            await pilot.press("right", "down", "down", "down", "down", "down", "down", "left", "enter")
+            await pilot.pause()
+        assert got[0].styles[0] != Settings().styles[0] and got[0].speed == "fast" and not got[0].solver
+    asyncio.run(run())
+
+
+def test_splash_and_logo(tmp_path):
+    from poker_trainer.tui.splash import SplashScreen
+
+    async def run():
+        app = PokerApp(Settings(speed="instant", solver=False), seed=2, save_dir=None, use_solver=False, splash=True)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            assert isinstance(app.screen, SplashScreen)
+            await pilot.press("enter")
+            await pilot.pause()
+            assert isinstance(app.screen, TableScreen)
+    asyncio.run(run())
+
+
+def test_load_logo(tmp_path, monkeypatch):
+    import json
+    from poker_trainer.tui import logo
+    monkeypatch.setattr(logo, "ASSETS", tmp_path)
+    assert logo.load_logo("small") is None
+    (tmp_path / "logo_small.json").write_text(json.dumps(
+        {"name": "x", "width": 2, "height": 1, "cells": [[["a", "#ffffff", "#000000"], ["b", "#fff", None]]]}))
+    lines = logo.load_logo("small")
+    assert lines and lines[0].plain == "ab"
+
+
+def test_theme_tokens_and_win_banner():
+    from poker_trainer.tui import theme
+    from poker_trainer.tui.widgets import WinBanner
+    css = theme.css_vars()
+    assert all(f"$t-{k.replace('_', '-')}:" in css for k in theme.TOKENS)
+
+    async def run():
+        app = PokerApp(Settings(speed="instant", solver=False), seed=2, save_dir=None, use_solver=False)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            w = app.screen.query_one("#win", WinBanner)
+            w.flash("+12.2bb", hold=0.05, fade=0.05)
+            assert w.display
+            await pilot.pause(0.6)
+            assert not w.display
+    asyncio.run(run())

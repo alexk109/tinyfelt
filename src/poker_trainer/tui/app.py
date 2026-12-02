@@ -16,25 +16,30 @@ from poker_trainer.solver.client import SolverClient
 
 from .controller import LocalController
 from .driver import HERO, Settings
-from .render import (ACCENT, DIM, cards_plain, describe_event, fmt_bb, hero_result, parse_bb, preset_sizes, table_state)
+from .logo import load_logo
+from .theme import ACCENT, ACCENT2, BAD, DIM, TEXT, css_vars
+from .render import (cards_plain, describe_event, fmt_bb, hero_result, parse_bb, preset_sizes, table_state)
 from .replay import HistoryScreen
 from .session_review import SessionReviewScreen
 from .settings import SettingsScreen
-from .widgets import ActionBar, LogPanel, Preset, StatsTable, TableView
+from .splash import SplashScreen
+from .widgets import ActionBar, LogPanel, Preset, StatsTable, TableView, WinBanner
 
-HELP = """\
-[b #d97757]Poker Trainer[/]
+BIG_WIN_BB = 10  # hero net win (bb) that triggers the WinBanner
 
-[b]Acting[/]
+HELP = f"""\
+[b {ACCENT}]poker trainer[/]
+
+[{DIM}]acting[/]
   ← → ↑ ↓   move highlight        Enter   confirm
   f fold    c / x check or call   r raise (r again: custom amount)
   1-5       bet presets (⅓ ½ ¾ pot all-in; preflop 2.5x 3x 4x pot all-in)
   Enter / Space   next hand
 
-[b]Screens[/]
+[{DIM}]screens[/]
   h  hand history → Enter to replay (← → step, v review hand)
   v  session review (EV loss, leaks)
-  s  settings (bot styles, solver, delay)
+  s  settings (bot styles, solver, speed)
   t  toggle stats panel      ?  this help      ctrl+q  quit
 
 Amounts are in big blinds.  esc closes this screen."""
@@ -50,6 +55,7 @@ class HelpScreen(ModalScreen[None]):
 
 class TableScreen(Screen):
     AUTO_FOCUS = ""
+    DEFAULT_CSS = "TableScreen { layers: base overlay; }"
 
     BINDINGS = [
         Binding("f", "fold", "fold"), Binding("c", "call", "check/call"), Binding("x", "call", "check", show=False),
@@ -75,7 +81,11 @@ class TableScreen(Screen):
 
     # ---------------------------------------------------------------- layout
     def compose(self) -> ComposeResult:
-        yield Static(id="header")
+        with Horizontal(id="head"):
+            small = load_logo("small")
+            if small:
+                yield Static(Text("\n").join(small), id="logo-small")
+            yield Static(id="header")
         with Horizontal(id="main"):
             with Vertical(id="left"):
                 yield TableView(id="table")
@@ -84,6 +94,7 @@ class TableScreen(Screen):
             with Vertical(id="sidebar"):
                 yield LogPanel(id="log")
                 yield StatsTable(id="stats")
+        yield WinBanner(id="win")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -146,8 +157,8 @@ class TableScreen(Screen):
 
     def _header(self) -> None:
         net = sum(hero_result(h) for h in self.ctl.histories())
-        t = Text.assemble(("✻ ", ACCENT), ("Poker Trainer", "bold"),
-                          (f"   hand {self.hand_no}  ·  you {fmt_bb(net, 100, signed=True)}bb", DIM))
+        t = Text.assemble(("poker trainer", f"bold {TEXT}"),
+                          (f"    hand {self.hand_no}  ·  you {fmt_bb(net, 100, signed=True)} bb", DIM))
         self.query_one("#header", Static).update(t)
 
     def _apply(self, e: dict[str, Any]) -> None:
@@ -164,7 +175,9 @@ class TableScreen(Screen):
         r = m["net"][str(HERO)]
         self.query_one("#log", LogPanel).line(
             Text(f"You {fmt_bb(r, 100, signed=True)}bb",
-                 style="bold " + ("#7fb77e" if r > 0 else "#e06c75" if r < 0 else DIM)), gap=True)
+                 style="bold " + (ACCENT2 if r > 0 else BAD if r < 0 else DIM)), gap=True)
+        if r >= BIG_WIN_BB * 100:
+            self.query_one("#win", WinBanner).flash(f"{fmt_bb(r, 100, signed=True)}bb")
         self.query_one("#stats", StatsTable).refresh_stats(self.names, m["stats"])
         self.query_one("#actions", ActionBar).reset("Enter  next hand")
         self._redraw("Hand over")
@@ -294,9 +307,9 @@ class TableScreen(Screen):
 
         def done(res: Settings | None) -> None:
             if res is not None:
-                self.ctl.set_settings({"styles": res.styles, "solver": res.solver, "delay": res.delay})
+                self.ctl.set_settings({"styles": res.styles, "solver": res.solver, "speed": res.speed})
                 self.notify("Settings apply from the next hand")
-        self.app.push_screen(SettingsScreen(Settings(d["styles"], d["solver"], d["delay"]),
+        self.app.push_screen(SettingsScreen(Settings(d["styles"], d["solver"], d["speed"]),
                                             self.ctl.capabilities()["solver"]), done)
 
     def action_help(self) -> None:
@@ -307,42 +320,47 @@ class TableScreen(Screen):
         s.display = not s.display
 
 
-CSS = """
-Screen { background: #1f1e1d; color: #c2c0b6; }
-#header { height: 1; padding: 0 2; margin-top: 1; }
+CSS = css_vars() + """
+Screen { background: $t-bg; color: $t-text; }
+#head { height: auto; padding: 1 2 0 2; }
+#header { height: 1; width: 1fr; margin-top: 0; }
+#logo-small { width: auto; height: auto; margin-right: 2; }
 #main { padding: 1 2 0 2; }
 #left { width: 1fr; }
-#sidebar { width: 42; margin-left: 2; }
+#sidebar { width: 36; margin-left: 2; padding-left: 2; border-left: solid $t-rule; }
 TableView { height: 1fr; }
-.seat { border: round #3a3935; padding: 0 1; height: 6; }
-.seat.acting { border: round #d97757; }
-.seat.thinking { border: round #6c6a60; }
-.seat.folded { color: #6c6a60; border: round #2a2926; }
-#actions { height: 5; padding: 1 2 0 2; }
-#custom { margin: 0 2; border: tall #3a3935; background: #262523; }
-#log { height: 1fr; background: #1f1e1d; scrollbar-size-vertical: 1; padding: 0 1; }
-#stats { height: auto; max-height: 10; background: #1f1e1d; margin-top: 1; }
-DataTable { background: #1f1e1d; }
-DataTable > .datatable--header { background: #1f1e1d; color: #8a877d; text-style: none; }
-DataTable > .datatable--cursor { background: #d97757 30%; color: #ece9df; }
-Footer { background: #1f1e1d; }
-Footer .footer-key--key { color: #d97757; background: #1f1e1d; }
-Footer .footer-key--description { color: #8a877d; }
+#actions { height: 5; padding: 1 0 0 2; }
+#custom { margin: 0 2; border: none; border-bottom: solid $t-line; background: $t-bg; padding: 0; height: 2; }
+#custom:focus { border-bottom: solid $t-accent; }
+#log { height: 1fr; background: $t-bg; scrollbar-size-vertical: 1; scrollbar-color: $t-line; scrollbar-background: $t-bg; }
+#stats { height: auto; max-height: 10; background: $t-bg; margin-top: 1; }
+DataTable { background: $t-bg; color: $t-text; scrollbar-size-vertical: 1; }
+DataTable > .datatable--header { background: $t-bg; color: $t-dim; text-style: none; }
+DataTable > .datatable--cursor { background: $t-panel; color: $t-accent; text-style: bold; }
+DataTable > .datatable--hover { background: $t-bg; }
+Footer { background: $t-bg; }
+Footer FooterKey { background: $t-bg; }
+Footer .footer-key--key { color: $t-dim; background: $t-bg; text-style: none; }
+Footer .footer-key--description { color: $t-dim; background: $t-bg; }
 .title { padding: 1 2 0 2; height: 3; }
-.hint { padding: 0 2; color: #8a877d; }
-.sec { padding: 1 0 0 0; }
-.modal { background: #262523; border: round #3a3935; padding: 1 2; }
-HelpScreen, SettingsScreen { align: center middle; }
+.hint { padding: 0 2; color: $t-dim; }
+.sec { padding: 1 0 0 0; color: $t-dim; }
+.modal { background: $t-panel; border: none; padding: 1 3; }
+HelpScreen, SettingsScreen { align: center middle; background: $t-bg 70%; }
 #help-box { width: 80; height: auto; }
-#settings-box { width: 60; height: auto; }
-#settings-box .row { height: 3; }
-#settings-box .lbl { width: 16; padding-top: 1; }
+#settings-box { width: 56; height: auto; }
+#splash { align: center middle; width: 100%; height: 100%; }
+#splash > Static { width: auto; height: auto; content-align: center middle; }
+#splash-title { margin-top: 1; }
+#splash-tag { margin-top: 1; }
+#splash-go { margin-top: 2; }
 #rp-left { width: 1fr; padding: 0 2; }
-#rp-right { width: 46; padding: 1 2 0 0; }
+#rp-right { width: 46; padding: 1 2 0 2; border-left: solid $t-rule; }
 #rp-log { height: 1fr; }
-#rp-review-box { height: 1fr; margin-top: 1; border-top: solid #3a3935; }
+#rp-review-box { height: 1fr; margin-top: 1; border-top: solid $t-rule; }
 #sr-body { padding: 0 2; }
 #sr-status, #sr-progress { padding: 0 2; }
+#sr-progress Bar { color: $t-accent; }
 #sr-body DataTable { height: auto; max-height: 12; }
 #hist { margin: 1 2; height: 1fr; }
 """
@@ -355,15 +373,19 @@ class PokerApp(App[None]):
     BINDINGS = [Binding("ctrl+q", "quit", "quit")]
 
     def __init__(self, settings: Settings | None = None, seed: int = 1, save_dir: str | None = "hands",
-                 use_solver: bool = True, controller: Any = None) -> None:
+                 use_solver: bool = True, controller: Any = None, splash: bool = False) -> None:
         super().__init__()
+        self.splash = splash
         self.controller = controller or LocalController(settings or Settings(), seed, save_dir, use_solver)
         self.solver_ok = bool(self.controller.capabilities()["solver"])
         self._review_client: SolverClient | None = None
         self.review_cache: dict[int, Any] = {}
 
     def on_mount(self) -> None:
-        self.push_screen(TableScreen())
+        self.push_screen(SplashScreen() if self.splash else TableScreen())
+
+    def start_game(self) -> None:
+        self.switch_screen(TableScreen())
 
     def on_unmount(self) -> None:
         self.controller.close()

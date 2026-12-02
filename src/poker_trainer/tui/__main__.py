@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 
 from .app import PokerApp
-from .driver import DEFAULT_MIX, STYLES, Settings
+from .driver import DEFAULT_MIX, SPEEDS, STYLES, Settings
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -13,7 +13,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--profiles", help="comma-separated styles for seats 1-5 (difficulties or TAG/LAG/...)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--no-solver", action="store_true")
-    ap.add_argument("--delay", type=float, default=0.4, help="seconds between bot actions")
+    ap.add_argument("--speed", choices=list(SPEEDS), default="normal", help="bot speed")
     ap.add_argument("--save-dir", default="hands")
     a = ap.parse_args(argv)
     styles = list(DEFAULT_MIX)
@@ -25,7 +25,7 @@ def main(argv: list[str] | None = None) -> None:
         if bad or not ps:
             ap.error(f"unknown profile(s) {bad}; choose from {', '.join(STYLES)}")
         styles = [ps[i % len(ps)] for i in range(5)]
-    PokerApp(Settings(styles, not a.no_solver, a.delay), a.seed, a.save_dir, not a.no_solver).run()
+    PokerApp(Settings(styles, not a.no_solver, a.speed), a.seed, a.save_dir, not a.no_solver, splash=True).run()
 
 
 if __name__ == "__main__":

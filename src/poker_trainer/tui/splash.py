@@ -1,0 +1,35 @@
+"""Startup splash: logo (assets/logo_large.json) or a text wordmark; Enter to start."""
+from __future__ import annotations
+
+from rich.text import Text
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.containers import Vertical
+from textual.screen import Screen
+from textual.widgets import Static
+
+from .logo import load_logo
+from .render import ACCENT, DIM, TEXT, cards_lines
+
+
+def wordmark() -> list[Text]:
+    return [Text("p o k e r   t r a i n e r", style=f"bold {TEXT}")]
+
+
+class SplashScreen(Screen):
+    BINDINGS = [Binding("enter", "start", "start"), Binding("space", "start", show=False)]
+
+    def compose(self) -> ComposeResult:
+        logo = load_logo("large")
+        with Vertical(id="splash"):
+            if logo:
+                yield Static(Text("\n").join(logo), id="splash-logo")
+            else:
+                yield Static(Text("\n").join(cards_lines(None, back=3, sep="  ")), id="splash-logo")
+            yield Static(Text("\n").join(wordmark()) if not logo else Text(""), id="splash-title")
+            yield Static(Text("a quiet table for getting better.", style=DIM), id="splash-tag")
+            yield Static(Text.assemble(("❯ ", ACCENT), ("start", f"bold {ACCENT}"), ("     enter", DIM)),
+                         id="splash-go")
+
+    def action_start(self) -> None:
+        self.app.start_game()
