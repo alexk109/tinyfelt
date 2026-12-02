@@ -41,6 +41,21 @@ class SolverClient:
             while len(self._lru) > self.lru_size:
                 self._lru.popitem(last=False)
 
+    def peek(self, request: dict[str, Any]) -> dict[str, Any] | None:
+        """Cached solver output for `request` (memory or disk), or None; never launches the solver."""
+        key = request_key(request)
+        with self._lock:
+            hit = self._lru.get(key)
+        if hit is None and self.cache_dir:
+            try:
+                f = self.cache_dir / f"{key}.json"
+                if f.exists():
+                    hit = json.loads(f.read_text())
+                    self._remember(key, hit)
+            except (OSError, ValueError):
+                hit = None
+        return hit
+
     def solve(self, request: dict[str, Any]) -> dict[str, Any] | None:
         """Return the solver JSON output, or None on timeout/error. Sets ``last_cached``."""
         key = request_key(request)

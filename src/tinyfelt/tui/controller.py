@@ -37,6 +37,9 @@ class TableController(Protocol):
     def settings(self) -> dict[str, Any]: ...
     def set_settings(self, s: dict[str, Any]) -> None: ...
     def capabilities(self) -> dict[str, Any]: ...
+    def hint(self, seat: int, solver: bool = False) -> dict[str, Any] | None: ...
+    def hud(self) -> dict[str, dict[str, Any]]: ...
+    def opp_ranges(self, seat: int) -> dict[str, dict[str, float]]: ...
     def close(self) -> None: ...
 
 
@@ -91,6 +94,36 @@ class LocalController:
 
     def histories(self) -> list[dict[str, Any]]:
         return list(self.game.histories)
+
+    # ---- learning aids (blocking; call from a worker). Return only derived, seat-safe data.
+    def _snapshot(self) -> dict[str, Any] | None:
+        eng = self.game.engine
+        return None if eng is None else eng.history()
+
+    def hint(self, seat: int, solver: bool = False) -> dict[str, Any] | None:
+        from tinyfelt.coach.hints import add_solver, compute_hint
+        h = self._snapshot()
+        if h is None or seat != HERO:
+            return None
+        client = self._client or (SolverClient(binary=self.solver_path) if self.solver_ok else None)
+        try:
+            hint = compute_hint(h, seat)
+            if hint is not None and solver and client is not None:
+                add_solver(hint, h, seat, client)
+        except Exception:
+            return None
+        return None if hint is None else hint.to_dict()
+
+    def hud(self) -> dict[str, dict[str, Any]]:
+        from tinyfelt.stats.hud import hud_lines
+        g = self.game
+        st = hud_lines(g.store, list(g.histories), g.names, HERO)
+        return {str(s): {**v.to_dict(), "line": v.line()} for s, v in st.items()}
+
+    def opp_ranges(self, seat: int) -> dict[str, dict[str, float]]:
+        from tinyfelt.coach.rangeview import visible_ranges
+        h = self._snapshot()
+        return {} if h is None else {str(s): r for s, r in visible_ranges(h, seat).items()}
 
     def stats(self) -> dict[str, dict[str, Any]]:
         return {str(k): v for k, v in compute_stats(self.game.histories).items()}

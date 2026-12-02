@@ -74,7 +74,7 @@ def main(argv: list[str] | None = None) -> None:
         s.stack = a.stack_bb * s.bb
     if a.card_back:
         s.card_back = a.card_back
-    PokerApp(s, a.seed, a.export_jsonl, s.solver, splash=True).run()
+    PokerApp(s, a.seed, a.export_jsonl, s.solver, splash=True, hints=cfg.hints, hud=cfg.hud).run()
 
 
 if __name__ == "__main__":
