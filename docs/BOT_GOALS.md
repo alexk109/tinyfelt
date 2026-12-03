@@ -11,6 +11,9 @@ measures against it, and reports against it.
 - Always report the 95% CI. A change counts as an improvement only if it beats the baseline by more than the
   combined CI, or improves the primary metric while nothing else regresses beyond its CI.
 - Fixed seeds, duplicate deals, scratch `TINYFELT_HOME`. Save scorecards; compare with `--baseline`.
+- Graded EV loss per 100 hands depends on the spot mix, so it is only comparable at fixed preflop play. When
+  preflop ranges/charts change, judge by outcomes (paired `bench spots` on the same bank, duplicate head-to-head
+  vs the previous version, exploiter suite), and re-baseline graded loss afterwards.
 - No overfitting to the exploiter suite: if a fix only beats one exploiter (e.g. "call down vs barrel" that
   then loses to a value-heavy bettor), it does not count. Check graded EV loss did not get worse, and add a
   counter-exploiter when you suspect overfit.
