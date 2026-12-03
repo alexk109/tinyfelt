@@ -190,6 +190,9 @@ def main(argv: list[str] | None = None) -> None:
     if argv and argv[0] == "hu-coverage":
         from .hu_coverage import main as cmain
         return cmain(argv[1:])
+    if argv and argv[0] == "hu-accuracy":
+        from .hu_accuracy import main as amain
+        return amain(argv[1:])
     ap = argparse.ArgumentParser(prog="tinyfelt bench", description="bot strength benchmark (duplicate poker)")
     ap.add_argument("mode", choices=["hu", "ring", "rr", "ladder"],
                     help="hu: --a vs --b; ring: --a vs 5x --b (6-max); rr: HU round-robin of --levels; "

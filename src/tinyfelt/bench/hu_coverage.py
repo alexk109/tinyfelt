@@ -150,6 +150,43 @@ def _chunk(task: tuple) -> list[dict[str, Any]]:
     return out
 
 
+FINE_FLOP = {"flop": {"bet": "33%,75%", "raise": "3x"}, "turn": {"bet": "66%", "raise": "a"},
+             "river": {"bet": "75%", "raise": "a"}}
+FINE_TR = {"turn": {"turn": {"bet": "33%,66%,100%", "raise": "2.5x,a"}, "river": {"bet": "50%,100%,a", "raise": "2.5x,a"}},
+           "river": {"river": {"bet": "33%,66%,100%,a", "raise": "2.5x,a"}}}
+
+
+def fine_flop_sizes(req: dict[str, Any]) -> dict[str, Any]:
+    from tinyfelt.solver.sizes import extended
+    ext = extended(req.get("action_path") or [], req["pot"], req["eff_stack"], "flop", FINE_FLOP["flop"])
+    return {**FINE_FLOP, "flop": ext or FINE_FLOP["flop"]}
+
+
+def fine_tr_sizes(req: dict[str, Any], street: str) -> dict[str, Any]:
+    from tinyfelt.solver.sizes import extended
+    sz = {k: dict(v) for k, v in FINE_TR[street].items()}
+    ext = extended(req.get("action_path") or [], req["pot"], req["eff_stack"], street, sz[street])
+    if ext:
+        sz[street] = ext
+    return sz
+
+
+def fine_request(req: dict[str, Any], hero_range: dict[str, float], villain_range: dict[str, float], hero_oop: bool,
+                 hole: str, street: str) -> dict[str, Any]:
+    """Reference request: more iterations, a tighter target, more bet sizes (plus the opponent's actual sizes);
+    flop ranges capped at 250 combos (uncapped on turn/river)."""
+    from tinyfelt.ranges.range import serialize
+    from tinyfelt.solver import flop as F
+    if street == "flop":
+        h = F.cap_range(hero_range, 250, [hole], 0.03)
+        v = F.cap_range(villain_range, 250, None, 0.03)
+        oop, ip = (h, v) if hero_oop else (v, h)
+        return {**req, "oop_range": serialize(oop), "ip_range": serialize(ip), "max_iterations": 150,
+                "target_exploitability_pct": 0.7, "sizes": fine_flop_sizes(req)}
+    return {**req, "max_iterations": 600 if street == "turn" else 1000, "target_exploitability_pct": 0.2,
+            "sizes": fine_tr_sizes(req, street)}
+
+
 class FineGrader:
     """EV loss of the bot's action vs a finer reference solve of the same node (turn/river: more iterations,
     uncapped ranges, 3+ bet sizes; flop: capped 250 combos, 2 sizes, more iterations)."""
@@ -158,30 +195,15 @@ class FineGrader:
         self.client, self.timeout = client, timeout
 
     def fine_request(self, eng: HandEngine, seat: int) -> tuple[dict[str, Any], str] | None:
-        from tinyfelt.ranges.range import norm_combo, serialize
-        from tinyfelt.solver import flop as F
+        from tinyfelt.ranges.range import norm_combo
         from tinyfelt.solver.spot import spot_with_meta
         sp = spot_with_meta(eng, seat, None)
         if sp is None:
             return None
         req, meta = sp
         hole = norm_combo("".join(eng.hole(seat)))
-        if eng.street == "flop":
-            h = F.cap_range(meta["hero_range"], 250, [hole], 0.03)
-            v = F.cap_range(meta["villain_range"], 250, None, 0.03)
-            oop, ip = (h, v) if meta["hero"] == meta["oop"] else (v, h)
-            fine = {**req, "oop_range": serialize(oop), "ip_range": serialize(ip), "max_iterations": 150,
-                    "target_exploitability_pct": 0.7,
-                    "sizes": {"flop": {"bet": "33%,75%", "raise": "3x"}, "turn": {"bet": "66%", "raise": "a"},
-                              "river": {"bet": "75%", "raise": "a"}}}
-        elif eng.street == "turn":
-            fine = {**req, "max_iterations": 600, "target_exploitability_pct": 0.2,
-                    "sizes": {"turn": {"bet": "33%,66%,100%", "raise": "2.5x,a"},
-                              "river": {"bet": "50%,100%,a", "raise": "2.5x,a"}}}
-        else:
-            fine = {**req, "max_iterations": 1000, "target_exploitability_pct": 0.2,
-                    "sizes": {"river": {"bet": "33%,66%,100%,a", "raise": "2.5x,a"}}}
-        return fine, hole
+        return fine_request(req, meta["hero_range"], meta["villain_range"], meta["hero"] == meta["oop"], hole,
+                            eng.street), hole
 
     def grade(self, eng: HandEngine, seat: int, act: Action, info: dict[str, Any]) -> dict[str, Any] | None:
         from tinyfelt.bench.exploit import ev_loss_chips

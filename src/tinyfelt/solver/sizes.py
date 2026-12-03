@@ -38,6 +38,8 @@ def observed(path: list[str], pot0: int, eff: int) -> list[tuple[str, float | No
 
 
 def _err(x: float, options: list[float]) -> float:
+    if not options:
+        return 1.0
     return min(abs(x - o) / max(x, 1e-9) for o in options)
 
 
