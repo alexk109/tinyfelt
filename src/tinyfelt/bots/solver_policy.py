@@ -186,6 +186,11 @@ class SolverPolicy:
         hands = out.get("hands", {})
         combo = norm_combo("".join(ctx.hole))
         row = hands.get(combo) or next((v for k, v in hands.items() if norm_combo(k) == combo), None)
+        similar = None
+        if row is None and hands:   # zero reach at this node (hero's own earlier line never takes it): play the
+            from tinyfelt.solver import flop as F   # strategy of the most similar hand that does reach it
+            similar = F.nearest_combo(ctx.board, combo, hands)
+            row = hands.get(similar) if similar else None
         if row is None:
             self.last_reason = "no_spot.hero_combo_missing"
             return None
@@ -201,6 +206,8 @@ class SolverPolicy:
                 "ev": row.get("ev"), "chosen": names[i], "mapped_path": out.get("mapped_path"),
                 "request_path": req["action_path"], "solve_ms": ms, "cached": cached,
                 "exploitability_pct": out.get("exploitability_pct")}
+        if similar:
+            info["similar_hand"] = similar
         return action, info
 
 
