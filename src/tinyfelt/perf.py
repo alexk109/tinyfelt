@@ -24,12 +24,16 @@ class PerfProfile:
     equity_samples: int            # Monte Carlo samples for postflop equity
     cache_max_mb: int              # on-disk solver cache limit
     presolve: bool                 # allow background pre-solving
+    flop_live: bool = False        # may solve a flop live when the presolved library cannot answer (else library only)
+    live_budget_s: float = 0.0     # turn/river live solve wall budget (anytime: returns the best strategy so far)
+    flop_expl_pct: float = 3.0     # live flop target exploitability (% of pot)
+    exact_flop_sizes: bool = False  # solve live when the opponent's flop bet is off the library's size
 
 
 _PROFILES = {
-    "low": PerfProfile("low", 1, 60, 150, 1.5, False, 0.0, 0, 0, 800, 200, False),
-    "medium": PerfProfile("medium", 4, 110, 300, 0.7, True, 10.0, 90, 35, 2000, 1000, False),
-    "high": PerfProfile("high", 0, 150, 400, 0.5, True, 8.0, 120, 45, 3000, 4000, True),
+    "low": PerfProfile("low", 1, 60, 150, 1.5, True, 0.0, 0, 0, 800, 200, False, False, 2.0, 3.0),
+    "medium": PerfProfile("medium", 4, 110, 300, 0.7, True, 10.0, 90, 35, 2000, 1000, False, True, 6.0, 3.0),
+    "high": PerfProfile("high", 0, 150, 400, 0.5, True, 30.0, 120, 45, 3000, 4000, True, True, 30.0, 3.0, True),
 }
 
 

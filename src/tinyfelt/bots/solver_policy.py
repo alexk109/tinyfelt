@@ -10,6 +10,7 @@ from typing import Any
 from tinyfelt.engine.hand import Action
 from tinyfelt.ranges.range import norm_combo
 from tinyfelt.solver.client import SolverClient
+from tinyfelt.solver.sizes import OFF_TOL, off_tree
 from tinyfelt.solver.spot import last_none_reason, spot_with_meta
 
 from .base import DecisionContext, Profile, clamp_raise
@@ -66,11 +67,16 @@ class SolverPolicy:
         self.last_reason: str | None = None  # why the last decide() returned None: off | no_spot | timeout
         self.flop_cap, self.flop_iters, self.flop_timeout = F.LIVE_CAP, F.LIVE_ITERS, 8.0
         self.perf = perf
+        self.flop_live, self.exact_sizes = True, False   # perf tiers override
+        self.flop_expl, self.live_s = F.LIVE_EXPL_PCT, 0.0
         if perf is not None:
             if not perf.flop:
                 self.streets = tuple(s for s in self.streets if s != 'flop')
             else:
                 self.flop_cap, self.flop_iters, self.flop_timeout = perf.flop_cap, perf.flop_iters, perf.flop_budget_s
+                self.flop_live, self.flop_expl = perf.flop_live, perf.flop_expl_pct
+                self.exact_sizes = perf.exact_flop_sizes
+            self.live_s = perf.live_budget_s
 
     def _build(self, eng: Any, seat: int, street: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
         """The (request, meta) this policy would solve for `seat` right now (shared by decide and prefetch)."""
@@ -79,7 +85,12 @@ class SolverPolicy:
         sp = spot_with_meta(eng, seat, its)
         if sp is not None and self.perf is not None and street != 'flop':
             sp[0]['target_exploitability_pct'] = self.perf.expl_pct
+            if self.live_s > 0:  # anytime solve: the solver stops by itself and returns its best strategy so far
+                sp[0]['time_limit_ms'] = int(self.live_s * 800)
         return sp
+
+    def _live_timeout(self) -> float | None:
+        return self.live_s + 3.0 if self.live_s > 0 else None
 
     def prefetch(self, eng: Any, seat: int, tag: Any = None) -> bool:
         """Start the solve this bot will need on the current street in the background (think-time solving):
@@ -93,16 +104,19 @@ class SolverPolicy:
             return False
         req, meta = sp
         if street != "flop":
-            self.client.prefetch(req, tag=tag)
+            self.client.prefetch(req, tag=tag, timeout=self._live_timeout())
             return True
         from tinyfelt.solver import flop as F
         hole = norm_combo("".join(eng.hole(seat)))
         nraise = sum(1 for a in eng.action_log["preflop"] if a.kind == "raise")
         if self._presolved(eng.board, nraise, req, hole)[1] is not None:
             return False
+        if not self.flop_live:
+            return False
         lreq = F.flop_request(req, meta["hero_range"], meta["villain_range"], meta["hero"] == meta["oop"], hole,
-                              cap=self.flop_cap, iters=self.flop_iters)
-        self.client.prefetch(lreq, timeout=self.flop_timeout, tag=tag)
+                              cap=self.flop_cap, iters=self.flop_iters, expl_pct=self.flop_expl,
+                              time_limit_ms=int(self.flop_timeout * 800))
+        self.client.prefetch(lreq, timeout=self.flop_timeout + 3.0, tag=tag)
         return True
 
     def _presolved(self, board: list[str], nraise: int, req: dict[str, Any], hole: str
@@ -116,6 +130,9 @@ class SolverPolicy:
             spot, scale = m
             miss = "no_bundle"
             hit = self.stores[spot].lookup(board, self.nearest)
+            if hit is not None and self.exact_sizes and self.flop_live and \
+                    off_tree(req["action_path"], req["pot"], req["eff_stack"], "flop") > OFF_TOL:
+                hit, miss = None, "off_tree"   # the opponent's size is not the library's: solve it live
             if hit is not None:
                 bundle, perm, bflop, approx = hit
                 node = F.walk(bundle, req["action_path"], scale, req["eff_stack"])
@@ -143,7 +160,7 @@ class SolverPolicy:
         if ctx.street == "flop":
             return self._decide_flop(ctx, req, meta)
         t0 = time.perf_counter()
-        out = self.client.solve(req)
+        out = self.client.solve(req, timeout=self._live_timeout())
         ms = int((time.perf_counter() - t0) * 1000)
         if out is None:
             self.last_reason = self.client.last_fail if self.client.last_fail.startswith("error") else "timeout"
@@ -182,9 +199,13 @@ class SolverPolicy:
             self.last_miss = miss
             hero_oop = meta["hero"] == meta["oop"]
             vr = meta["villain_range"]
+            if not self.flop_live:
+                self.last_reason = "no_live_budget." + miss
+                return None
             lreq = F.flop_request(req, meta["hero_range"], vr, hero_oop, hole,
-                                  cap=self.flop_cap, iters=self.flop_iters)
-            out = self.client.solve(lreq, timeout=self.flop_timeout)
+                                  cap=self.flop_cap, iters=self.flop_iters, expl_pct=self.flop_expl,
+                                  time_limit_ms=int(self.flop_timeout * 800))
+            out = self.client.solve(lreq, timeout=self.flop_timeout + 3.0)
             if out is None:
                 self.last_reason = self.client.last_fail if self.client.last_fail.startswith("error") else "timeout"
                 return None

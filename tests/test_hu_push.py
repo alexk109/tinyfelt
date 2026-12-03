@@ -56,7 +56,8 @@ def test_bundle_walk():
 def test_perf_tiers():
     assert detect_tier(2, 4) == "low" and detect_tier(12, 32) == "high" and detect_tier(6, 16) == "medium"
     low = get_perf("low")
-    assert not low.flop and low.solver_threads == 1
+    assert low.flop and not low.flop_live and low.solver_threads == 1   # low: presolved library only, no live flop solve
+    assert get_perf("high").flop_live and get_perf("high").flop_budget_s >= 30 and get_perf("high").exact_flop_sizes
     assert get_perf("auto", 2, 4).name == "low"
 
 

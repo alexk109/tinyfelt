@@ -103,6 +103,8 @@ def spot_with_meta(eng: HandEngine, hero_seat: int, iterations: int | None = Non
             req["rake_cap"] = eng.rake_cap
     if iterations:
         req["max_iterations"] = iterations
+    from .sizes import extended, with_sizes
+    req = with_sizes(req, street, extended(path, pot0, eff, street))  # actual opponent sizes join the tree
     meta = {"hero": hero_seat, "villain": villain, "oop": oop, "ip": ip, "street": street,
             "hero_added": hero_added, "hero_range": rng[hero_seat], "villain_range": rng[villain]}
     return req, meta
