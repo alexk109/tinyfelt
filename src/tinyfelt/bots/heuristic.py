@@ -42,6 +42,16 @@ class HeuristicBot:
         self.profile = profile or Profile()
         self.rng = rng or random.Random()
         self.samples, self.hi_samples, self.cap = samples, hi_samples, time_cap_s
+        self._strong = None
+
+    def decide(self, ctx: DecisionContext) -> tuple[Action, dict[str, Any]]:
+        if self.profile.strong and ctx.opponents and ctx.opp_ranges and self.rng.random() >= self.profile.sloppy:
+            if self._strong is None:
+                from .strong import StrongPostflop
+                self._strong = StrongPostflop(self.profile, self.rng, self.samples)
+            self._strong.samples = self.samples
+            return self._strong.decide(ctx)
+        return self.decide_legacy(ctx)
 
     def _equity(self, ctx: DecisionContext, thresholds: list[float]) -> float:
         rngs = [ctx.opp_ranges[o] for o in ctx.opponents]
@@ -67,7 +77,7 @@ class HeuristicBot:
             to = mine + ctx.stack
         return clamp_raise(lg, to) or (Action("call") if ctx.to_call else Action("check"))
 
-    def decide(self, ctx: DecisionContext) -> tuple[Action, dict[str, Any]]:
+    def decide_legacy(self, ctx: DecisionContext) -> tuple[Action, dict[str, Any]]:
         p, rng = self.profile, self.rng
         n = len(ctx.opponents)
         lg = ctx.legal

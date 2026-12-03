@@ -30,6 +30,11 @@ class Profile:
     sizing_set: tuple[float, ...] = (0.33, 0.66, 1.0)  # pot fractions
     noise: float = 0.02             # stdev of Gaussian noise added to equity
     tilt: dict[str, float] = field(default_factory=dict)  # theta per action for solver distortion
+    mdf_scale: float = 0.0          # >0: defend this fraction of MDF by range rank (strong policy)
+    bluff_boost: float = 1.0        # multiplier on the strong policy's bet-bluff mass
+    mw_defend: float = 1.0          # multiway scale on mdf_scale (less defence with several opponents)
+    strong: bool = False            # use the range-based strong postflop logic (reg/pro/gto)
+    sloppy: float = 0.0             # per-decision prob. of falling back to the legacy honest logic
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

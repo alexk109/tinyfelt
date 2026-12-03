@@ -96,12 +96,19 @@ def make_profile(looseness: float, aggression: float, skill: float = 0.0, name: 
         value_threshold_shift=p.value_threshold_shift * d)
 
 
+def _strong(p: Profile, sloppy: float, noise: float) -> Profile:
+    return replace(p, strong=True, sloppy=sloppy, noise=noise)
+
+
 DIFFICULTY: dict[str, Profile] = {
     "fish": make_profile(0.8, 0.25, 0.0, "fish"),
     "rec": make_profile(0.55, 0.5, 0.3, "rec"),
-    "reg": make_profile(0.3, 0.7, 0.5, "reg"),
-    "pro": make_profile(0.25, 0.9, 0.9, "pro"),
-    "gto": make_profile(0.2, 1.0, 1.0, "gto"),
+    "reg": replace(_strong(make_profile(0.3, 0.7, 0.5, "reg"), 0.5, 0.09),
+                   vpip_target=0.26, pfr_target=0.22, threebet_target=0.11, cold_call_widen=1.2, mdf_scale=0.15, bluff_boost=1.0),
+    "pro": replace(_strong(make_profile(0.25, 0.9, 0.9, "pro"), 0.2, 0.045),
+                   vpip_target=0.27, pfr_target=0.24, threebet_target=0.13, cold_call_widen=1.3, mdf_scale=0.35, bluff_boost=1.2),
+    "gto": replace(_strong(make_profile(0.2, 1.0, 1.0, "gto"), 0.0, 0.01),
+                   vpip_target=0.27, pfr_target=0.25, threebet_target=0.14, cold_call_widen=1.35, mdf_scale=0.4, bluff_boost=1.4),
 }
 
 
