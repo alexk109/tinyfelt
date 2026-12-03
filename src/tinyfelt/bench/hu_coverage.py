@@ -81,7 +81,8 @@ def play_hand(bot: Any, opps: list[Any], seed: int, n: int, x_seat: int, stack: 
                 nr = sum(1 for a in eng.action_log["preflop"] if a.kind == "raise")
                 r = {"street": eng.street, "pot": pot_type(nr), "depth": depth_bucket(stack / BB),
                      "mode": "hu" if n == 2 else "6max", "tier": tier, "ms": dt * 1000, "status": status,
-                     "detail": detail, "off": off_tree_frac(info), "facing": ctx.to_call > 0}
+                     "detail": detail, "off": off_tree_frac(info), "facing": ctx.to_call > 0,
+                     "miss": (info or {}).get("flop_miss"), "pot_chips": eng.pot, "stack": stack}
                 if grader is not None and status == "solved":
                     g = grader.grade(eng, seat, action, info)
                     if g is not None:
@@ -202,6 +203,12 @@ def summarize(recs: list[dict[str, Any]]) -> dict[str, Any]:
             g[r[dim]].append(r)
         out[f"by_{dim}"] = {k: {"n": len(v), "solved_pct": pct(sum(1 for r in v if r["status"] == "solved"), len(v))}
                             for k, v in sorted(g.items())}
+    fl = [r for r in recs if r["street"] == "flop"]
+    miss: dict[str, int] = {}
+    for r in fl:
+        if r["detail"] != "library":
+            miss[r.get("miss") or r["detail"]] = miss.get(r.get("miss") or r["detail"], 0) + 1
+    out["flop_library_miss"] = {k: pct(v, len(fl)) for k, v in sorted(miss.items(), key=lambda kv: -kv[1])}
     ms = [r["ms"] for r in recs]
     out["ms"] = {"p50": round(quantile(ms, .5)), "p95": round(quantile(ms, .95)), "max": round(max(ms, default=0))}
     offs = [r["off"] for r in recs if r.get("off") is not None]
@@ -220,6 +227,8 @@ def format_summary(tier: str, s: dict[str, Any], hands: int) -> str:
          f"   time/decision ms p50 {s['ms']['p50']} p95 {s['ms']['p95']} max {s['ms']['max']}; "
          f"opponent bet mapped >25% off-tree: {s['off_tree_gt25pct']}% of decisions",
          "   fallback reasons (% of decisions): " + (", ".join(f"{k} {v}" for k, v in s["fallback_reasons"].items()) or "none")]
+    L.append("   flop decisions not answered by the library (% of flop decisions, by library miss): "
+             + (", ".join(f"{k} {v}" for k, v in s["flop_library_miss"].items()) or "none"))
     for dim in ("street", "pot", "depth", "mode"):
         L.append(f"   by {dim}: " + "  ".join(f"{k} {v['solved_pct']}% (n={v['n']})" for k, v in s[f"by_{dim}"].items()))
     if "graded_n" in s:

@@ -62,6 +62,7 @@ class SolverPolicy:
         if getattr(client, "flop_stores", None) is None:  # shared by every policy on this client (parsed-bundle LRU)
             client.flop_stores = {sp: F.FlopStore(client.cache_dir, sp, mb) for sp in F.SPOT_POTS}
         self.stores = client.flop_stores
+        self.last_miss: str | None = None  # why the presolved library did not answer the last flop decision
         self.last_reason: str | None = None  # why the last decide() returned None: off | no_spot | timeout
         self.flop_cap, self.flop_iters, self.flop_timeout = F.LIVE_CAP, F.LIVE_ITERS, 8.0
         self.perf = perf
@@ -130,6 +131,7 @@ class SolverPolicy:
 
     def decide(self, ctx: DecisionContext) -> tuple[Action, dict[str, Any]] | None:
         self.last_reason = None
+        self.last_miss = None
         if ctx.street not in self.streets or ctx.engine is None:
             self.last_reason = "off"
             return None
@@ -177,6 +179,7 @@ class SolverPolicy:
         node, row, src, note, miss = self._presolved(ctx.board, nraise, req, hole)
         if row is None:
             src, note = "live", {"flop_miss": miss}
+            self.last_miss = miss
             hero_oop = meta["hero"] == meta["oop"]
             vr = meta["villain_range"]
             lreq = F.flop_request(req, meta["hero_range"], vr, hero_oop, hole,
