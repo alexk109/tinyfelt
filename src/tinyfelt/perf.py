@@ -13,7 +13,7 @@ TIERS = ["auto", "low", "medium", "high"]
 TIER_HELP = {
     "auto": "picks low, medium or high from this computer's CPU cores and memory",
     "low": "fastest: heads-up bots use stored solver answers on the flop and a quick approximate solve on turn/river "
-           "(under ~2 s); spots not stored fall back to rule-of-thumb play, so heads-up play is not solver-exact",
+           "(about 1 s); spots not stored fall back to rule-of-thumb play, so heads-up play is not solver-exact",
     "medium": "balanced: heads-up bots solve missing spots live (up to ~10 s) with a smaller, less exact model; "
               "close to the solver, not exact",
     "high": "most accurate: heads-up bots solve every spot with the solver and may think up to 30 s; "
@@ -44,9 +44,9 @@ class PerfProfile:
 
 _PROFILES = {
     "low": PerfProfile("low", 1, 60, 150, 1.5, True, 0.0, 0, 0, 800, 200, False,
-                       flop_live=False, live_budget_s=2.0, flop_expl_pct=3.0),
+                       flop_live=False, live_budget_s=1.0, flop_expl_pct=3.0),
     "medium": PerfProfile("medium", 4, 110, 300, 0.7, True, 10.0, 90, 35, 2000, 1000, False,
-                          flop_live=True, live_budget_s=6.0, flop_expl_pct=3.0, clean_gap_pct=3.0),
+                          flop_live=True, live_budget_s=3.0, flop_expl_pct=3.0, clean_gap_pct=3.0),
     "high": PerfProfile("high", 0, 150, 400, 0.5, True, 30.0, 120, 45, 3000, 4000, True,
                         flop_live=True, live_budget_s=30.0, flop_expl_pct=3.0, clean_gap_pct=3.0,
                         exact_flop_sizes=True),
