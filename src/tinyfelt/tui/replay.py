@@ -18,7 +18,7 @@ from tinyfelt.replay.timeline import Timeline, build_timeline
 from tinyfelt.review import review_hand
 
 from . import theme as th
-from .ui import display_names
+from .ui import history_names, revealed_skills
 from .render import (cards_plain, describe_event, fmt_bb, hero_hole, hero_result, hist_board,
                      next_actor, table_state)
 from .widgets import LogPanel, TableView
@@ -259,10 +259,14 @@ class ReplayScreen(Screen):
         self.peek = False                      # o: turn every hand face up (default: cards turn at showdown)
         self.timeline = build_timeline(hist)
         self.events = hist["events"]
+        self.revealed = revealed_skills(hist)      # stored/finished sessions: mystery seats' skill, labelled
+        if self.revealed:                          # the table shows the session alias, never the profile name
+            from .controller import public_history
+            self.events = public_history(hist)["events"]
         self.hero = (hist.get("human_seats") or [0])[0]
         self.first = max(i for i, e in enumerate(self.events) if e["type"] == "HoleCardsDealt")
         self.idx = self.first
-        self.names = display_names(hist["config"]["names"])
+        self.names = history_names(hist)
         self.bb = hist["config"]["bb"]
         self.review: Any = None
         self.start_action = start_action
@@ -357,7 +361,8 @@ class ReplayScreen(Screen):
         self.query_one("#rp-title", Static).update(
             Text.assemble((f"Replay · hand {hn}", f"bold {th.ACCENT}"), (f"   step {self.idx - self.first}/{n}", th.DIM),
                           (f"   id {self.hand_id}" if self.hand_id else "", th.FAINT),
-                          ))
+                          ("   revealed: " + " · ".join(f"{n} {w}" for n, w in self.revealed) if self.revealed else "",
+                           th.DIM)))
         log = self.query_one("#rp-log", LogPanel)
         log.clear()
         for i, e in enumerate(self.events[:self.idx + 1]):

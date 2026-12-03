@@ -16,7 +16,7 @@ from dataclasses import replace
 
 from . import theme as th
 from .ui import keys_line, style_label
-from .driver import SPEEDS, STYLES, Settings
+from .driver import RANDOM, SKILLS, SPEEDS, STYLES, Settings
 
 STACK_OPTS = [20, 25, 30, 40, 50, 60, 75, 100, 125, 150, 200]
 RAKE_OPTS = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 7.5, 10.0]
@@ -52,7 +52,11 @@ def table_rows(s: Settings) -> list[tuple[str, list[str], int]]:
     ]
 
 
+SIZES = ["6", "5", "4", "3"]
 ROW_HELP = {
+    "Bot skill": "hidden: no difficulty word or skill-revealing name during play; review shows it afterwards",
+    "Seat": "random draws a hidden difficulty for the seat each session",
+    "Table size": "players at a 6-max table, you included (3-5 = short-handed); a new size starts a new table",
     "Stack (bb)": "starting chips in big blinds (next session)",
     "Rake (%)": "the house's cut of each pot",
     "Rake cap (bb)": "the most the house takes from one pot",
@@ -96,6 +100,8 @@ class SettingsScreen(ModalScreen[Settings | None]):
         self.rows.append(("Card deck", ["4-colour", "2-colour"], 0 if self.s.four_color else 1))
         self.rows.append(("Compute", list(TIERS), TIERS.index(self.s.perf) if self.s.perf in TIERS else 0))
         self.rows.append(("Style", list(THEMES), THEMES.index(self.s.theme) if self.s.theme in THEMES else 0))
+        self.rows.append(("Table size", SIZES, SIZES.index(str(self.s.table_size)) if str(self.s.table_size) in SIZES else 0))
+        self.rows.append(("Bot skill", list(SKILLS), SKILLS.index(self.s.skill) if self.s.skill in SKILLS else 0))
         self.table_start = len(self.rows)
         self.rows += table_rows(self.s)
 
@@ -105,6 +111,12 @@ class SettingsScreen(ModalScreen[Settings | None]):
 
     def on_mount(self) -> None:
         self._draw()
+
+    def seats_used(self) -> int:
+        """Bot seats in play: heads-up uses one; a ring table uses (table size - 1)."""
+        if self.s.mode == "hu":
+            return 1
+        return int(self.value(len(self.s.styles) + 5)) - 1
 
     def value(self, row: int) -> str:
         _, opts, i = self.rows[row]
@@ -127,11 +139,15 @@ class SettingsScreen(ModalScreen[Settings | None]):
             out.append(f"{label:<22}", style=f"bold {th.ACCENT}" if cur else th.TEXT)
             out.append("‹ " if cur and len(opts) > 1 else "  ", style=th.DIM)   # same column for every value
             shown = style_label(opts[i]) if r < len(self.s.styles) else opts[i]   # seats: casual, not "rec"
+            if r < len(self.s.styles) and opts[i] != RANDOM and self.value(len(self.s.styles) + 6) == "hidden":
+                shown = "hidden"                       # Bot skill hidden: the row must not give the seat away
+            if r < len(self.s.styles) and r >= self.seats_used():
+                shown = "empty seat"
             out.append(shown, style=f"bold {th.ACCENT}" if cur else th.TEXT)
             if len(opts) > 1:
                 out.append(" ›" if cur else "", style=th.DIM)
             out.append("\n")
-        out.append("\n" + ROW_HELP.get(self.rows[self.cursor][0], "") + "\n\n", style=th.DIM)
+        out.append("\n" + ROW_HELP.get(self.rows[self.cursor][0].split(" ")[0] if self.cursor < len(self.s.styles) else self.rows[self.cursor][0], "") + "\n\n", style=th.DIM)
         out.append_text(keys_line(("↑↓", "move"), ("←→", "change"), ("enter", "save"), ("esc", "cancel")))
         self.query_one("#settings-body", Static).update(out)
 
@@ -153,5 +169,5 @@ class SettingsScreen(ModalScreen[Settings | None]):
         solver = self.solver_ok and self.value(n) == "on"
         new = replace(self.s, styles=styles, solver=solver, speed=self.value(n + 1),
                       four_color=self.value(n + 2) == "4-colour", perf=self.value(n + 3),
-                      theme=self.value(n + 4))
+                      theme=self.value(n + 4), table_size=int(self.value(n + 5)), skill=self.value(n + 6))
         self.dismiss(table_apply(new, [self.value(self.table_start + i) for i in range(8)]))

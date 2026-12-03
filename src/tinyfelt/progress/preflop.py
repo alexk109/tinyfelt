@@ -27,7 +27,7 @@ from tinyfelt.review.core import DEVIATION_FREQ
 from .stats import DAY, mode_ok
 
 SCENARIOS = ["open", "limped", "vs_open", "vs_3bet", "vs_4bet"]
-TABLES = ["6max", "hu"]
+TABLES = ["6max", "5max", "4max", "3max", "hu"]
 MIN_SAMPLES = 3          # a cell needs this many hands before it is judged
 DIFF_LIMIT = 0.4         # how far your play must be from the chart (in frequency) to count as off
 GRID = 13
@@ -57,7 +57,7 @@ Grid = list[list[float]]
 @lru_cache(maxsize=512)
 def _ideal(table: str, pos: str, scen: str, villain: str | None, size: str | None, depth: float
            ) -> tuple[tuple[tuple[float, ...], ...], tuple[tuple[float, ...], ...]]:
-    ch = "hu_100bb" if table == "hu" else "6max_100bb"
+    ch = "hu_100bb" if table == "hu" else f"{table}_100bb"
     if scen in ("open", "limped"):
         lookup = "BTN" if (pos == "BB" or table == "hu") else pos
         r3, rc = preflop_range(lookup, "open", chart=ch), {}
@@ -237,7 +237,7 @@ def analyse_hand(rep: PreflopReport, h: dict[str, Any], hand_id: int) -> None:
     hero, positions, hole = info
     cfg = h["config"]
     n = len(cfg["stacks"])
-    table = "hu" if n == 2 else "6max"
+    table = "hu" if n == 2 else f"{min(n, 6)}max"
     bb = cfg.get("bb") or 100
     others = [s for i, s in enumerate(cfg["stacks"]) if i != hero]
     eff = min(cfg["stacks"][hero], max(others)) / bb

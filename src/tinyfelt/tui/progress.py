@@ -12,7 +12,7 @@ from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import VerticalScroll
-from textual.screen import Screen
+from textual.screen import ModalScreen, Screen
 from textual.widgets import Footer, Static
 
 from tinyfelt.progress.leaks import leak_report
@@ -22,7 +22,7 @@ from . import theme as th
 from .drill import DrillScreen
 from .render import cards_plain
 from .replay import ReplayScreen
-from .ui import EARLY_HANDS, glossary, option_rows, result_line, sample_note, spot_name
+from .ui import EARLY_HANDS, glossary, keys_line, option_rows, result_line, sample_note, spot_name
 
 RANGES = {"1": (7, "last 7 days"), "2": (30, "last 30 days"), "3": (None, "all time")}
 MODES = [None, "6max", "hu"]
@@ -35,12 +35,40 @@ def _pct(v: float | None) -> str:
     return "—" if v is None else f"{v * 100:.0f}%"
 
 
+class ClearHistoryScreen(ModalScreen[bool]):
+    """Confirm wiping all played hands (stats, reviews, drills, notes). Saved analysis spots stay."""
+    BINDINGS = [Binding("y", "answer(True)", show=False), Binding("n", "answer(False)", show=False),
+                Binding("escape", "answer(False)", show=False)]
+
+    def __init__(self, hands: int, **kw: Any) -> None:
+        super().__init__(**kw)
+        self.hands = hands
+
+    def compose(self) -> ComposeResult:
+        yield Static(self._body(), id="clear-box", classes="modal")
+
+    def _body(self) -> Text:
+        return Text.assemble(
+            ("Clear your history?\n\n", f"bold {th.ACCENT}"),
+            (f"This deletes all {self.hands:,} played hands and everything built from them: stats, VPIP and\n"
+             "the other numbers, reviews, drills, notes and tags. Saved analysis spots are kept.\n"
+             "A backup copy of the database is saved first.\n\n", th.TEXT)) + \
+            keys_line(("y", "clear everything"), ("n", "keep it"))
+
+    def restyle(self) -> None:
+        self.query_one("#clear-box", Static).update(self._body())
+
+    def action_answer(self, ok: bool) -> None:
+        self.dismiss(ok)
+
+
 class ProgressScreen(Screen):
     BINDINGS = [
         Binding("escape", "app.pop_screen", "back"), Binding("q", "app.pop_screen", "back", show=False),
         Binding("enter", "drill", "practise"), Binding("d", "drill", "practise", show=False),
         Binding("r", "replay", "replay worst"), Binding("f", "preflop", "preflop"), Binding("v", "queue", "to review", show=False),
         Binding("t", "cycle_range", "period"), Binding("m", "mode", "tables", show=False),
+        Binding("x", "clear_history", "clear history", show=False),
         Binding("1", "range('1')", show=False), Binding("2", "range('2')", show=False),
         Binding("3", "range('3')", show=False),
         Binding("up", "move(-1)", show=False), Binding("down", "move(1)", show=False),
@@ -63,6 +91,23 @@ class ProgressScreen(Screen):
             yield Static(id="pg-leaks")
             yield Static(id="pg-terms")
         yield Footer()
+
+    def action_clear_history(self) -> None:
+        if self.store is None:
+            return
+        n = self.store.conn.execute("SELECT COUNT(*) FROM hands").fetchone()[0]
+
+        def done(ok: bool | None) -> None:
+            if not ok:
+                return
+            ctl = getattr(self.app, "controller", None)
+            live = getattr(ctl, "session_id", lambda: None)() if ctl is not None else None
+            res = self.store.clear_history(keep_session=live)
+            self.app.notify(f"Cleared {res['hands']:,} hands" + (" · backup saved" if res["backup"] else ""),
+                            timeout=4)
+            self.cursor = 0
+            self.refresh_data()
+        self.app.push_screen(ClearHistoryScreen(n), done)
 
     def on_mount(self) -> None:
         self._title()
@@ -97,8 +142,10 @@ class ProgressScreen(Screen):
         terms = ["bb", "EV loss", "VPIP", "PFR", "3-bet", "AF", "WTSD"] if p.hands else []
         if leaks:
             terms += ["in position", "out of position"]
-        self.query_one("#pg-terms", Static).update(
-            Text.assemble(("\n", ""), ("Terms", f"bold {th.DIM}"), ("\n", "")) + glossary(terms) if terms else "")
+        body = Text.assemble(("\n", ""), ("Terms", f"bold {th.DIM}"), ("\n", "")) + glossary(terms) if terms else Text()
+        if p.hands:
+            body += Text("\n\n") + keys_line(("x", "clear history and start fresh"))
+        self.query_one("#pg-terms", Static).update(body)
 
     def _summary(self, p: Any) -> Text:
         if not p.hands:

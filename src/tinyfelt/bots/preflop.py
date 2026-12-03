@@ -79,6 +79,21 @@ def scale_range(r: Range, scale: float, exclude: set[str] | None = None) -> Rang
     return out
 
 
+_SEATS = ["UTG", "HJ", "CO", "BTN", "SB", "BB"]
+
+
+@lru_cache(maxsize=8)
+def _open_mean(n: int) -> float:
+    """Mean first-in raise frequency over the seats of an n-handed table, from the chart in use (BB never opens)."""
+    ch = chart_for(n)
+    return sum(combos_count(preflop_range(pos, "open", chart=ch)) for pos in _SEATS[6 - n:] if pos != "BB") / n
+
+
+def chart_pfr_scale(n: int) -> float:
+    """pfr_target is calibrated on the 6-max chart; divide out how much wider/narrower the n-handed chart already is."""
+    return _open_mean(6) / _open_mean(n) if n > 2 else 1.0
+
+
 SHALLOW_BB = 60.0   # below this effective depth: fewer 3-bet/4-bet bluffs, more all-in 4-bets
 JAM_4BET_BB = 40.0  # below this depth a 4-bet is an all-in
 
@@ -106,7 +121,7 @@ class PreflopBot:
         if sc == "open":
             lookup = "BTN" if (pos == "BB" or (len(ctx.positions) == 2)) else pos
             raise_r = preflop_range(lookup, "open", chart=ch)
-            raise_r = scale_range(raise_r, rs if hu else rs * p.pfr_target / NOMINAL["pfr"])  # HU chart is already ~83%
+            raise_r = scale_range(raise_r, rs if hu else rs * p.pfr_target / NOMINAL["pfr"] * chart_pfr_scale(len(ctx.positions)))  # HU chart is already ~83%
             call_r: Range = {}
             if pf["limpers"] and pos != "BB":
                 key = "iso"
@@ -123,7 +138,10 @@ class PreflopBot:
                 r3 = preflop_range(pos, "vs_4bet", action="5bet", chart=ch)
                 rc = preflop_range(pos, "vs_4bet", action="call", chart=ch)
             r3 = scale_range(r3, rs * p.threebet_target / NOMINAL["threebet"] * depth_factor(ctx.eff_stack / ctx.bb))
-            cw = rs * p.cold_call_widen * (1.0 if hu else max(0.2, (p.vpip_target - p.pfr_target) / (NOMINAL["vpip"] - NOMINAL["pfr"])))
+            cw = p.cold_call_widen * (1.0 if hu else max(0.2, (p.vpip_target - p.pfr_target) / (NOMINAL["vpip"] - NOMINAL["pfr"])))
+            if p.vpip_target >= NOMINAL["vpip"]:
+                cw = max(cw, 1.0)  # solid profiles flat the chart's calling range in full (not shrunk by a small vpip-pfr gap)
+            cw *= rs
             rc = scale_range(rc, cw, exclude=set(r3))
             return sc, r3, rc
         if sc == "vs_3bet":  # hero opened

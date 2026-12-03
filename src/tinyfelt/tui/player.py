@@ -29,16 +29,19 @@ def render_player(entry: dict[str, Any], hero: bool) -> Text:
     t = Text()
     t.append("You" if hero else entry["name"], style=f"bold {th.ACCENT}")
     prof = entry.get("profile")
-    if prof and not hero:
+    if entry.get("hidden") and not hero:
+        t.append("   skill hidden", style=th.DIM)
+    elif prof and not hero:
         t.append(f"   {style_label(prof['name'])}", style=th.TEXT)
         t.append(f"   target VPIP/PFR {prof['vpip_target'] * 100:.0f}/{prof['pfr_target'] * 100:.0f}"
                  f" · aggression {prof['aggression']:.1f} · c-bet {prof['cbet_freq'] * 100:.0f}%", style=th.DIM)
     t.append("\n\n")
-    t.append(f"{'':<16}{'session':>10}{'all-time':>10}\n", style=th.DIM)
+    hid = bool(entry.get("hidden")) and not hero      # mystery seat: this session only (no all-time identity)
+    t.append(f"{'':<16}{'session':>10}{'' if hid else 'all-time':>10}\n", style=th.DIM)
     for label, key, kind in ROWS:
         t.append(f"{label:<16}", style=th.DIM)
         t.append(f"{fmt_stat(entry['session'].get(key), kind):>10}", style=th.TEXT)
-        t.append(f"{fmt_stat(entry['all'].get(key), kind):>10}\n", style=th.TEXT)
+        t.append(("" if hid else f"{fmt_stat(entry['all'].get(key), kind):>10}") + "\n", style=th.TEXT)
     t.append("\n")
     t.append_text(glossary(["VPIP", "PFR", "3-bet", "AF", "c-bet", "WTSD", "W$SD", "bb/100"]))
     return t

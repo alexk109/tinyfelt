@@ -25,9 +25,10 @@ from .replay import ReplayScreen
 from .ui import glossary
 
 RANGES = {"1": (7, "last 7 days"), "2": (30, "last 30 days"), "3": (None, "all time")}
-MODES = [None, "6max", "hu"]
-MODE_NAMES = {None: "all tables", "6max": "6-max", "hu": "heads-up"}
-TABLE_NAMES = {"6max": "", "hu": "heads-up "}
+MODES = [None, "6max", "5max", "4max", "3max", "hu"]
+MODE_NAMES = {None: "all tables", "6max": "6-max", "5max": "5-handed", "4max": "4-handed", "3max": "3-handed",
+              "hu": "heads-up"}
+TABLE_NAMES = {"6max": "", "5max": "5-handed ", "4max": "4-handed ", "3max": "3-handed ", "hu": "heads-up "}
 GOOD_ENOUGH = 50          # decisions before the grids are steady enough to read much into
 FULL_W = 3 * 39 + 2 * 3   # three full-size grids and their gaps
 COMPACT_W = 26

@@ -13,9 +13,14 @@ DEFAULT_CHART = "6max_100bb"
 HU_CHART = "hu_100bb"
 
 
+SHORT_CHARTS = {3: "3max_100bb", 4: "4max_100bb", 5: "5max_100bb"}
+
+
 def chart_for(n_players: int) -> str:
-    """Chart name by table size (heads-up has its own charts)."""
-    return HU_CHART if n_players == 2 else DEFAULT_CHART
+    """Chart name by table size: heads-up and 3-5 handed have their own charts (3-5 are overrides on 6-max)."""
+    if n_players == 2:
+        return HU_CHART
+    return SHORT_CHARTS.get(n_players, DEFAULT_CHART)
 
 _ACTIONS = {"open": "open", "vs_open": "3bet", "vs_3bet": "4bet", "vs_4bet": "5bet"}
 _ALIASES = {"raise": None, "open": None}  # 'raise' resolves to the scenario's aggressive action
@@ -26,7 +31,26 @@ def load_chart(name: str = DEFAULT_CHART) -> dict:
     p = CHART_DIR / f"{name}.json"
     if not p.exists():
         return {}
-    return json.loads(p.read_text(encoding="utf-8"))
+    data = json.loads(p.read_text(encoding="utf-8"))
+    if name in SHORT_CHARTS.values():
+        # short-handed files hold only the entries that differ from 6-max (same first-in spots, positions drop
+        # from the front); everything else is the 6-max entry, found by exact key.
+        merged = {k: dict(v) for k, v in load_chart(DEFAULT_CHART).items()}
+        for sec, entries in data.items():
+            if isinstance(entries, dict):
+                merged.setdefault(sec, {}).update(entries)
+        return merged
+    return data
+
+
+def has_entry(position: str, scenario: str, villain: str | None = None, chart: str = DEFAULT_CHART) -> bool:
+    """True when the chart holds this exact spot (no nearest-position fallback would be used)."""
+    data = load_chart(chart).get(scenario, {})
+    if scenario == "open":
+        return position in data
+    if scenario == "vs_4bet":
+        return bool(data)
+    return f"{position}_vs_{villain}" in data
 
 
 @lru_cache(maxsize=4096)

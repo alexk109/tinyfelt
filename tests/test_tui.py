@@ -533,3 +533,17 @@ def test_pause_menu_main_menu_returns_home_and_play_again():
             assert isinstance(app.screen, TableScreen)
             assert sum(isinstance(s, TableScreen) for s in app.screen_stack) == 1
     asyncio.run(run())
+
+
+def test_short_handed_tables_play():
+    """Ring tables of 3-5 (you + bots): bots play every position without errors."""
+    from tinyfelt.bots.bot import Bot
+    from tinyfelt.tui.driver import Settings, build_game
+    for size in (3, 4, 5):
+        g = build_game(Settings(table_size=size, solver=False), seed=size, save_dir=None, client=None)
+        assert len(g.seats) == size
+        g.seats[0] = Bot(g.seats[1].profile, 99)       # stand-in for the hero so the hands run unattended
+        for _ in range(30):
+            g.start_hand()
+            g.advance()
+        assert len(g.histories) == 30

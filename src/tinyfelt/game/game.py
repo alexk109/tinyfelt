@@ -21,15 +21,20 @@ class Game:
                  save_dir: str | Path | None = None, session_id: str | None = None,
                  keep_history: bool = True, bb: int = 100,
                  store: "Store | None | str" = DEFAULT_STORE, rules: TableRules | None = None,
-                 bot_rebuy_pct: float = 0.0, hero_rebuy_pct: float = 0.0, hero_rebuy: str = "auto") -> None:
+                 bot_rebuy_pct: float = 0.0, hero_rebuy_pct: float = 0.0, hero_rebuy: str = "auto",
+                 hidden: set[int] | None = None, aliases: list[str] | None = None) -> None:
         """rules: rake/ante/straddle (applied per hand, may be swapped between hands). bot_rebuy_pct / hero_rebuy_pct:
         rebuy to the starting stack when below that % of it (0 = only when below 1bb). hero_rebuy 'auto' rebuys
         silently; 'ask' makes `hero_rebuy_pending()` true so the UI can prompt, then call `rebuy(seat)`.
-        store: a Store, None (no persistence) or DEFAULT_STORE (db from config). save_dir: optional jsonl export."""
+        store: a Store, None (no persistence) or DEFAULT_STORE (db from config). save_dir: optional jsonl export.
+        hidden / aliases: seats whose skill the live UI must not reveal, and the per-session names they show instead
+        (histories keep the real profile name and record both so review can reveal it)."""
         assert len(seats) == n_seats
         self.n, self.seats, self.start_stack, self.seed, self.bb = n_seats, seats, stack, seed, bb
         self.rules = rules or TableRules()
         self.bot_rebuy_pct, self.hero_rebuy_pct, self.hero_rebuy = bot_rebuy_pct, hero_rebuy_pct, hero_rebuy
+        self.hidden: set[int] = set(hidden or ())
+        self.aliases: list[str] = list(aliases or [])
         self.total_rake = 0
         self.stacks = [stack] * n_seats
         self.button = n_seats - 1  # first hand: button moves to seat 0
@@ -62,6 +67,11 @@ class Game:
     @property
     def names(self) -> list[str]:
         return [b.profile.name if b else "You" for b in self.seats]
+
+    @property
+    def public_names(self) -> list[str]:
+        """names with hidden seats' real profile replaced by their session alias (what the live UI may show)."""
+        return [self.aliases[i] if i in self.hidden and i < len(self.aliases) else n for i, n in enumerate(self.names)]
 
     @property
     def hand_over(self) -> bool:
@@ -174,6 +184,7 @@ class Game:
         h.update({"session_id": self.session_id, "hand_no": self.hand_no,
                   "profiles": [b.profile.to_dict() if b else None for b in self.seats],
                   "human_seats": [i for i, b in enumerate(self.seats) if b is None],
+                  "hidden": sorted(self.hidden), "aliases": list(self.aliases),
                   "rebuys": dict(self._hand_rebuys)})
         self.last_history = h
         if self.keep_history:

@@ -22,21 +22,21 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if (a.hand_id is None) == (a.session is None):
         ap.error("give a HAND_ID or --session ID")
-    from tinyfelt.tui.ui import display_names
+    from tinyfelt.tui.ui import history_names
     with Store.open(a.db or load_config().resolved_db_path) as st:
         if a.hand_id is not None:
             h = st.get_hand(a.hand_id)
             if h is None:
                 print(f"no hand with id {a.hand_id}", file=sys.stderr)
                 return 1
-            text = hand_text(h, names=display_names(h["config"]["names"]), hand_id=a.hand_id)
+            text = hand_text(h, names=history_names(h), hand_id=a.hand_id)
             name = f"hand-{a.hand_id}"
         else:
             hs = list(st.iter_hands(a.session))
             if not hs:
                 print(f"no hands in session {a.session}", file=sys.stderr)
                 return 1
-            text = session_text(hs, display_names)
+            text = session_text(hs, history_names)
             name = f"session-{a.session}"
     if a.out:
         Path(a.out).write_text(text, encoding="utf-8")

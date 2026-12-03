@@ -152,6 +152,27 @@ class Store:
                         c.execute(stmt)
                 c.execute("UPDATE schema_version SET version=?", (v + 1,))
 
+    # ---- reset
+    def clear_history(self, keep_session: int | None = None) -> dict[str, Any]:
+        """Delete every played hand and everything derived from it (sessions, decisions, reviews, drills,
+        notes, tags). Saved analysis spots are kept. A file database is first copied to
+        ``trainer-backup-<time>.db`` next to it. ``keep_session`` keeps that (live) session row, emptied."""
+        backup = None
+        with self.lock:
+            if isinstance(self.path, Path):
+                backup = self.path.with_name(f"{self.path.stem}-backup-{time.strftime('%Y%m%d-%H%M%S')}.db")
+                dst = sqlite3.connect(str(backup))
+                try:
+                    self.conn.backup(dst)
+                finally:
+                    dst.close()
+            n = self.conn.execute("SELECT COUNT(*) FROM hands").fetchone()[0]
+            with self.conn:
+                for t in ("review_done", "hand_tags", "hand_notes", "reviews", "decisions", "drills", "hands"):
+                    self.conn.execute(f"DELETE FROM {t}")
+                self.conn.execute("DELETE FROM sessions WHERE id IS NOT ?", (keep_session,))
+        return {"hands": n, "backup": str(backup) if backup else None}
+
     # ---- sessions
     def start_session(self, config: dict[str, Any] | None = None, hero_seat: int | None = None,
                       label: str | None = None, started_at: float | None = None) -> int:

@@ -105,7 +105,7 @@ def hand_text(hist: dict[str, Any], hero: int | None = None, names: list[str] | 
 
 
 def session_text(hists: list[dict[str, Any]], names_fn: Any = None) -> str:
-    return "\n\n".join(hand_text(h, names=names_fn(h["config"]["names"]) if names_fn else None,
+    return "\n\n".join(hand_text(h, names=names_fn(h) if names_fn else None,
                                  hand_id=h.get("db_id")) for h in hists)
 
 

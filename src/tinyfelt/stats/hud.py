@@ -30,12 +30,15 @@ def identity_stats(histories: Iterable[dict[str, Any]],
     return {seat: stats_from_counts(tot.get(ident, {})) for seat, ident in identities.items()}
 
 
-def seat_hud(store: Any, session_histories: list[dict[str, Any]], names: list[str]) -> dict[int, dict[str, Any]]:
+def seat_hud(store: Any, session_histories: list[dict[str, Any]], names: list[str],
+             hidden: set[int] | frozenset[int] = frozenset()) -> dict[int, dict[str, Any]]:
     """Per seat (hero included): {"name", "all", "session"} - all-time from the store (if any), session from
-    the current game's histories."""
+    the current game's histories. Hidden (mystery) seats have no all-time numbers: an all-time identity is
+    (profile name, seat), which would show across sessions which bot is which, so they get this session only."""
     ids = {s: (n, s) for s, n in enumerate(names)}
-    allt = identity_stats(store.iter_hands() if store is not None else [], ids)
+    open_ids = {s: i for s, i in ids.items() if s not in hidden}
+    allt = identity_stats(store.iter_hands() if store is not None else [], open_ids)
     sess = identity_stats(session_histories, ids)
-    return {s: {"name": names[s], "all": allt[s], "session": sess[s]} for s in ids}
+    return {s: {"name": names[s], "all": sess[s] if s in hidden else allt[s], "session": sess[s]} for s in ids}
 
 

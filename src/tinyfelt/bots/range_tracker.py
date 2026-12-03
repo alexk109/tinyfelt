@@ -5,7 +5,7 @@ from functools import lru_cache
 
 from tinyfelt.engine.events import ActionTaken
 from tinyfelt.engine.hand import HandEngine
-from tinyfelt.ranges.charts import preflop_range
+from tinyfelt.ranges.charts import chart_for, preflop_range
 from tinyfelt.ranges.narrow import equity_proxy_likelihood, narrow
 from tinyfelt.ranges.range import Range, remove_cards
 
@@ -16,8 +16,9 @@ _ALL: Range = {c: 1.0 for c in combo_scores()}
 
 
 @lru_cache(maxsize=None)
-def _chart(pos: str, scenario: str, opener: str | None, threebettor: str | None, action: str | None) -> Range:
-    return preflop_range(pos, scenario, opener=opener, threebettor=threebettor, action=action)
+def _chart(pos: str, scenario: str, opener: str | None, threebettor: str | None, action: str | None,
+           chart: str = "6max_100bb") -> Range:
+    return preflop_range(pos, scenario, opener=opener, threebettor=threebettor, action=action, chart=chart)
 
 
 def _mul(prior: Range, act: Range, fallback: Range) -> Range:
@@ -32,6 +33,7 @@ def _mul(prior: Range, act: Range, fallback: Range) -> Range:
 class RangeTracker:
     def __init__(self, positions: list[str]) -> None:
         self.positions = positions
+        self._chart_name = chart_for(len(positions)) if len(positions) > 2 else "6max_100bb"  # HU keeps 6-max here (as before)
         self.ranges: dict[int, Range] = {s: _ALL for s in range(len(positions))}
         self._done = {"preflop": 0, "flop": 0, "turn": 0, "river": 0}
         self._raises = 0
@@ -77,13 +79,13 @@ class RangeTracker:
             return
         if a.kind == "raise":
             if n == 0:
-                act = _chart("BTN" if pos == "BB" or len(self.positions) == 2 else pos, "open", None, None, None)
+                act = _chart("BTN" if pos == "BB" or len(self.positions) == 2 else pos, "open", None, None, None, self._chart_name)
             elif n == 1:
-                act = _chart(pos, "vs_open", opp, None, "3bet")
+                act = _chart(pos, "vs_open", opp, None, "3bet", self._chart_name)
             elif n == 2 and a.seat == self._opener:
-                act = _chart(pos, "vs_3bet", None, lr, "4bet")
+                act = _chart(pos, "vs_3bet", None, lr, "4bet", self._chart_name)
             else:
-                act = _chart(pos, "vs_4bet", None, None, "5bet")
+                act = _chart(pos, "vs_4bet", None, None, "5bet", self._chart_name)
             fb = top_fraction(0.08 if n else 0.2)
             self.ranges[a.seat] = _mul(prior, act, fb)
             self._raises += 1
@@ -94,11 +96,11 @@ class RangeTracker:
             if n == 0:  # limp / complete: wide
                 act = top_fraction(0.5)
             elif n == 1:
-                act = _chart(pos, "vs_open", opp, None, "call")
+                act = _chart(pos, "vs_open", opp, None, "call", self._chart_name)
             elif n == 2 and a.seat == self._opener:
-                act = _chart(pos, "vs_3bet", None, lr, "call")
+                act = _chart(pos, "vs_3bet", None, lr, "call", self._chart_name)
             else:
-                act = _chart(pos, "vs_4bet", None, None, "call")
+                act = _chart(pos, "vs_4bet", None, None, "call", self._chart_name)
             self.ranges[a.seat] = _mul(prior, act, top_fraction(0.1 if n > 1 else 0.3))
 
     # ---- postflop

@@ -89,6 +89,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--version", action="version", version=f"tinyfelt {__version__}")
     ap.add_argument("--difficulty", choices=STYLES, help="one difficulty for all bots (default: config / mixed)")
     ap.add_argument("--profiles", help="comma-separated styles for seats 1-5 (difficulties or TAG/LAG/...)")
+    ap.add_argument("--hide-skill", action="store_true", help="hide bot difficulty during play (Settings: Bot skill)")
     ap.add_argument("--seed", type=int, default=None, help="fixed seed to replay a deal sequence (default: random)")
     ap.add_argument("--no-solver", action="store_true")
     ap.add_argument("--mode", choices=["6max", "hu"], default=None, help="skip the start menu and play this mode")
@@ -110,6 +111,8 @@ def main(argv: list[str] | None = None) -> None:
         if bad or not ps:
             ap.error(f"unknown profile(s) {bad}; choose from {', '.join(STYLES)}")
         s.styles = [ps[i % len(ps)] for i in range(5)]
+    if a.hide_skill:
+        s.skill = "hidden"
     if a.no_solver:
         s.solver = False
     if a.speed:

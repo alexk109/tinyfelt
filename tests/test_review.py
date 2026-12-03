@@ -35,7 +35,9 @@ def test_chart_freq_lookup():
 
 def test_review_no_solver_structure():
     hists = _session(12, players=3)
-    s = review_session(hists, hero_seat=0, client=None, solve_flop=False)
+    from tinyfelt.solver.client import SolverClient
+    no_solver = SolverClient(binary="/nonexistent/solver-cli", cache_dir=None)  # client=None finds a dev build
+    s = review_session(hists, hero_seat=0, client=no_solver, solve_flop=False)
     assert s.hands == 12 and s.decisions > 0
     assert s.total_ev_loss_bb >= 0
     for r in s.hand_reviews:

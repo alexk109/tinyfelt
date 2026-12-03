@@ -8,132 +8,132 @@
   },
   "vs_open": {
     "HJ_vs_UTG": {
-      "3bet": "QQ+,AKs,AKo,A5s-A4s",
-      "call": "JJ-66,AQs-AJs,KQs,QJs,JTs,T9s,98s,87s,AQo"
+      "3bet": "QQ+,AKs,A5s,AKo,A4s:0.6,JJ:0.4,AQs:0.3",
+      "call": "TT,AJs,KQs,AQo,99:0.8,AQs:0.7,JJ:0.6,88:0.5,ATs:0.4,77:0.3,A4s:0.2,KJs:0.2"
     },
     "CO_vs_UTG": {
-      "3bet": "QQ+,AKs,AKo,A5s-A4s",
-      "call": "TT-66,AQs-ATs,KQs,KJs,QJs,JTs,T9s,98s,87s,76s,AQo,AJo"
+      "3bet": "QQ+,AKs,A5s,AKo,A4s:0.6,JJ:0.4,AQs:0.3,TT:0.1",
+      "call": "88-66,AJs-ATs,KQs,JTs,AQo,TT-99:0.9,KJs:0.8,T9s:0.8,AQs:0.7,QJs:0.7,JJ:0.6,98s:0.6,55:0.5,A9s:0.5,87s:0.5,KTs:0.3,AJo:0.3,A4s:0.2"
     },
     "CO_vs_HJ": {
-      "3bet": "QQ+,AKs,AKo,A5s-A4s",
-      "call": "TT-55,AQs-ATs,KQs,KJs,QJs,JTs,T9s,98s,87s,76s,AQo"
+      "3bet": "QQ+,AKs,A5s-A4s,AKo,JJ:0.5,AQs:0.4,A3s:0.3,TT:0.1",
+      "call": "99-55,AJs-ATs,KJs+,QJs,JTs,T9s,AQo,TT:0.9,98s:0.8,A9s:0.7,87s:0.7,AQs:0.6,JJ:0.5,44:0.5,KTs:0.5,76s:0.5,AJo:0.4,33:0.3,A3s:0.3"
     },
     "BTN_vs_UTG": {
-      "3bet": "QQ+,AKs,AKo,A5s-A4s,A3s:0.5",
-      "call": "JJ-22,AQs-A6s,KQs,KTs-K9s,QJs,QTs,JTs,T9s,98s,87s,76s,65s,54s,AQo,AJo,KQo"
+      "3bet": "QQ+,AKs,A5s,AKo,A4s:0.7,JJ:0.5,AQs:0.4,A3s:0.3,TT:0.1",
+      "call": "99-44,AJs-A9s,KTs+,QTs+,JTs,T9s,98s,87s,AQo,TT:0.9,76s:0.8,A3s:0.7,AJo:0.7,33:0.6,AQs:0.6,65s:0.6,KQo:0.6,JJ:0.5,A8s:0.5,A2s:0.5,22:0.4,K9s:0.4,54s:0.4,A4s:0.3,ATo:0.2"
     },
     "BTN_vs_HJ": {
-      "3bet": "QQ+,AKs,AKo,A5s-A4s,A3s:0.5",
-      "call": "JJ-22,AQs-A6s,KQs,KTs-K9s,QJs,QTs,JTs,T9s,98s,87s,76s,65s,54s,AQo,AJo,KQo"
+      "3bet": "QQ+,AKs,A5s-A4s,AKo,A3s:0.8,JJ:0.6,AQs:0.6,A2s:0.3,TT:0.2,KQs:0.1",
+      "call": "99-33,AJs-A8s,KJs-KTs,QTs+,JTs,T9s,98s,87s,76s,AQo-AJo,KQo,KQs:0.9,TT:0.8,65s:0.8,22:0.7,A2s:0.7,K9s:0.6,54s:0.5,JJ:0.4,AQs:0.4,J9s:0.4,ATo:0.4,KJo:0.4,Q9s:0.3,A3s:0.2"
     },
     "BTN_vs_CO": {
-      "3bet": "QQ+,AKs,AKo,A5s-A2s",
-      "call": "JJ-22,AQs-A6s,KQs,KJs-K9s,QJs,QTs,JTs,T9s,98s,87s,76s,65s,54s,AQo,AJo,KQo,KJo"
+      "3bet": "TT+,AQs+,A5s-A3s,AKo,A2s:0.6,AQo:0.6,AJs:0.5,99:0.4,KQs:0.4,76s:0.2,88:0.1,K9s:0.1",
+      "call": "77-22,ATs-A7s,KJs-KTs,QTs+,J9s+,T9s,98s,87s,65s,AJo,KQo,88:0.9,K9s:0.9,76s:0.8,54s:0.8,ATo:0.7,KJo:0.7,99:0.6,KQs:0.6,Q9s:0.6,T8s:0.6,AJs:0.5,A2s:0.4,K8s:0.4,97s:0.4,AQo:0.4,QJo:0.4,KTo:0.3"
     },
     "SB_vs_UTG": {
-      "3bet": "QQ+,AKs,AKo,A5s-A4s",
-      "call": "TT-22,AQs-ATs,KQs,JTs,T9s,98s,87s,76s,65s"
+      "3bet": "QQ+,AKs,A5s,AKo,A4s:0.8,JJ:0.6,AQs:0.4,TT:0.1,KQs:0.1",
+      "call": "TT:0.9,99:0.8,AJs:0.8,AQo:0.8,88:0.6,AQs:0.6,A3s:0.5,KQs:0.5,JJ:0.4,ATs:0.4,JTs:0.4,T9s:0.4,77:0.3,98s:0.3,87s:0.3,A4s:0.2"
     },
     "SB_vs_HJ": {
-      "3bet": "QQ+,AKs,AKo,A5s-A4s",
-      "call": "TT-22,AQs-ATs,KQs,QJs,JTs,T9s,98s,87s,76s,65s"
+      "3bet": "QQ+,AKs,A5s-A4s,AKo,JJ:0.7,AQs:0.5,A3s:0.3,TT:0.2,KQs:0.2",
+      "call": "99,AJs,AQo,88:0.9,TT:0.8,KQs:0.8,77:0.6,ATs:0.6,JTs:0.6,T9s:0.6,AQs:0.5,98s:0.5,A3s:0.4,87s:0.4,JJ:0.3,66:0.3,KJs:0.3,76s:0.3,AJo:0.2"
     },
     "SB_vs_CO": {
-      "3bet": "QQ+,AKs,AKo,A5s-A2s",
-      "call": "TT-22,AQs-A6s,KQs,KJs,QJs,JTs,T9s,98s,87s,76s,65s,54s,AQo,AJo"
+      "3bet": "TT+,AQs+,A5s-A3s,AQo+,99:0.7,A2s:0.5,KQs:0.4,AJs:0.3,88:0.2,AJo:0.2",
+      "call": "77,ATs,KJs,JTs,T9s,98s,88:0.8,66:0.7,AJs:0.7,87s:0.7,KQs:0.6,QJs:0.6,76s:0.6,55:0.5,A9s:0.5,KTs:0.5,65s:0.4,KQo:0.4,99:0.3,AJo:0.3,44:0.2,A2s:0.2"
     },
     "SB_vs_BTN": {
-      "3bet": "99+,ATs+,KJs+,A5s-A2s,ATo+,KQo",
-      "call": "88-22,A9s-A6s,KTs-K9s,QJs,QTs,J9s,T9s,98s,87s,76s,65s,54s,KJo,QJo,JTo"
+      "3bet": "99+,ATs+,A5s-A2s,KJs+,AJo+,KQo,88:0.6,ATo:0.6,A9s:0.5,KTs:0.5,76s:0.5,65s:0.5,QJs:0.4,54s:0.4,77:0.3,K9s:0.3,KJo:0.3",
+      "call": "66,A8s-A6s,QTs-Q9s,J9s+,T8s+,98s,87s,A9o-A8o,KTo,QJo,JTo,55:0.8,77:0.7,K9s:0.7,KJo:0.7,44:0.6,QJs:0.6,QTo:0.6,33:0.5,A9s:0.5,KTs:0.5,K8s:0.5,97s:0.5,76s:0.5,65s:0.5,A7o:0.5,88:0.4,22:0.4,ATo:0.4,K9o:0.4,54s:0.3,J9o:0.3,T9o:0.3"
     },
     "BB_vs_UTG": {
-      "3bet": "QQ+,AKs,AKo,A5s-A4s",
-      "call": "JJ-22,AQs-A6s,A3s,A2s,KQs-K8s,QJs-Q9s,JTs-J9s,T9s,98s,87s,76s,65s,54s,AQo,AJo,ATo,KQo"
+      "3bet": "QQ+,AQs+,A5s-A4s,AKo,JJ:0.7,AQo:0.6,A3s:0.5,KQs:0.4,TT:0.3,AJs:0.2",
+      "call": "99-22,ATs-A6s,A2s,KJs-K5s,Q8s+,J8s+,T7s+,97s+,86s+,75s+,64s+,54s,AJo-A9o,KTo+,QTo+,JTo,T9o,AJs:0.8,TT:0.7,KQs:0.6,A3s:0.5,K4s:0.5,Q7s:0.5,J7s:0.5,T6s:0.5,96s:0.5,85s:0.5,53s:0.5,43s:0.5,K9o:0.5,J9o:0.5,AQo:0.4,A8o:0.4,T8o:0.4,98o:0.4,JJ:0.3,A7o:0.3,Q9o:0.3"
     },
     "BB_vs_HJ": {
-      "3bet": "QQ+,AKs,AKo,A5s-A2s",
-      "call": "JJ-22,AQs-A6s,KQs-K8s,QJs-Q9s,JTs-J9s,T9s,98s,87s,76s,65s,54s,AQo,AJo,ATo,KQo,KJo"
+      "3bet": "JJ+,AQs+,A5s-A4s,AQo+,A3s:0.7,TT:0.5,AJs:0.5,KQs:0.5,A2s:0.4,AJo:0.2,99:0.1",
+      "call": "88-22,ATs-A6s,KJs-K3s,Q6s+,J7s+,T6s+,96s+,85s+,74s+,63s+,53s+,43s,ATo-A8o,K9o+,Q9o+,J9o+,T8o+,98o,99:0.9,AJo:0.8,A2s:0.6,TT:0.5,AJs:0.5,KQs:0.5,A7o:0.5,87o:0.4,A3s:0.3,Q8o:0.3,J8o:0.3,97o:0.3"
     },
     "BB_vs_CO": {
-      "3bet": "99+,ATs+,KQs,AKo,A5s-A2s",
-      "call": "22-88,A9s-A6s,KJs-K7s,QJs,QTs,Q9s,JTs,J9s,T9s,98s,87s,76s,65s,54s,AJo,ATo,KQo,KJo"
+      "3bet": "TT+,AJs+,A5s-A3s,KQs,AQo+,99:0.7,ATs:0.7,A2s:0.6,AJo:0.5,K9s:0.4,76s:0.4,KJs:0.3,65s:0.3,KQo:0.3,88:0.2,A9s:0.2",
+      "call": "77-22,A8s-A6s,KTs,K8s-K2s,Q4s+,J5s+,T5s+,94s+,84s+,75s-73s,64s-63s,52s+,42s+,32s,ATo-A5o,KJo-K8o,Q9o+,J9o+,T8o+,98o,87o,88:0.8,A9s:0.8,KJs:0.7,65s:0.7,KQo:0.7,K9s:0.6,76s:0.6,AJo:0.5,A4o:0.5,K7o:0.5,97o:0.5,76o:0.5,A2s:0.4,A3o:0.4,Q8o:0.4,J8o:0.4,99:0.3,ATs:0.3,A2o:0.3,T7o:0.3"
     },
     "BB_vs_BTN": {
-      "3bet": "88+,ATs+,KJs+,JTs,A5s-A2s,ATo+,KQo",
-      "call": "22-77,A9s-A6s,K9s-K2s,Q9s-Q2s,J9s-J7s,T9s-T7s,98s-95s,87s-85s,76s,75s,65s,64s,54s,53s,43s,A9o-A2o,KTo-K8o,QTo-Q9o,JTo-J9o,T9o,98o"
+      "3bet": "JJ+,ATs+,A5s-A2s,KJs+,AJo+,TT:0.8,99:0.5,76s:0.5,65s:0.5,KQo:0.5,A9s:0.4,KTs-K9s:0.4,54s:0.4,ATo:0.4,K8s:0.3,Q9s:0.3,J9s:0.3,T9s:0.3,88:0.2",
+      "call": "77-22,A8s-A6s,K7s-K2s,QTs+,Q8s-Q3s,JTs,J8s-J4s,T8s-T4s,94s+,84s+,75s-74s,64s-63s,53s-52s,43s,A9o-A2o,KJo-K7o,Q9o+,J9o+,T8o+,97o+,86o+,76o,65o,54o,88:0.8,K8s:0.7,Q9s:0.7,J9s:0.7,T9s:0.7,A9s:0.6,KTs-K9s:0.6,54s:0.6,ATo:0.6,99:0.5,76s:0.5,65s:0.5,KQo:0.5,K6o:0.5,Q8o:0.5,J8o-J7o:0.5,T7o:0.5,75o:0.5,K5o:0.4,Q7o:0.4,96o:0.4,64o:0.4,T6o:0.3,85o:0.3,53o:0.3,TT:0.2"
     },
     "BB_vs_SB": {
-      "3bet": "99+,ATs+,KJs+,A5s-A2s,ATo+,KQo",
-      "call": "22-88,A9s-A6s,K9s-K2s,Q9s-Q2s,J9s-J7s,T9s-T7s,98s-95s,87s-85s,76s,75s,65s,64s,54s,53s,43s,A9o-A2o,KTo-K8o,QTo-Q9o,JTo-J9o,T9o,98o"
+      "3bet": "99+,ATs+,A5s-A2s,KJs+,AJo+,ATo:0.7,KQo:0.7,88:0.6,A9s:0.5,KTs:0.5,76s:0.5,65s:0.5,K9s:0.4,T9s:0.4,54s:0.4,77:0.3,Q9s:0.3,J9s:0.3,A9o:0.3,KJo:0.3,QJo:0.2",
+      "call": "66-22,A8s-A6s,K8s-K2s,QTs+,Q8s-Q2s,JTs,J8s-J4s,T8s-T5s,95s+,85s+,75s-74s,64s,53s,43s,A8o-A2o,KTo-K5o,QTo-Q8o,J8o+,T8o+,97o+,87o,76o,QJo:0.8,77:0.7,Q9s:0.7,J9s:0.7,A9o:0.7,KJo:0.7,K9s:0.6,T9s:0.6,54s:0.6,65o:0.6,A9s:0.5,KTs:0.5,76s:0.5,65s:0.5,Q7o:0.5,88:0.4,J7o:0.4,T7o:0.4,54o:0.4,ATo:0.3,KQo:0.3"
     }
   },
   "vs_3bet": {
     "UTG_vs_HJ": {
-      "4bet": "QQ+,AKs,AKo,A5s-A4s:0.5",
-      "call": "TT-66,AQs-AJs,KQs,AQo"
+      "4bet": "QQ+,AKs,AKo,A5s:0.6,A4s:0.3,JJ:0.2",
+      "call": "TT-77,AQs-AJs,KQs,JJ:0.8,AQo:0.8,ATs:0.7,JTs:0.6,66:0.5,QJs:0.5,KJs:0.4,T9s:0.3,98s:0.3,AJo:0.2"
     },
     "UTG_vs_CO": {
-      "4bet": "QQ+,AKs,AKo,A5s-A4s:0.5",
-      "call": "TT-66,AQs-AJs,KQs,AQo"
+      "4bet": "QQ+,AKs,AKo,A5s:0.6,A4s:0.3,JJ:0.2",
+      "call": "TT-77,AQs-AJs,KQs,JJ:0.8,AQo:0.8,ATs:0.7,JTs:0.6,66:0.5,QJs:0.5,KJs:0.4,T9s:0.3,98s:0.3,AJo:0.2"
     },
     "UTG_vs_BTN": {
-      "4bet": "QQ+,AKs,AKo,A5s-A4s:0.5",
-      "call": "JJ-66,AQs-ATs,KQs,QJs,JTs,T9s,98s,87s,AQo,AJo"
+      "4bet": "QQ+,AKs,AKo,A5s:0.6,A4s:0.3,JJ:0.2",
+      "call": "TT-77,AQs-AJs,KQs,JJ:0.8,AQo:0.8,ATs:0.7,JTs:0.6,66:0.5,QJs:0.5,KJs:0.4,T9s:0.3,98s:0.3,AJo:0.2"
     },
     "UTG_vs_SB": {
-      "4bet": "QQ+,AKs,AKo,A5s-A4s:0.5",
-      "call": "JJ-66,AQs-ATs,KQs,QJs,JTs,T9s,98s,87s,AQo,AJo"
+      "4bet": "QQ+,AKs,AKo,A5s:0.7,A4s:0.4,JJ:0.3",
+      "call": "TT-66,AQs-ATs,KQs,QJs,JTs,AQo,JJ:0.7,KJs:0.6,T9s:0.6,55:0.5,98s:0.5,AJo:0.4,87s:0.3,KQo:0.2"
     },
     "UTG_vs_BB": {
-      "4bet": "QQ+,AKs,AKo,A5s-A4s:0.5",
-      "call": "JJ-66,AQs-ATs,KQs,QJs,JTs,T9s,98s,87s,AQo,AJo"
+      "4bet": "QQ+,AKs,AKo,A5s:0.7,A4s:0.4,JJ:0.3",
+      "call": "TT-66,AQs-ATs,KQs,QJs,JTs,AQo,JJ:0.7,KJs:0.6,T9s:0.6,55:0.5,98s:0.5,AJo:0.4,87s:0.3,KQo:0.2"
     },
     "HJ_vs_CO": {
-      "4bet": "QQ+,AKs,AKo,A5s-A4s:0.5",
-      "call": "TT-66,AQs-AJs,KQs,AQo"
+      "4bet": "QQ+,AKs,AKo,A5s:0.6,A4s:0.4,JJ:0.2",
+      "call": "TT-66,AQs-ATs,KQs,JTs,AQo,JJ:0.8,QJs:0.6,55:0.5,KJs:0.5,T9s:0.5,98s:0.4,AJo:0.3"
     },
     "HJ_vs_BTN": {
-      "4bet": "QQ+,AKs,AKo,A5s-A4s:0.5",
-      "call": "JJ-66,AQs-ATs,KQs,QJs,JTs,T9s,98s,87s,AQo,AJo"
+      "4bet": "QQ+,AKs,AKo,A5s:0.6,A4s:0.4,JJ:0.2",
+      "call": "TT-66,AQs-ATs,KQs,JTs,AQo,JJ:0.8,QJs:0.6,55:0.5,KJs:0.5,T9s:0.5,98s:0.4,AJo:0.3"
     },
     "HJ_vs_SB": {
-      "4bet": "QQ+,AKs,AKo,A5s-A4s:0.5",
-      "call": "JJ-66,AQs-ATs,KQs,QJs,JTs,T9s,98s,87s,AQo,AJo"
+      "4bet": "QQ+,AKs,AKo,A5s:0.7,A4s:0.5,JJ:0.3",
+      "call": "TT-55,AQs-ATs,KJs+,QJs,JTs,T9s,AQo,JJ:0.7,98s:0.7,44:0.5,87s:0.5,AJo:0.5,A9s:0.4,76s:0.3,KQo:0.3"
     },
     "HJ_vs_BB": {
-      "4bet": "QQ+,AKs,AKo,A5s-A4s:0.5",
-      "call": "JJ-66,AQs-ATs,KQs,QJs,JTs,T9s,98s,87s,AQo,AJo"
+      "4bet": "QQ+,AKs,AKo,A5s:0.7,A4s:0.5,JJ:0.3",
+      "call": "TT-55,AQs-ATs,KJs+,QJs,JTs,T9s,AQo,JJ:0.7,98s:0.7,44:0.5,87s:0.5,AJo:0.5,A9s:0.4,76s:0.3,KQo:0.3"
     },
     "CO_vs_BTN": {
-      "4bet": "QQ+,AKs,AKo,A5s-A4s:0.5",
-      "call": "JJ-22,AQs-A6s,KQs,KJs,QJs,JTs,T9s,98s,87s,76s,65s,54s,AQo,AJo"
+      "4bet": "QQ+,AKs,AKo,A5s:0.7,A4s:0.5,JJ:0.3",
+      "call": "TT-55,AQs-ATs,KJs+,QJs,JTs,T9s,AQo,JJ:0.7,98s:0.7,44:0.5,A9s:0.5,87s:0.5,AJo:0.5,KTs:0.4,76s:0.3,KQo:0.3"
     },
     "CO_vs_SB": {
-      "4bet": "QQ+,AKs,AKo,A5s-A4s:0.5",
-      "call": "JJ-22,AQs-A6s,KQs,KJs,QJs,JTs,T9s,98s,87s,76s,65s,54s,AQo,AJo"
+      "4bet": "QQ+,AKs,A5s,AKo,A4s:0.6,JJ:0.4,A3s:0.3",
+      "call": "TT-44,AQs-A9s,KTs+,QJs,JTs,T9s,98s,87s,AQo-AJo,KQo,76s:0.7,JJ:0.6,QTs:0.6,33:0.5,A8s:0.4,65s:0.4,ATo:0.4,22:0.3,KJo:0.3"
     },
     "CO_vs_BB": {
-      "4bet": "QQ+,AKs,AKo,A5s-A4s:0.5",
-      "call": "JJ-22,AQs-A6s,KQs,KJs,QJs,JTs,T9s,98s,87s,76s,65s,54s,AQo,AJo"
+      "4bet": "QQ+,AKs,A5s,AKo,A4s:0.6,JJ:0.4,A3s:0.3",
+      "call": "TT-44,AQs-A9s,KTs+,QJs,JTs,T9s,98s,87s,AQo-AJo,KQo,76s:0.7,JJ:0.6,QTs:0.6,33:0.5,A8s:0.4,65s:0.4,ATo:0.4,22:0.3,KJo:0.3"
     },
     "BTN_vs_SB": {
-      "4bet": "QQ+,AKs,AKo,A5s-A4s:0.5",
-      "call": "JJ-22,AQs-A6s,KQs,KJs,QJs,JTs,T9s,98s,87s,76s,65s,54s,AQo,AJo"
+      "4bet": "QQ+,AKs,A5s-A4s,AKo,A3s:0.5,JJ:0.4,K9s:0.1",
+      "call": "TT-22,AQs-A8s,KTs+,QTs+,JTs,T9s,98s,87s,76s,65s,AQo-AJo,KQo,K9s:0.7,ATo:0.7,JJ:0.6,A7s:0.6,Q9s:0.6,J9s:0.6,54s:0.6,A2s:0.5,T8s:0.5,KJo:0.5,A6s:0.4,K8s:0.3,QJo:0.3"
     },
     "BTN_vs_BB": {
-      "4bet": "QQ+,AKs,AKo,A5s-A4s:0.5",
-      "call": "JJ-22,AQs-A6s,KQs,KJs,QJs,JTs,T9s,98s,87s,76s,65s,54s,AQo,AJo"
+      "4bet": "QQ+,AKs,A5s-A4s,AKo,A3s:0.5,JJ:0.4,K9s:0.1",
+      "call": "TT-22,AQs-A8s,KTs+,QTs+,JTs,T9s,98s,87s,76s,65s,AQo-AJo,KQo,K9s:0.7,ATo:0.7,JJ:0.6,A7s:0.6,Q9s:0.6,J9s:0.6,54s:0.6,A2s:0.5,T8s:0.5,KJo:0.5,A6s:0.4,K8s:0.3,QJo:0.3"
     },
     "SB_vs_BB": {
-      "4bet": "QQ+,AKs,AKo,A5s-A4s:0.5",
-      "call": "TT-88,AQs-ATs,KQs,QJs,JTs,T9s,98s,87s,AQo"
+      "4bet": "QQ+,AKs,A5s,AKo,A4s:0.7,JJ:0.4,A3s:0.3,KQs:0.2",
+      "call": "TT-66,AQs-A9s,KJs,QJs,JTs,T9s,98s,87s,76s,AQo-AJo,KQs:0.8,JJ:0.6,KTs:0.6,65s:0.6,KQo:0.6,55-22:0.5,A8s:0.5,QTs:0.5,ATo:0.5"
     }
   },
   "vs_4bet": {
     "any": {
-      "5bet": "QQ+,AKs,AKo:0.5",
-      "call": "JJ-TT,AQs"
+      "5bet": "KK+,AKs,AKo:0.5,QQ:0.3,A5s:0.3,A4s:0.2",
+      "call": "JJ,AQs,QQ:0.7,TT:0.7,AJs:0.5,AKo:0.5,99:0.3,KQs:0.2"
     }
   }
 }

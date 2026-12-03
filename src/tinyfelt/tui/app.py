@@ -667,7 +667,7 @@ class PokerApp(App[None]):
         store = getattr(self.controller, "store", lambda: None)()
         if store is None or isinstance(self.screen, ProgressScreen):
             return
-        self.push_screen(ProgressScreen(store, getattr(self.controller, "game", None) and self.controller.game.names))
+        self.push_screen(ProgressScreen(store, getattr(self.controller, "game", None) and self.controller.game.public_names))
 
     def open_review_queue(self) -> None:
         from .queue import ReviewQueueScreen
@@ -698,6 +698,18 @@ class PokerApp(App[None]):
             self.controller = LocalController(self.settings, *self._ctl_args)
             self.solver_ok = bool(self.controller.capabilities()["solver"])
         self.switch_screen(TableScreen())
+
+    def restart_table(self) -> None:
+        """Rebuild the local table with the current settings (e.g. a new table size); the old session ends."""
+        live = any(isinstance(sc, TableScreen) for sc in self.screen_stack)
+        while len(self.screen_stack) > 2:
+            self.pop_screen()
+        self.controller.close()
+        self.controller = LocalController(self.settings, *self._ctl_args)
+        self.solver_ok = bool(self.controller.capabilities()["solver"])
+        if live:
+            self.switch_screen(TableScreen())
+            self.notify(f"New table: {self.settings.table_size} players", timeout=3)
 
     def go_home(self) -> None:
         """Leave the table for the home menu: the session ends (hands are already saved; a LAN table is left)
@@ -739,6 +751,7 @@ class PokerApp(App[None]):
 
         def done(res: Settings | None) -> None:
             if res is not None:
+                resize = res.table_size != self.settings.table_size and self.settings.mode != "hu"
                 self.controller.set_settings({"styles": res.styles, "solver": res.solver, "speed": res.speed,
                                               **res.table_values})
                 self.settings = res
@@ -747,6 +760,8 @@ class PokerApp(App[None]):
                 if res.theme != self.theme_choice:
                     self.set_look(res.theme)
                 self.persist_settings(res)
+                if resize and self._own_ctl:   # a new table size needs a new table: restart this session
+                    self.restart_table()
         self.push_screen(SettingsScreen(self.current_settings(d), self.controller.capabilities()["solver"]), done)
 
     def current_settings(self, d: dict[str, Any]) -> Settings:
@@ -772,7 +787,7 @@ class PokerApp(App[None]):
             return
         from tinyfelt.config import save_config_values
         save_config_values({"difficulty": "mixed", "mix": list(s.styles), "solver": s.solver, "speed": s.speed,
-                            "four_color": s.four_color, "perf": s.perf,
+                            "four_color": s.four_color, "perf": s.perf, "table_size": s.table_size, "bot_skill": s.skill,
                             "theme": s.theme, **s.table_values})
 
     # ---- learning aids (keys i / u / g)
@@ -803,8 +818,7 @@ class PokerApp(App[None]):
     def action_range_view(self) -> None:
         scr = self.screen
         if isinstance(scr, TableScreen) and self.coach:
-            g = getattr(self.controller, "game", None)       # bots only: people at LAN tables have no difficulty word
-            styles = {s: p.profile.name for s, p in enumerate(g.seats) if p is not None and s != HERO} if g else {}
+            styles = getattr(self.controller, "visible_styles", lambda: {})()   # no word for hidden or LAN seats
             self.push_screen(RangeScreen(live_loader(self.controller, scr.names, HERO, styles), "Opponent ranges"))
         elif isinstance(scr, ReplayScreen):
             client = self.review_client() if self.solver_ok else None

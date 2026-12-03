@@ -25,6 +25,10 @@ ITEMS = [("play", "Play", ""), ("progress", "Progress", ""), ("analysis", "Analy
          ("settings", "Settings", ""), ("quit", "Quit", "")]
 MENU_W = 64                 # label column + description
 BODY_ROWS = 9               # tallest page (home with every row) so steps don't change the height
+def ring_label(size: int) -> str:
+    return "6-max" if size >= 6 else f"{size}-handed"
+
+
 PLAY = [("6max", "6-max", ""), ("hu", "Heads-up", ""), ("host", "Host LAN game", "friends join on your network"),
         ("join", "Join LAN game", "")]
 
@@ -75,10 +79,13 @@ class MenuScreen(Screen):
                           ("who", "Players", ""),
                           ("progress", "Progress", ""),
                           ("settings", "Settings", ""),
-                          (other, "Heads-up" if other == "hu" else "6-max", "ends this table"),
+                          (other, "Heads-up" if other == "hu" else ring_label(getattr(settings, "table_size", 6)), "ends this table"),
                           ("home", "Main menu", "ends this session"), ("quit", "Quit", "")]
         elif self.page == "play":
-            self.items = list(PLAY)
+            settings = getattr(self.app, "settings", None) if self.is_attached else None
+            size = getattr(settings, "table_size", 6)
+            self.items = [(k, ring_label(size), "table size in Settings" if size == 6 else "short-handed · size in Settings")
+                          if k == "6max" else (k, lab, d) for k, lab, d in PLAY]
         else:
             extra: list[tuple[str, str, str]] = []
             if "leak" in self.info:

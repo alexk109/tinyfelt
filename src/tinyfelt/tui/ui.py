@@ -113,6 +113,33 @@ def display_names(raw: list[str]) -> list[str]:
     return [display_name(n, s) for s, n in enumerate(raw)]
 
 
+# Mystery bots: a seat whose skill is hidden (random seats, or "Bot skill: hidden") gets a per-session random name
+# from this pool instead of the (style, seat) mapping above, so a name never says how good the player is. The pool
+# shares no name with PERSONAS, so a hidden seat can't collide with a shown one.
+ALIAS_POOL = ["Ada", "Boris", "Cleo", "Dmitri", "Elena", "Felix", "Greta", "Hugo", "Ines", "Jonas", "Kofi", "Lucia",
+              "Marco", "Nadia", "Omar", "Petra", "Quinn", "Rafa", "Sofia", "Tomas", "Uma", "Viktor", "Wanda",
+              "Xavier", "Yuki", "Zane", "Alma", "Bruno", "Carla", "Diego", "Edda", "Fabio", "Gina", "Hank"]
+
+
+def session_aliases(seed: int, n: int) -> list[str]:
+    """n distinct names for a session, fixed by its seed (seat i always gets aliases[i])."""
+    import random
+    return random.Random(seed * 2654435761 % 2**32).sample(ALIAS_POOL, n)
+
+
+def history_names(h: dict) -> list[str]:
+    """Display names for a stored/live history: aliases for hidden seats, the usual personas elsewhere."""
+    raw = list(h["config"]["names"])
+    hidden, aliases = h.get("hidden") or [], h.get("aliases") or []
+    return [aliases[s] if s in hidden and s < len(aliases) else display_name(n, s) for s, n in enumerate(raw)]
+
+
+def revealed_skills(h: dict) -> list[tuple[str, str]]:
+    """(name, skill word) for each hidden seat of a finished session's history: shown only in review."""
+    names = history_names(h)
+    return [(names[s], style_label(h["config"]["names"][s])) for s in (h.get("hidden") or [])]
+
+
 # --------------------------------------------------------------------------- terms
 GLOSSARY = {
     "bb": "big blinds: amounts are measured in units of the big blind",
