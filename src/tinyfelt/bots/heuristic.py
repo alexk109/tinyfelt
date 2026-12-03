@@ -43,6 +43,7 @@ class HeuristicBot:
         self.rng = rng or random.Random()
         self.samples, self.hi_samples, self.cap = samples, hi_samples, time_cap_s
         self._strong = None
+        self.think_s = 0.0
 
     def decide(self, ctx: DecisionContext) -> tuple[Action, dict[str, Any]]:
         if self.profile.strong and ctx.opponents and ctx.opp_ranges and self.rng.random() >= self.profile.sloppy:
@@ -50,6 +51,7 @@ class HeuristicBot:
                 from .strong import StrongPostflop
                 self._strong = StrongPostflop(self.profile, self.rng, self.samples)
             self._strong.samples = self.samples
+            self._strong.think_s = self.think_s
             return self._strong.decide(ctx)
         return self.decide_legacy(ctx)
 
