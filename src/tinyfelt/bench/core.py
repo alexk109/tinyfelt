@@ -16,7 +16,7 @@ STACK = 10000
 KNOBS = {"real": "realize", "mdf": "mdf_scale", "bb": "bluff_boost", "sloppy": "sloppy", "noise": "noise",
          "fcall": "flop_call", "agg": "aggression", "cts": "call_threshold_shift",
          "ftc": "fold_to_cbet", "vpip": "vpip_target", "tb": "threebet_target", "pfr": "pfr_target", "bf": "bluff_freq", "cbet": "cbet_freq", "vthr": "value_threshold_shift",
-         "rbf": "river_bluff", "rmdf": "river_mdf"}
+         "tfr": "think_fold_rank", "rsc": "raise_scale", "rbf": "river_bluff", "rmdf": "river_mdf"}
 
 
 def level_profile(name: str) -> Profile:

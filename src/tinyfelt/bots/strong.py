@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import random
+import zlib
 from typing import Any
 
 from tinyfelt.engine.hand import Action
@@ -252,11 +253,15 @@ class StrongPostflop:
         if self._ro is None:
             self._ro = Rollouts(random.Random(0))
         # own reproducible stream per spot: thinking never shifts the heuristic's random choices
-        self._ro.rng.seed(hash((tuple(ctx.hole), tuple(ctx.board), ctx.pot, ctx.to_call)))
+        self._ro.rng.seed(zlib.crc32(repr((ctx.hole, ctx.board, ctx.pot, ctx.to_call)).encode()))  # not hash(): str hashes vary per process
         res = self._ro.evaluate(ctx, self._hero_range(ctx), cands, p.think_n or 60, self.think_s)
         if not res or hlabel not in res:
             return action, info
         allowed = [k for k in res if p.think_raise or not k.startswith("raise") or k == hlabel]
+        if hlabel == "call" and p.think_fold_rank <= 1.0 and self._range_rank(ctx, 0) >= p.think_fold_rank:
+            # the rollout's opponent model is polar (worst-case variants): do not fold hands that sit high in our
+            # own range (those overrides lost ~100 bb on eq .6-.73 river hands on the mixed bank)
+            allowed = [k for k in allowed if k != "fold"]
         best = max(allowed, key=lambda k: res[k]["score"])
         gain = res[best]["score"] - res[hlabel]["score"]
         info["think"] = {"h": hlabel, "best": best, "gain": round(gain / max(1, ctx.pot), 3), "n": res[hlabel]["n"],
@@ -341,8 +346,6 @@ class StrongPostflop:
             mass *= 1.3
         if not agg and not ctx.in_position and street == "flop":
             mass *= 0.3
-        if street == "river":
-            mass *= p.river_bluff
         if plan.get("bluffed"):
             mass *= 1.5 if adv > 0.0 else 0.4  # barrel on good turn cards for our range
         cache: dict[str, Any] = {}
@@ -407,20 +410,19 @@ class StrongPostflop:
             thr -= 0.03
         # minimum-defense nudge: top (1/(1+s)) of our range by equity continues
         eqs = sorted(an["eqs"])
-        mdf_scale = p.mdf_scale + (p.river_mdf if street == "river" else 0.0)
         if n == 1 and eqs:
             mdf = 1.0 / (1.0 + s_f)
             q_idx = int((1 - mdf) * len(eqs))
             mdf_eq = eqs[min(q_idx, len(eqs) - 1)]
-            q_s = int((1 - min(1.0, mdf * mdf_scale)) * len(eqs))
+            q_s = int((1 - min(1.0, mdf * p.mdf_scale)) * len(eqs))
             mdf_eq_s = eqs[min(q_s, len(eqs) - 1)]
             info["mdf_eq"] = round(mdf_eq, 3)
             if eq_hu >= mdf_eq and eq_n >= thr - 0.05:
                 thr -= 0.03
-            if mdf_scale > 0 and ctx.street != "flop":
+            if p.mdf_scale > 0 and ctx.street != "flop":
                 rank = self._range_rank(ctx, outs)
                 info["rank"] = round(rank, 3)
-                if rank >= 1.0 - min(1.0, mdf * mdf_scale):
+                if rank >= 1.0 - min(1.0, mdf * p.mdf_scale):
                     thr = min(thr, eq_n - 1e-6)
                     info["mdf_defend"] = True
         if n >= 2 and p.mdf_scale > 0 and street != "flop":
@@ -465,6 +467,7 @@ class StrongPostflop:
                 cache: dict[str, Any] = {}
                 bq = self._block_quality(ctx, an["opp"], 1.0, ctx.hole[0] + ctx.hole[1], cache)
                 raise_p = 0.025 * bq * p.bluff_freq
+        raise_p = min(0.95, raise_p * p.raise_scale)
         info["raise_p"] = round(raise_p, 3)
         if raise_p > 0 and rng.random() < raise_p:
             rf = 0.75 if (tex.dry and street != "river") else 1.0

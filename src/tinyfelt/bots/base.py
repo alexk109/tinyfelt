@@ -42,8 +42,8 @@ class Profile:
     think_scale: float = 0.0        # share of the perf tier's rollout budget this level uses (gto 1, pro less)
     think_margin: float = 0.05      # override the heuristic only if a candidate wins by this many pots
     sloppy: float = 0.0             # per-decision prob. of falling back to the legacy honest logic
-    river_bluff: float = 1.0        # multiplier on the strong policy's river bet-bluff mass
-    river_mdf: float = 0.0          # extra mdf_scale on the river (defend more bluff-catchers)
+    think_fold_rank: float = 1.01   # rollouts may turn a call into a fold only when our hand's rank in our own range is below this
+    raise_scale: float = 1.0        # multiplier on the strong policy's raise-when-facing-a-bet probabilities
     trk_chart: str = ""             # experiments: track opponent ranges with this chart instead of chart_for(n)
 
     def to_dict(self) -> dict[str, Any]:

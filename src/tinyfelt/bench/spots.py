@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import time
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from tinyfelt.bots.base import build_context
+from tinyfelt.bots.range_tracker import RangeTracker, get_tracker
 from tinyfelt.engine.hand import Action, HandEngine
 
 from .core import BB, STACK, deal_seed, make_bot
@@ -67,6 +69,9 @@ def _grade_chunk(task: tuple) -> tuple[list[dict[str, Any]], dict[str, int], flo
     for hi, h in hands:
         eng = HandEngine([STACK] * 2, 0, h["seed"], bb=BB, sb=BB // 2, names=["x", "r"])
         bot = make_bot(variant, h["seed"] * 31 + h["xs"])
+        ref_chart = os.environ.get("TINYFELT_GRADE_CHART")  # grade against ranges tracked with another chart (diagnosis)
+        bot_tr = get_tracker(eng)
+        ref_tr = RangeTracker(eng.positions, ref_chart) if ref_chart else bot_tr
         nodes = set(h["nodes"])
         for i, (kind, amt) in enumerate(h["acts"]):
             if i in nodes:
@@ -79,7 +84,11 @@ def _grade_chunk(task: tuple) -> tuple[list[dict[str, Any]], dict[str, int], flo
                     act, info = Action("check") if ctx.legal.can_check else Action("fold"), {}
                 think += time.perf_counter() - t0
                 ok = eng.street in streets and (only is None or (hi, i) in only)
-                r = grader.grade(eng, seat, act, info) if ok else None
+                eng.range_tracker = ref_tr
+                try:
+                    r = grader.grade(eng, seat, act, info) if ok else None
+                finally:
+                    eng.range_tracker = bot_tr
                 if r is not None:
                     pf = eng.action_log["preflop"]
                     r["pos"] = "BTN" if seat == 0 else "BB"

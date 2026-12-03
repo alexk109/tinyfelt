@@ -109,10 +109,10 @@ DIFFICULTY: dict[str, Profile] = {
                    vpip_target=0.26, pfr_target=0.22, threebet_target=0.11, cold_call_widen=1.2, mdf_scale=0.15, bluff_boost=1.0),
     "pro": replace(_strong(make_profile(0.25, 0.9, 0.9, "pro"), 0.2, 0.045),
                    vpip_target=0.28, pfr_target=0.26, threebet_target=0.15, cold_call_widen=1.3, mdf_scale=0.35, bluff_boost=1.2,
-                   realize=0.6, flop_call=0.06, think_n=200, think_scale=0.4),
+                   realize=0.6, flop_call=0.06, think_n=200, think_scale=0.4, raise_scale=4.0, think_fold_rank=0.75),
     "gto": replace(_strong(make_profile(0.2, 1.0, 1.0, "gto"), 0.0, 0.01),
                    vpip_target=0.285, pfr_target=0.27, threebet_target=0.14, cold_call_widen=1.35, mdf_scale=0.4, bluff_boost=1.4,
-                   realize=1.0, flop_call=0.1, think_n=500, think_scale=1.0),
+                   realize=1.0, flop_call=0.1, think_n=500, think_scale=1.0, think_fold_rank=0.75),
 }
 
 
