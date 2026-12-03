@@ -60,8 +60,28 @@ def off_tree_frac(info: dict[str, Any] | None) -> float | None:
     return None
 
 
+SCRIPTS: dict[str, list[tuple[str, int]]] = {   # forced HU preflop lines: (kind, raise-to chips)
+    "limped": [("call", 0), ("check", 0)],
+    "srp": [("raise", 250), ("call", 0)],
+    "3bet": [("raise", 250), ("raise", 900), ("call", 0)],
+    "4bet+": [("raise", 250), ("raise", 900), ("raise", 2200), ("call", 0)],
+}
+
+
+def scripted_action(eng: HandEngine, kind: str, to: int) -> Action:
+    from tinyfelt.bots.base import clamp_raise
+    lg = eng.legal()
+    if kind == "raise":
+        a = clamp_raise(lg, to)
+        if a is not None:
+            return a
+    if kind == "check" and lg.can_check:
+        return Action("check")
+    return Action("call") if lg.call_amount > 0 else Action("check")
+
+
 def play_hand(bot: Any, opps: list[Any], seed: int, n: int, x_seat: int, stack: int, recs: list[dict[str, Any]],
-              tier: str, grader: Any = None) -> None:
+              tier: str, grader: Any = None, script: list[tuple[str, int]] | None = None) -> None:
     bots: list[Any] = [None] * n
     bots[x_seat] = bot
     it = iter(opps)
@@ -69,8 +89,14 @@ def play_hand(bot: Any, opps: list[Any], seed: int, n: int, x_seat: int, stack: 
         if s != x_seat:
             bots[s] = next(it)
     eng = HandEngine([stack] * n, seed % n, seed, bb=BB, sb=BB // 2, names=[b.profile.name for b in bots])
+    step = 0
     while not eng.is_over:
         seat = eng.to_act
+        if script and eng.street == "preflop" and step < len(script):
+            kind, to = script[step]
+            step += 1
+            eng.act(scripted_action(eng, kind, to), {"src": "script"})
+            continue
         ctx = build_context(eng, seat)
         try:
             t0 = time.perf_counter()
@@ -98,7 +124,7 @@ _W: dict[str, Any] = {}
 
 
 def _chunk(task: tuple) -> list[dict[str, Any]]:
-    tier, base_seed, a, b, mode, threads, cache, solver, graded, level = task
+    tier, base_seed, a, b, mode, threads, cache, solver, graded, level, forced = task
     from tinyfelt.bench.core import level_profile
     from tinyfelt.bots.bot import Bot
     from tinyfelt.bots.solver_policy import make_solver_bot
@@ -119,7 +145,8 @@ def _chunk(task: tuple) -> list[dict[str, Any]]:
         x = make_solver_bot(level_profile(level), seed, client=client, flop=True, perf=pf)
         x.apply_perf(pf)
         opps = [Bot(level_profile(rng.choice(OPP_LEVELS)), seed * 31 + k) for k in range(n - 1)]
-        play_hand(x, opps, seed, n, rng.randrange(n), stack, out, tier, _W.get("grader") if graded else None)
+        script = SCRIPTS[rng.choice(list(SCRIPTS))] if n == 2 and rng.random() < forced else None
+        play_hand(x, opps, seed, n, rng.randrange(n), stack, out, tier, _W.get("grader") if graded else None, script)
     return out
 
 
@@ -186,7 +213,7 @@ def quantile(xs: list[float], q: float) -> float:
     return s[min(len(s) - 1, int(q * len(s)))]
 
 
-def summarize(recs: list[dict[str, Any]]) -> dict[str, Any]:
+def summarize(recs: list[dict[str, Any]], hands: dict[str, int] | None = None) -> dict[str, Any]:
     out: dict[str, Any] = {"n": len(recs)}
     solved = [r for r in recs if r["status"] == "solved"]
     out["solved_pct"] = pct(len(solved), len(recs))
@@ -217,6 +244,9 @@ def summarize(recs: list[dict[str, Any]]) -> dict[str, Any]:
     if gr:
         out["graded_n"] = len(gr)
         out["loss_bb_per_dec"] = round(statistics.fmean(r["loss_bb"] for r in gr), 3)
+        out["graded_pct"] = pct(len(gr), len([r for r in recs if r["status"] == "solved"]))
+        for mode, h in (hands or {}).items():   # EV given away per 100 hands dealt (graded decisions only)
+            out[f"loss_bb100_{mode}"] = round(100 * sum(r["loss_bb"] for r in gr if r["mode"] == mode) / max(h, 1), 2)
     return out
 
 
@@ -232,7 +262,9 @@ def format_summary(tier: str, s: dict[str, Any], hands: int) -> str:
     for dim in ("street", "pot", "depth", "mode"):
         L.append(f"   by {dim}: " + "  ".join(f"{k} {v['solved_pct']}% (n={v['n']})" for k, v in s[f"by_{dim}"].items()))
     if "graded_n" in s:
-        L.append(f"   graded vs fine reference: {s['graded_n']} decisions, mean loss {s['loss_bb_per_dec']} bb/decision")
+        L.append(f"   graded vs fine reference: {s['graded_n']} decisions ({s['graded_pct']}% of solved), mean loss "
+                 f"{s['loss_bb_per_dec']} bb/decision; " + ", ".join(
+                     f"{k[8:]} {v} bb/100 hands" for k, v in s.items() if k.startswith("loss_bb100_")))
     return "\n".join(L)
 
 
@@ -242,6 +274,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--mode", choices=["hu", "6max", "both"], default="both")
     ap.add_argument("--hands", type=int, default=400, help="hands per tier per mode")
     ap.add_argument("--level", default="gto", help="level of the solver-ON bot")
+    ap.add_argument("--forced", type=float, default=0.5,
+                    help="share of HU hands whose preflop line is scripted (limped/srp/3bet/4bet pots evenly)")
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--threads", type=int, default=0, help="solver threads per worker (0 = cores // workers)")
     ap.add_argument("--graded", action="store_true", help="grade solved decisions against a finer reference solve (slow)")
@@ -261,11 +295,11 @@ def main(argv: list[str] | None = None) -> None:
         t0 = time.time()
         for mode in modes:
             tasks = [(tier, a.seed, i, min(a.hands, i + a.chunk), mode, threads, a.cache_dir, a.solver_path or "",
-                      a.graded, a.level) for i in range(0, a.hands, a.chunk)]
+                      a.graded, a.level, a.forced) for i in range(0, a.hands, a.chunk)]
             with ProcessPoolExecutor(max_workers=a.workers) as ex:
                 for r in ex.map(_chunk, tasks):
                     recs += r
-        s = summarize(recs)
+        s = summarize(recs, {m: a.hands for m in modes})
         print(format_summary(tier, s, a.hands * len(modes))
               + f"\n   ({time.time() - t0:.0f}s wall, {a.workers} workers x {threads} threads)", flush=True)
         allres[tier] = {"summary": s, "records": recs}
