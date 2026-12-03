@@ -85,6 +85,7 @@ class Config:
     perf: str = "auto"
     flop_nearest: bool = False   # HU flops: use the nearest presolved texture when the exact flop is missing
     mode: str = "6max"
+    table_size: int = 6          # players at a ring table vs bots (3-6); heads-up is its own mode
     four_color: bool = True
     theme: str = "arcade"
     hints: bool = False

@@ -41,6 +41,7 @@ class Settings:
     theme: str = "arcade"            # look: arcade | ukiyo | ledger
     perf: str = "auto"
     mode: str = "6max"  # 6max | hu
+    table_size: int = 6  # ring tables: 3-6 players (you + bots)
     rake_pct: float = 0.0
     rake_cap_bb: float = 0.0
     no_flop_no_drop: bool = False
@@ -54,6 +55,7 @@ class Settings:
     def from_config(cls, cfg: Any) -> "Settings":
         return cls(cfg.styles, cfg.solver, cfg.speed if cfg.speed in SPEEDS else "normal", cfg.four_color,
                    stack=cfg.stack, bb=cfg.bb, solver_path=cfg.solver_path, theme=cfg.theme, perf=cfg.perf, mode=cfg.mode,
+                   table_size=max(3, min(N_SEATS, int(cfg.table_size))),
                    rake_pct=cfg.rake_pct, rake_cap_bb=cfg.rake_cap_bb, no_flop_no_drop=cfg.no_flop_no_drop,
                    ante_bb=cfg.ante_bb, straddle=cfg.straddle, bot_rebuy_pct=cfg.bot_rebuy_pct,
                    hero_rebuy_pct=cfg.hero_rebuy_pct, hero_rebuy=cfg.hero_rebuy)
@@ -102,8 +104,8 @@ def make_bot(style: str, seed: int, solver: bool, client: SolverClient | None, p
 
 def build_game(settings: Settings, seed: int, save_dir: str | None, client: SolverClient | None) -> Game:
     hu = settings.mode == "hu"
-    n = HU_SEATS if hu else N_SEATS
-    styles = settings.styles[:1] if hu else settings.styles
+    n = HU_SEATS if hu else max(3, min(N_SEATS, settings.table_size))
+    styles = settings.styles[:n - 1]
     seats: list[Bot | None] = [None] + [make_bot(st, seed * 31 + i, settings.solver, client, settings.perf, flop=hu)
                                         for i, st in enumerate(styles, 1)]
     return Game(n, seats, stack=settings.stack, seed=seed, save_dir=save_dir, bb=settings.bb,
