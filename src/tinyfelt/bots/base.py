@@ -34,6 +34,8 @@ class Profile:
     bluff_boost: float = 1.0        # multiplier on the strong policy's bet-bluff mass
     mw_defend: float = 1.0          # multiway scale on mdf_scale (less defence with several opponents)
     strong: bool = False            # use the range-based strong postflop logic (reg/pro/gto)
+    think_n: int = 0                # >0: Monte-Carlo rollout worlds per decision (strong policy)
+    think_margin: float = 0.05      # override the heuristic only if a candidate wins by this many pots
     sloppy: float = 0.0             # per-decision prob. of falling back to the legacy honest logic
 
     def to_dict(self) -> dict[str, Any]:

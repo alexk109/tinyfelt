@@ -98,6 +98,7 @@ class StrongPostflop:
         self.rng = rng
         self.samples = samples
         self.plans: dict[tuple[int, int], dict[str, Any]] = {}
+        self._ro: Any = None
 
     # ------------------------------------------------------------ range analysis
     def _hero_range(self, ctx: DecisionContext) -> Range:
@@ -208,6 +209,63 @@ class StrongPostflop:
 
     # ------------------------------------------------------------ decision
     def decide(self, ctx: DecisionContext) -> tuple[Action, dict[str, Any]]:
+        action, info = self._decide_base(ctx)
+        if self.profile.think_n > 0 or self.think_s > 0:
+            action, info = self._refine(ctx, action, info)
+        return action, info
+
+    think_s = 0.0  # per-decision time cap (s) set from the perf tier; 0 = use profile.think_n only
+
+    def _refine(self, ctx: DecisionContext, action: Action, info: dict[str, Any]) -> tuple[Action, dict[str, Any]]:
+        """Thinking time: Monte-Carlo rollouts of each candidate action; override the heuristic only when a
+        candidate beats it by `think_margin` pots (robust score over opponent continuation variants)."""
+        from .rollout import Rollouts
+        p, lg = self.profile, ctx.legal
+        cands: list[tuple[str, str, float]] = []
+        if ctx.to_call > 0:
+            if lg.can_fold:
+                cands.append(("fold", "fold", 0.0))
+            cands.append(("call", "call", 0.0))
+        else:
+            cands.append(("check", "check", 0.0))
+        cur = max(ctx.bets)
+        mine = ctx.bets[ctx.seat]
+        if lg.min_raise_to is not None and lg.max_raise_to is not None:
+            seen: set[int] = set()
+            for frac in ((0.75, 1.25) if ctx.to_call > 0 else (0.33, 0.66, 1.0)):
+                to = int(cur + frac * (ctx.pot + ctx.to_call))
+                if to - mine > 0.55 * ctx.stack:
+                    to = mine + ctx.stack
+                to = max(lg.min_raise_to, min(lg.max_raise_to, to))
+                if to not in seen:
+                    seen.add(to)
+                    cands.append((f"raise{to}", "raise", float(to)))
+        if len(cands) < 2:
+            return action, info
+        if action.kind == "raise":
+            hl = min((c for c in cands if c[1] == "raise"), key=lambda c: abs(c[2] - action.amount), default=None)
+            hlabel = hl[0] if hl else cands[0][0]
+        else:
+            hlabel = action.kind if action.kind in ("fold", "call", "check") else cands[0][0]
+        if self._ro is None:
+            self._ro = Rollouts(self.rng)
+        res = self._ro.evaluate(ctx, self._hero_range(ctx), cands, p.think_n or 60, self.think_s)
+        if not res or hlabel not in res:
+            return action, info
+        best = max(res, key=lambda k: res[k]["score"])
+        gain = res[best]["score"] - res[hlabel]["score"]
+        info["think"] = {"h": hlabel, "best": best, "gain": round(gain / max(1, ctx.pot), 3), "n": res[hlabel]["n"],
+                         "ev": {k: round(v["score"] / ctx.bb, 2) for k, v in res.items()}}
+        if best != hlabel and gain > p.think_margin * ctx.pot:
+            info["why"] = "think:" + best
+            info["overrode"] = hlabel
+            c = next(c for c in cands if c[0] == best)
+            if c[1] == "raise":
+                return Action("raise", int(c[2])), info
+            return Action(c[1]), info
+        return action, info
+
+    def _decide_base(self, ctx: DecisionContext) -> tuple[Action, dict[str, Any]]:
         p, rng = self.profile, self.rng
         n = len(ctx.opponents)
         lg = ctx.legal

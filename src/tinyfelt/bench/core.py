@@ -14,7 +14,13 @@ STACK = 10000
 
 
 def level_profile(name: str) -> Profile:
-    """Difficulty preset (fish..gto) or style preset (TAG, LAG, ...)."""
+    """Difficulty preset (fish..gto) or style preset (TAG, LAG, ...). ``name`` may carry rollout settings,
+    e.g. ``gto+think60`` or ``gto+think60m0.1`` (rollout worlds, override margin in pots)."""
+    if "+think" in name:
+        base, spec = name.split("+think", 1)
+        n, _, m = spec.partition("m")
+        p = get_difficulty(base)
+        return replace(p, name=name, think_n=int(n or 60), **({"think_margin": float(m)} if m else {}))
     if name.lower() in DIFFICULTY:
         return get_difficulty(name)
     if name.upper() in PRESETS:
