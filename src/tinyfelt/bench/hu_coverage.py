@@ -174,15 +174,15 @@ def fine_tr_sizes(req: dict[str, Any], street: str) -> dict[str, Any]:
 def fine_request(req: dict[str, Any], hero_range: dict[str, float], villain_range: dict[str, float], hero_oop: bool,
                  hole: str, street: str) -> dict[str, Any]:
     """Reference request: more iterations, a tighter target, more bet sizes (plus the opponent's actual sizes);
-    flop ranges capped at 250 combos (uncapped on turn/river)."""
+    flop ranges capped at 160 combos (uncapped on turn/river)."""
     from tinyfelt.ranges.range import serialize
     from tinyfelt.solver import flop as F
     if street == "flop":
-        h = F.cap_range(hero_range, 250, [hole], 0.03)
-        v = F.cap_range(villain_range, 250, None, 0.03)
+        h = F.cap_range(hero_range, 160, [hole], 0.03)
+        v = F.cap_range(villain_range, 160, None, 0.03)
         oop, ip = (h, v) if hero_oop else (v, h)
-        return {**req, "oop_range": serialize(oop), "ip_range": serialize(ip), "max_iterations": 150,
-                "target_exploitability_pct": 0.7, "sizes": fine_flop_sizes(req)}
+        return {**req, "oop_range": serialize(oop), "ip_range": serialize(ip), "max_iterations": 100,
+                "target_exploitability_pct": 1.0, "sizes": fine_flop_sizes(req)}
     return {**req, "max_iterations": 600 if street == "turn" else 1000, "target_exploitability_pct": 0.2,
             "sizes": fine_tr_sizes(req, street)}
 

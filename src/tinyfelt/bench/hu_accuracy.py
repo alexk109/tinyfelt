@@ -98,6 +98,17 @@ def run_config(client: Any, node: dict[str, Any], cfg: dict[str, Any]) -> tuple[
     from tinyfelt.solver import flop as F
     req, hole = dict(node["req"]), node["hole"]
     t0 = time.perf_counter()
+    if cfg.get("lib"):   # the presolved library only (None when it has no row for this hand/spot)
+        if node["street"] != "flop":
+            return None
+        from tinyfelt.bots.solver_policy import SolverPolicy
+        pol = SolverPolicy(client, flop=True, seed=1)
+        pol.flop_live = cfg["lib"] == "exact"
+        b = req["board"]
+        nd, row, _src, _note, _miss = pol._presolved([b[0:2], b[2:4], b[4:6]], node["preflop_raises"], req, hole)
+        if row is None:
+            return None
+        return nd["actions"], [max(0.0, float(p)) for p in row["strategy"]], time.perf_counter() - t0
     if node["street"] == "flop":
         lreq = F.flop_request(req, node["hero_range"], node["villain_range"], node["hero_oop"], hole,
                               cap=cfg["cap"], iters=cfg["iters"], expl_pct=cfg["expl"],
@@ -125,6 +136,8 @@ def run_config(client: Any, node: dict[str, Any], cfg: dict[str, Any]) -> tuple[
 
 
 CONFIGS = {
+    "library": dict(lib="exact"),
+    "library-sub": dict(lib="sub"),
     "current": dict(cap=120, iters=45, expl=3.0, turn_iters=150, river_iters=400, expl_tr=0.5, budget=30.0),
     "flop-long": dict(cap=120, iters=400, expl=1.0, turn_iters=150, river_iters=400, expl_tr=0.5, budget=30.0),
     "flop-cap200": dict(cap=200, iters=400, expl=1.0, turn_iters=150, river_iters=400, expl_tr=0.5, budget=30.0),
