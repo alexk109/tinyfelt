@@ -22,6 +22,13 @@ class Bot:
     def apply_perf(self, perf: Any) -> None:
         """Scale equity sampling to the compute tier."""
         self.post.samples = perf.equity_samples
+        sc = self.profile.think_scale
+        if sc > 0 and perf.think_worlds and self.profile.strong:
+            from dataclasses import replace
+            self.profile = replace(self.profile, think_n=max(20, int(perf.think_worlds * sc)))
+            self.reseed(self.seed)
+            self.post.think_s = perf.think_s * sc
+            self.post.samples = perf.equity_samples
         self.post.hi_samples = perf.equity_samples * 2
 
     def reseed(self, seed: int | None) -> None:

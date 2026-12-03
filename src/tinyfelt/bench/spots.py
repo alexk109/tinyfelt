@@ -133,6 +133,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--solver-threads", type=int, default=1)
     ap.add_argument("--solver-path", default=None)
     ap.add_argument("--cache-dir", default="<default>")
+    ap.add_argument("--limit", type=int, default=0, help="use only the first N banked hands")
     ap.add_argument("--turn-iters", type=int, default=120)
     a = ap.parse_args(argv)
     bankp = Path(a.bank)
@@ -143,6 +144,8 @@ def main(argv: list[str] | None = None) -> None:
         bankp.write_text(json.dumps(bank), encoding="utf-8")
         print(f"recorded {len(bank)} hands, {sum(len(h['nodes']) for h in bank)} X postflop nodes -> {bankp}")
     bank = json.loads(bankp.read_text(encoding="utf-8"))
+    if a.limit:
+        bank = bank[:a.limit]
     solver = a.solver_path or ""
     if not solver:
         from tinyfelt.config import load_config

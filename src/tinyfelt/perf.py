@@ -24,12 +24,14 @@ class PerfProfile:
     equity_samples: int            # Monte Carlo samples for postflop equity
     cache_max_mb: int              # on-disk solver cache limit
     presolve: bool                 # allow background pre-solving
+    think_worlds: int = 0          # Monte-Carlo rollout worlds per bot decision (x profile.think_scale)
+    think_s: float = 0.0           # hard per-decision time cap for rollouts (s)
 
 
 _PROFILES = {
-    "low": PerfProfile("low", 1, 60, 150, 1.5, False, 0.0, 0, 0, 800, 200, False),
-    "medium": PerfProfile("medium", 4, 110, 300, 0.7, True, 10.0, 90, 35, 2000, 1000, False),
-    "high": PerfProfile("high", 0, 150, 400, 0.5, True, 8.0, 120, 45, 3000, 4000, True),
+    "low": PerfProfile("low", 1, 60, 150, 1.5, False, 0.0, 0, 0, 800, 200, False, 60, 0.6),
+    "medium": PerfProfile("medium", 4, 110, 300, 0.7, True, 10.0, 90, 35, 2000, 1000, False, 200, 2.5),
+    "high": PerfProfile("high", 0, 150, 400, 0.5, True, 8.0, 120, 45, 3000, 4000, True, 500, 8.0),
 }
 
 
