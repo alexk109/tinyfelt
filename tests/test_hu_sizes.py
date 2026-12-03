@@ -32,3 +32,10 @@ def test_flop_request_carries_extension_and_time_limit():
     assert r["time_limit_ms"] == 12000
     base = F.flop_request({**req, "action_path": ["check", "bet:250"]}, {"AsKs": 1.0}, {"QsJs": 1.0}, True)
     assert base["sizes"] == F.FLOP_SIZES and "time_limit_ms" not in base
+
+
+def test_compute_help_says_what_tiers_trade():
+    from tinyfelt.perf import TIER_HELP, TIERS, get_perf
+    from tinyfelt.tui.settings import ROW_HELP
+    assert set(TIER_HELP) == set(TIERS) and "30 s" in TIER_HELP["high"] and "30 s" in ROW_HELP["Compute"]
+    assert get_perf("high").flop_budget_s == 30 and get_perf("medium").flop_budget_s == 10

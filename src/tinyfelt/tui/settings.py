@@ -54,6 +54,9 @@ def table_rows(s: Settings) -> list[tuple[str, list[str], int]]:
 
 SIZES = ["6", "5", "4", "3"]
 ROW_HELP = {
+    "Compute": "auto picks from your CPU/RAM. low: fastest, heads-up bots use stored answers + quick turn/river solves, "
+               "some spots fall back to rules of thumb. medium: heads-up bots solve live up to ~10 s, close to the solver. "
+               "high: heads-up bots solve every spot and may think up to 30 s (most accurate)",
     "Bot skill": "hidden: no difficulty word or skill-revealing name during play; review shows it afterwards",
     "Seat": "random draws a hidden difficulty for the seat each session",
     "Table size": "players at a 6-max table, you included (3-5 = short-handed); a new size starts a new table",

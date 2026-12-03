@@ -9,6 +9,17 @@ from dataclasses import dataclass
 
 TIERS = ["auto", "low", "medium", "high"]
 
+# What each tier trades, in plain words (Settings -> Compute help and `--perf` help say the same).
+TIER_HELP = {
+    "auto": "picks low, medium or high from this computer's CPU cores and memory",
+    "low": "fastest: heads-up bots use stored solver answers on the flop and a quick approximate solve on turn/river "
+           "(under ~2 s); spots not stored fall back to rule-of-thumb play, so heads-up play is not solver-exact",
+    "medium": "balanced: heads-up bots solve missing spots live (up to ~10 s) with a smaller, less exact model; "
+              "close to the solver, not exact",
+    "high": "most accurate: heads-up bots solve every spot with the solver and may think up to 30 s; "
+            "stored answers are instant",
+}
+
 
 @dataclass(frozen=True)
 class PerfProfile:

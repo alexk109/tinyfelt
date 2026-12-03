@@ -94,7 +94,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--no-solver", action="store_true")
     ap.add_argument("--mode", choices=["6max", "hu"], default=None, help="skip the start menu and play this mode")
     ap.add_argument("--perf", choices=["auto", "low", "medium", "high"], default=None,
-                    help="compute tier for solver/equity budgets (default: config / auto)")
+                    help="compute tier (default: config / auto). low: stored solver answers + quick solves, fastest, some heads-up "
+                         "spots use rules of thumb; medium: heads-up bots solve live up to ~10 s, close to the solver; "
+                         "high: heads-up bots solve every spot, may think up to 30 s")
     ap.add_argument("--speed", choices=list(SPEEDS), default=None, help="bot speed")
     ap.add_argument("--stack-bb", type=int, default=None, help="starting stack in big blinds")
     ap.add_argument("--rake-pct", type=float, default=None, help="rake percent of each pot")

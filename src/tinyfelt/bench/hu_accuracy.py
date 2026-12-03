@@ -17,10 +17,11 @@ from typing import Any
 from tinyfelt.engine.hand import Action
 
 BB = 100
+PICK = {"flop": 0.35, "turn": 0.6, "river": 0.8}
 
 
 def collect_nodes(n_hands: int, seed: int, streets: tuple[str, ...] = ("flop", "turn", "river"),
-                  per_hand: int = 1) -> list[dict[str, Any]]:
+                  per_hand: int = 3) -> list[dict[str, Any]]:
     """Nodes (request + ranges + hole) from scripted-pot HU hands played by heuristic bots."""
     from tinyfelt.bench.core import make_bot
     from tinyfelt.bench.hu_coverage import DEPTHS, SCRIPTS, scripted_action
@@ -45,7 +46,7 @@ def collect_nodes(n_hands: int, seed: int, streets: tuple[str, ...] = ("flop", "
                 eng.act(scripted_action(eng, k, to), {"src": "script"})
                 continue
             ctx = build_context(eng, seat)
-            if eng.street in streets and taken < per_hand and rng.random() < 0.5:
+            if eng.street in streets and taken < per_hand and rng.random() < PICK[eng.street]:
                 sp = spot_with_meta(eng, seat, None)
                 if sp is not None:
                     req, meta = sp
