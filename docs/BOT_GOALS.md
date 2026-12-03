@@ -44,7 +44,13 @@ pro: same metrics, allowed up to ~1.3x gto's numbers. Solver ON must never be wo
 | gto | 24-27 | 20-23 | 7-10 | solver-like | 25-30 | solver-like |
 
 ## Constraints (must hold for every kept change)
-- Heuristic decision time p99 < 20 ms (no solver calls added to the heuristic path).
+- Thinking time is a resource, not a constraint to minimise: a bot may spend up to **5-10 s on a decision**
+  (high tier) if that buys a large strength gain (search, rollouts, multiway solves, more solver iterations).
+  Per-decision budget by `--perf` tier: high <= 10 s, medium <= 3 s, low <= 1 s (p95), and a cheap path must
+  always exist for fish/rec and for the low tier. Report strength gained per second spent; prefer the
+  cheaper option when the gain is within CI.
+- Benchmarks may use reduced budgets for throughput, but any claimed gain from extra thinking must be
+  confirmed at the real tier budget on a smaller sample.
 - `uv run pytest -q` green; difficulty profiles stay slider-driven (fish..gto).
 - `info` dict still explains each decision.
 
