@@ -175,3 +175,13 @@ def test_eviction_never_touches_presolved_library(tmp_path):
     (tmp_path / "live.json").write_text("y" * 4096, encoding="utf-8")
     assert evict_lru(tmp_path, 0.001) == 1
     assert (lib / "a.json").exists() and not (tmp_path / "live.json").exists()
+
+
+def test_match_spot_extra_families():
+    assert F.match_spot(500, 9750, 1)[0] == F.SPOT
+    assert F.match_spot(500, 4500, 1)[0] == F.SPOT_SRP50
+    assert F.match_spot(500, 2400, 1)[0] == F.SPOT_SRP25
+    assert F.match_spot(2000, 3000, 2)[0] == F.SPOT_3BP40
+    assert F.match_spot(200, 9900, 0)[0] == F.SPOT_LIMP
+    assert F.match_spot(4400, 7800, 3)[0] == F.SPOT_4BP
+    assert F.match_spot(1000, 9000, 2) is None

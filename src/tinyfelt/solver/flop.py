@@ -32,7 +32,12 @@ SPOT_3BP = "3bp_hu"
 SPOT_POTS = {SPOT: SRP_POT, SPOT_3BP: TBP_POT}
 
 
-SPOT_BASE = {SPOT: (500, 9750), SPOT_3BP: (2000, 9000)}  # (pot, eff stack) the bundles were solved at
+SPOT_LIMP, SPOT_4BP, SPOT_SRP50, SPOT_SRP25, SPOT_3BP40 = "limp_hu", "4bp_hu", "srp_50", "srp_25", "3bp_40"
+SPOT_BASE = {SPOT: (500, 9750), SPOT_3BP: (2000, 9000),   # (pot, eff stack) the bundles were solved at
+             SPOT_LIMP: (200, 9900), SPOT_4BP: (4500, 7750), SPOT_SRP50: (500, 4750), SPOT_SRP25: (500, 2250),
+             SPOT_3BP40: (2000, 3000)}
+LINE_FAMILIES = {0: [SPOT_LIMP], 1: [SPOT, SPOT_SRP50, SPOT_SRP25], 2: [SPOT_3BP, SPOT_3BP40]}   # by preflop raises
+LINE_FAMILIES_MORE = [SPOT_4BP]   # 3+ preflop raises
 SPR_TOL = (0.6, 1.7)    # accepted actual-SPR / bundle-SPR ratio
 POT_TOL = (0.55, 1.9)   # accepted actual-pot / bundle-pot ratio
 
@@ -52,7 +57,7 @@ def match_spot(pot: int, eff_stack: int, preflop_raises: int | None = None) -> t
     if pot <= 0 or eff_stack <= 0:
         return None
     spr = eff_stack / pot
-    cands = {1: [SPOT], 2: [SPOT_3BP]}.get(preflop_raises, list(SPOT_BASE)) if preflop_raises is not None \
+    cands = (LINE_FAMILIES.get(preflop_raises) or LINE_FAMILIES_MORE) if preflop_raises is not None \
         else list(SPOT_BASE)
     best: tuple[float, str, float] | None = None
     for name in cands:

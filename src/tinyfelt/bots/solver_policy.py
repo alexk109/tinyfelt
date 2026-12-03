@@ -71,7 +71,7 @@ class SolverPolicy:
         self.nearest = nearest  # use the nearest presolved texture when the exact flop is missing (flagged approximate)
         mb = perf.cache_max_mb if perf is not None else 0
         if getattr(client, "flop_stores", None) is None:  # shared by every policy on this client (parsed-bundle LRU)
-            client.flop_stores = {sp: F.FlopStore(client.cache_dir, sp, mb) for sp in F.SPOT_POTS}
+            client.flop_stores = {sp: F.FlopStore(client.cache_dir, sp, mb) for sp in F.SPOT_BASE}
         self.stores = client.flop_stores
         self.last_miss: str | None = None  # why the presolved library did not answer the last flop decision
         self.last_reason: str | None = None  # why the last decide() returned None: off | no_spot | timeout
