@@ -38,13 +38,18 @@ class PerfProfile:
     flop_live: bool = False        # may solve a flop live when the presolved library cannot answer (else library only)
     live_budget_s: float = 0.0     # turn/river live solve wall budget (anytime: returns the best strategy so far)
     flop_expl_pct: float = 3.0     # live flop target exploitability (% of pot)
+    clean_gap_pct: float = 0.0     # drop actions this many % of pot worse (in the solve's own EVs) than the best
     exact_flop_sizes: bool = False  # solve live when the opponent's flop bet is off the library's size
 
 
 _PROFILES = {
-    "low": PerfProfile("low", 1, 60, 150, 1.5, True, 0.0, 0, 0, 800, 200, False, False, 2.0, 3.0),
-    "medium": PerfProfile("medium", 4, 110, 300, 0.7, True, 10.0, 90, 35, 2000, 1000, False, True, 6.0, 3.0),
-    "high": PerfProfile("high", 0, 150, 400, 0.5, True, 30.0, 120, 45, 3000, 4000, True, True, 30.0, 3.0, True),
+    "low": PerfProfile("low", 1, 60, 150, 1.5, True, 0.0, 0, 0, 800, 200, False,
+                       flop_live=False, live_budget_s=2.0, flop_expl_pct=3.0),
+    "medium": PerfProfile("medium", 4, 110, 300, 0.7, True, 10.0, 90, 35, 2000, 1000, False,
+                          flop_live=True, live_budget_s=6.0, flop_expl_pct=3.0, clean_gap_pct=3.0),
+    "high": PerfProfile("high", 0, 150, 400, 0.5, True, 30.0, 120, 45, 3000, 4000, True,
+                        flop_live=True, live_budget_s=30.0, flop_expl_pct=3.0, clean_gap_pct=3.0,
+                        exact_flop_sizes=True),
 }
 
 

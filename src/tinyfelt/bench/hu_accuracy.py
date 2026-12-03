@@ -83,6 +83,11 @@ def expected_loss(names: list[str], probs: list[float], ref_names: list[str], re
     return max(0.0, loss)
 
 
+def clean_mix(strat: list[float], evs: list[float] | None, pot: int, gap: float) -> list[float]:
+    from tinyfelt.bots.solver_policy import clean_mix as cm
+    return cm([max(0.0, float(p)) for p in strat], evs, pot, gap)
+
+
 def solve_row(client: Any, req: dict[str, Any], hole: str) -> tuple[list[str], dict[str, Any]] | None:
     from tinyfelt.ranges.range import norm_combo
     out = client.solve(req, timeout=req.get("_timeout", 200.0)) if "_timeout" not in req else None
@@ -93,7 +98,7 @@ def solve_row(client: Any, req: dict[str, Any], hole: str) -> tuple[list[str], d
     return None if row is None else (out["actions"], row)
 
 
-def run_config(client: Any, node: dict[str, Any], cfg: dict[str, Any]) -> tuple[list[str], list[float], float] | None:
+def run_config(client: Any, node: dict[str, Any], cfg: dict[str, Any], libclient: Any = None) -> tuple[list[str], list[float], float] | None:
     """(action names, mixed strategy, seconds) the configuration plays at `node`."""
     from tinyfelt.solver import flop as F
     req, hole = dict(node["req"]), node["hole"]
@@ -102,7 +107,7 @@ def run_config(client: Any, node: dict[str, Any], cfg: dict[str, Any]) -> tuple[
         if node["street"] != "flop":
             return None
         from tinyfelt.bots.solver_policy import SolverPolicy
-        pol = SolverPolicy(client, flop=True, seed=1)
+        pol = SolverPolicy(libclient or client, flop=True, seed=1)
         pol.flop_live = cfg["lib"] == "exact"
         b = req["board"]
         nd, row, _src, _note, _miss = pol._presolved([b[0:2], b[2:4], b[4:6]], node["preflop_raises"], req, hole)
@@ -112,7 +117,7 @@ def run_config(client: Any, node: dict[str, Any], cfg: dict[str, Any]) -> tuple[
     if node["street"] == "flop":
         lreq = F.flop_request(req, node["hero_range"], node["villain_range"], node["hero_oop"], hole,
                               cap=cfg["cap"], iters=cfg["iters"], expl_pct=cfg["expl"],
-                              time_limit_ms=int(cfg["budget"] * 800))
+                              time_limit_ms=int(cfg["budget"] * 800), with_ev=cfg.get("clean", 0) > 0)
         out = client.solve(lreq, timeout=cfg["budget"] + 5)
         if out is None:
             return None
@@ -120,7 +125,7 @@ def run_config(client: Any, node: dict[str, Any], cfg: dict[str, Any]) -> tuple[
         row = nd["hands"].get(hole) if nd else None
         if row is None:
             return None
-        names, strat = nd["actions"], row["strategy"]
+        names, strat = nd["actions"], clean_mix(row["strategy"], row.get("ev"), node["pot"], cfg.get("clean", 0))
     else:
         req["max_iterations"] = cfg["turn_iters"] if node["street"] == "turn" else cfg["river_iters"]
         req["target_exploitability_pct"] = cfg["expl_tr"]
@@ -131,7 +136,7 @@ def run_config(client: Any, node: dict[str, Any], cfg: dict[str, Any]) -> tuple[
         row = out["hands"].get(hole)
         if row is None:
             return None
-        names, strat = out["actions"], row["strategy"]
+        names, strat = out["actions"], clean_mix(row["strategy"], row.get("ev"), node["pot"], cfg.get("clean", 0))
     return names, [max(0.0, float(p)) for p in strat], time.perf_counter() - t0
 
 
@@ -141,6 +146,8 @@ CONFIGS = {
     "current": dict(cap=120, iters=45, expl=3.0, turn_iters=150, river_iters=400, expl_tr=0.5, budget=30.0),
     "flop-long": dict(cap=120, iters=400, expl=1.0, turn_iters=150, river_iters=400, expl_tr=0.5, budget=30.0),
     "flop-cap200": dict(cap=200, iters=400, expl=1.0, turn_iters=150, river_iters=400, expl_tr=0.5, budget=30.0),
+    "clean": dict(cap=120, iters=45, expl=3.0, turn_iters=150, river_iters=400, expl_tr=0.5, budget=30.0, clean=3.0),
+    "clean1": dict(cap=120, iters=45, expl=3.0, turn_iters=150, river_iters=400, expl_tr=0.5, budget=30.0, clean=1.0),
     "tr-long": dict(cap=120, iters=45, expl=3.0, turn_iters=600, river_iters=1000, expl_tr=0.2, budget=30.0),
     "all-long": dict(cap=200, iters=400, expl=1.0, turn_iters=600, river_iters=1000, expl_tr=0.2, budget=30.0),
 }
@@ -176,6 +183,7 @@ def main(argv: list[str] | None = None) -> None:
         nodes = keep
     ref = SolverClient(binary=a.solver_path, cache_dir=a.ref_cache, threads=a.threads, timeout_s=300)
     live = SolverClient(binary=a.solver_path, cache_dir=None, threads=a.threads)
+    libc = SolverClient(binary=a.solver_path, cache_dir="<default>", threads=a.threads)
     fg = FineGrader(ref, timeout=300.0)
     names = a.configs.split(",")
     tab: dict[str, dict[str, list[float]]] = {c: {} for c in names}
@@ -195,7 +203,7 @@ def main(argv: list[str] | None = None) -> None:
         evs = [float(e) for e in row["ev"]]
         line = f"node {i} {nd['street']} {nd['pot_type']} {nd['stack'] // BB}bb ref {time.time() - t0:.0f}s:"
         for c in names:
-            r = run_config(live, nd, CONFIGS[c])
+            r = run_config(live, nd, CONFIGS[c], libc)
             if r is None:
                 line += f" {c}=FAIL"
                 continue

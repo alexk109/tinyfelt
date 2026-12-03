@@ -188,7 +188,7 @@ def cap_range(r: Range, n: int, must: list[str] | None = None, min_w: float = LI
 
 def flop_request(req: dict[str, Any], hero_range: Range, villain_range: Range, hero_is_oop: bool,
                  hole: str | None = None, cap: int = LIVE_CAP, iters: int = LIVE_ITERS,
-                 expl_pct: float = LIVE_EXPL_PCT, time_limit_ms: int = 0) -> dict[str, Any]:
+                 expl_pct: float = LIVE_EXPL_PCT, time_limit_ms: int = 0, with_ev: bool = False) -> dict[str, Any]:
     """Reduced root-of-flop request with ``dump_nodes`` built from a spot request (ranges re-capped)."""
     h = cap_range(hero_range, cap, [hole] if hole else None)
     v = cap_range(villain_range, cap)
@@ -199,6 +199,8 @@ def flop_request(req: dict[str, Any], hero_range: Range, villain_range: Range, h
            "oop_range": serialize(oop), "ip_range": serialize(ip), "action_path": [],
            "sizes": {**FLOP_SIZES, "flop": ext} if ext else FLOP_SIZES, "max_iterations": iters,
            "target_exploitability_pct": expl_pct, "dump_nodes": True, "dump_depth": DUMP_DEPTH}
+    if with_ev:
+        out["dump_ev"] = True
     if time_limit_ms:
         out["time_limit_ms"] = time_limit_ms
     for k in ("rake_rate", "rake_cap"):

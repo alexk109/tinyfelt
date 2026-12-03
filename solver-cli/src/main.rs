@@ -31,7 +31,10 @@ fn act_str(a: &Action) -> String {
     }
 }
 
-fn node_hands(game: &PostFlopGame) -> Result<(String, Vec<String>, Map<String, Value>), String> {
+fn node_hands(game: &mut PostFlopGame, with_ev: bool) -> Result<(String, Vec<String>, Map<String, Value>), String> {
+    if with_ev {
+        game.cache_normalized_weights();
+    }
     let player = game.current_player();
     let actions: Vec<String> = game.available_actions().iter().map(act_str).collect();
     let na = actions.len();
@@ -40,24 +43,30 @@ fn node_hands(game: &PostFlopGame) -> Result<(String, Vec<String>, Map<String, V
     let nh = cards.len();
     let strat = game.strategy();
     let reach = game.weights(player).to_vec();
+    let evd: Vec<f32> = if with_ev { game.expected_values_detail(player) } else { vec![] };
     let mut hands = Map::new();
     for h in 0..nh {
         if reach[h] <= 0.0 {
             continue;
         }
         let s: Vec<f32> = (0..na).map(|a| ((strat[a * nh + h] * 1000.0).round()) / 1000.0).collect();
-        hands.insert(names[h].clone(), json!({"strategy": s, "weight": reach[h]}));
+        if with_ev {
+            let e: Vec<f32> = (0..na).map(|a| ((evd[a * nh + h] * 10.0).round()) / 10.0).collect();
+            hands.insert(names[h].clone(), json!({"strategy": s, "ev": e, "weight": reach[h]}));
+        } else {
+            hands.insert(names[h].clone(), json!({"strategy": s, "weight": reach[h]}));
+        }
     }
     Ok((if player == 0 { "oop" } else { "ip" }.to_string(), actions, hands))
 }
 
 fn dump_nodes(game: &mut PostFlopGame, hist: &mut Vec<usize>, key: &str, depth: usize, max_depth: usize,
-              out: &mut Map<String, Value>) -> Result<(), String> {
+              out: &mut Map<String, Value>, with_ev: bool) -> Result<(), String> {
     game.apply_history(hist);
     if game.is_terminal_node() || game.is_chance_node() {
         return Ok(());
     }
-    let (player, actions, hands) = node_hands(game)?;
+    let (player, actions, hands) = node_hands(game, with_ev)?;
     out.insert(key.to_string(), json!({"player": player, "actions": actions, "hands": hands}));
     if depth >= max_depth {
         return Ok(());
@@ -65,7 +74,7 @@ fn dump_nodes(game: &mut PostFlopGame, hist: &mut Vec<usize>, key: &str, depth: 
     for (i, a) in actions.iter().enumerate() {
         hist.push(i);
         let k = if key.is_empty() { a.clone() } else { format!("{key}/{a}") };
-        dump_nodes(game, hist, &k, depth + 1, max_depth, out)?;
+        dump_nodes(game, hist, &k, depth + 1, max_depth, out, with_ev)?;
         hist.pop();
         game.apply_history(hist);
     }
@@ -168,7 +177,8 @@ fn run(input: &str) -> Result<Value, String> {
         let max_depth = v.get("dump_depth").and_then(|x| x.as_u64()).unwrap_or(4) as usize;
         let mut nodes = Map::new();
         game.back_to_root();
-        dump_nodes(&mut game, &mut vec![], "", 0, max_depth, &mut nodes)?;
+        let with_ev = v.get("dump_ev").and_then(|x| x.as_bool()).unwrap_or(false);
+        dump_nodes(&mut game, &mut vec![], "", 0, max_depth, &mut nodes, with_ev)?;
         WARM.with(|w| *w.borrow_mut() = Some((skey, game, iters, expl, solve_ms)));
         return Ok(json!({
             "ok": true, "nodes": nodes, "exploitability": expl,

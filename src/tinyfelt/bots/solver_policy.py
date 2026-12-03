@@ -26,6 +26,16 @@ def parse_action(s: str) -> tuple[str, int]:
             "AllIn": "allin"}.get(name, name.lower()), amt
 
 
+def clean_mix(probs: list[float], evs: list[float] | None, pot: int, gap_pct: float) -> list[float]:
+    """Drop actions whose EV (in the solver's own solution, for this hand) is more than ``gap_pct`` % of the pot below
+    the best action: such mass is solver noise on hands that barely reach the node, and playing it costs real EV."""
+    if not evs or gap_pct <= 0 or len(evs) != len(probs) or pot <= 0:
+        return list(probs)
+    best = max(evs)
+    out = [p if best - e <= gap_pct / 100.0 * pot else 0.0 for p, e in zip(probs, evs)]
+    return out if sum(out) > 1e-9 else list(probs)
+
+
 def tilt_mix(probs: list[float], kinds: list[str], tilt: dict[str, float]) -> list[float]:
     w = [p * math.exp(tilt.get(k, 0.0)) for p, k in zip(probs, kinds)]
     t = sum(w)
@@ -69,6 +79,7 @@ class SolverPolicy:
         self.perf = perf
         self.flop_live, self.exact_sizes = True, False   # perf tiers override
         self.flop_expl, self.live_s = F.LIVE_EXPL_PCT, 0.0
+        self.clean_pct = 0.0   # perf tiers set it (see clean_mix)
         if perf is not None:
             if not perf.flop:
                 self.streets = tuple(s for s in self.streets if s != 'flop')
@@ -77,6 +88,7 @@ class SolverPolicy:
                 self.flop_live, self.flop_expl = perf.flop_live, perf.flop_expl_pct
                 self.exact_sizes = perf.exact_flop_sizes
             self.live_s = perf.live_budget_s
+            self.clean_pct = perf.clean_gap_pct
 
     def _build(self, eng: Any, seat: int, street: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
         """The (request, meta) this policy would solve for `seat` right now (shared by decide and prefetch)."""
@@ -115,7 +127,7 @@ class SolverPolicy:
             return False
         lreq = F.flop_request(req, meta["hero_range"], meta["villain_range"], meta["hero"] == meta["oop"], hole,
                               cap=self.flop_cap, iters=self.flop_iters, expl_pct=self.flop_expl,
-                              time_limit_ms=int(self.flop_timeout * 800))
+                              time_limit_ms=int(self.flop_timeout * 800), with_ev=self.clean_pct > 0)
         self.client.prefetch(lreq, timeout=self.flop_timeout + 3.0, tag=tag)
         return True
 
@@ -180,10 +192,12 @@ class SolverPolicy:
         names = out["actions"]
         parsed = [parse_action(n) for n in names]
         probs = [max(0.0, float(p)) for p in row["strategy"]]
+        raw = probs
+        probs = clean_mix(probs, row.get("ev"), ctx.pot, self.clean_pct)
         tilted = tilt_mix(probs, [k for k, _ in parsed], self.profile.tilt)
         i = self.rng.choices(range(len(names)), weights=tilted)[0]
         action = to_engine_action(parsed[i][0], parsed[i][1], ctx)
-        info = {"src": "solver", "actions": names, "mix": probs, "tilted_mix": tilted,
+        info = {"src": "solver", "actions": names, "mix": probs, "raw_mix": raw, "tilted_mix": tilted,
                 "ev": row.get("ev"), "chosen": names[i], "mapped_path": out.get("mapped_path"),
                 "request_path": req["action_path"], "solve_ms": ms, "cached": cached,
                 "exploitability_pct": out.get("exploitability_pct")}
@@ -209,7 +223,7 @@ class SolverPolicy:
                 return None
             lreq = F.flop_request(req, meta["hero_range"], vr, hero_oop, hole,
                                   cap=self.flop_cap, iters=self.flop_iters, expl_pct=self.flop_expl,
-                                  time_limit_ms=int(self.flop_timeout * 800))
+                                  time_limit_ms=int(self.flop_timeout * 800), with_ev=self.clean_pct > 0)
             out = self.client.solve(lreq, timeout=self.flop_timeout + 3.0)
             if out is None:
                 self.last_reason = self.client.last_fail if self.client.last_fail.startswith("error") else "timeout"
@@ -222,10 +236,12 @@ class SolverPolicy:
         names = node["actions"]
         parsed = [parse_action(n) for n in names]
         probs = [max(0.0, float(p)) for p in row["strategy"]]
+        raw = probs
+        probs = clean_mix(probs, row.get("ev"), ctx.pot, self.clean_pct)
         tilted = tilt_mix(probs, [k for k, _ in parsed], self.profile.tilt)
         i = self.rng.choices(range(len(names)), weights=tilted)[0]
         action = to_engine_action(parsed[i][0], parsed[i][1], ctx)
-        info = {"src": "solver", "flop": src, "actions": names, "mix": probs, "tilted_mix": tilted,
+        info = {"src": "solver", "flop": src, "actions": names, "mix": probs, "raw_mix": raw, "tilted_mix": tilted,
                 "chosen": names[i], "request_path": req["action_path"],
                 "solve_ms": int((time.perf_counter() - t0) * 1000), "cached": self.client.last_cached, **note}
         return action, info
