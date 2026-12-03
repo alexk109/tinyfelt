@@ -221,6 +221,8 @@ class StrongPostflop:
         candidate beats it by `think_margin` pots (robust score over opponent continuation variants)."""
         from .rollout import Rollouts
         p, lg = self.profile, ctx.legal
+        if ctx.street not in p.think_streets:
+            return action, info
         cands: list[tuple[str, str, float]] = []
         if ctx.to_call > 0:
             if lg.can_fold:
@@ -248,11 +250,14 @@ class StrongPostflop:
         else:
             hlabel = action.kind if action.kind in ("fold", "call", "check") else cands[0][0]
         if self._ro is None:
-            self._ro = Rollouts(self.rng)
+            self._ro = Rollouts(random.Random(0))
+        # own reproducible stream per spot: thinking never shifts the heuristic's random choices
+        self._ro.rng.seed(hash((tuple(ctx.hole), tuple(ctx.board), ctx.pot, ctx.to_call)))
         res = self._ro.evaluate(ctx, self._hero_range(ctx), cands, p.think_n or 60, self.think_s)
         if not res or hlabel not in res:
             return action, info
-        best = max(res, key=lambda k: res[k]["score"])
+        allowed = [k for k in res if p.think_raise or not k.startswith("raise") or k == hlabel]
+        best = max(allowed, key=lambda k: res[k]["score"])
         gain = res[best]["score"] - res[hlabel]["score"]
         info["think"] = {"h": hlabel, "best": best, "gain": round(gain / max(1, ctx.pot), 3), "n": res[hlabel]["n"],
                          "ev": {k: round(v["score"] / ctx.bb, 2) for k, v in res.items()}}
@@ -381,6 +386,12 @@ class StrongPostflop:
         n, street, lg = len(ctx.opponents), ctx.street, ctx.legal
         pot_before = max(1, ctx.pot - ctx.to_call)
         s_f = ctx.to_call / pot_before
+        if p.realize > 0 and street != "river":
+            # hands that cannot improve realise less than their raw equity vs a betting range
+            pen = {"air": 0.30, "weak_sd": 0.18, "weak_draw": 0.15, "draw": 0.08, "medium": 0.08}.get(cls, 0.0)
+            eq_n *= 1.0 - p.realize * pen
+            eq_hu *= 1.0 - p.realize * pen
+            info["realize"] = round(1.0 - p.realize * pen, 3)
         req = ctx.to_call / (ctx.pot + ctx.to_call)
         real = 1.0 if ctx.in_position else 0.94
         if street == "river":
@@ -416,6 +427,8 @@ class StrongPostflop:
             if rank >= 1.0 - min(1.0, mdf * p.mdf_scale * p.mw_defend):
                 thr = min(thr, eq_n - 1e-6)
                 info["mdf_defend"] = True
+        if street == "flop" and p.flop_call:
+            thr += p.flop_call
         info["thr"] = round(thr, 3)
         info["required"] = round(req, 3)
         can_raise = lg.min_raise_to is not None

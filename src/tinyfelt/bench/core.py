@@ -13,14 +13,34 @@ BB = 100
 STACK = 10000
 
 
+KNOBS = {"real": "realize", "mdf": "mdf_scale", "bb": "bluff_boost", "sloppy": "sloppy", "noise": "noise",
+         "fcall": "flop_call", "agg": "aggression"}
+
+
 def level_profile(name: str) -> Profile:
     """Difficulty preset (fish..gto) or style preset (TAG, LAG, ...). ``name`` may carry rollout settings,
     e.g. ``gto+think60`` or ``gto+think60m0.1`` (rollout worlds, override margin in pots)."""
-    if "+think" in name:
-        base, spec = name.split("+think", 1)
-        n, _, m = spec.partition("m")
+    if "+" in name:
+        import re
+        base, *toks = name.split("+")
         p = get_difficulty(base)
-        return replace(p, name=name, think_n=int(n or 60), **({"think_margin": float(m)} if m else {}))
+        kw: dict = {}
+        for t in toks:
+            if t.startswith("think"):
+                m = re.fullmatch(r"think(\d*)(?:m([\d.]+))?(?:s([ftr]+))?(R?)", t)
+                if not m:
+                    raise KeyError(f"bad think spec {t!r}")
+                kw.update(think_n=int(m.group(1) or 60), think_raise=bool(m.group(4)))
+                if m.group(2):
+                    kw["think_margin"] = float(m.group(2))
+                if m.group(3):
+                    kw["think_streets"] = ",".join({"f": "flop", "t": "turn", "r": "river"}[c] for c in m.group(3))
+            else:  # knob override, e.g. real0.3, mdf0.2 (name prefix + float)
+                m = re.fullmatch(r"([a-z_]+?)(-?[\d.]+)", t)
+                if not m or m.group(1) not in KNOBS:
+                    raise KeyError(f"bad level token {t!r}")
+                kw[KNOBS[m.group(1)]] = float(m.group(2))
+        return replace(p, name=name, **kw)
     if name.lower() in DIFFICULTY:
         return get_difficulty(name)
     if name.upper() in PRESETS:

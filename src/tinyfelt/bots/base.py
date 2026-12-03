@@ -34,7 +34,11 @@ class Profile:
     bluff_boost: float = 1.0        # multiplier on the strong policy's bet-bluff mass
     mw_defend: float = 1.0          # multiway scale on mdf_scale (less defence with several opponents)
     strong: bool = False            # use the range-based strong postflop logic (reg/pro/gto)
+    realize: float = 0.0            # equity-realisation haircut on calls for hands without showdown value/draws
+    flop_call: float = 0.0          # extra required-equity margin when calling flop bets
     think_n: int = 0                # >0: Monte-Carlo rollout worlds per decision (strong policy)
+    think_streets: str = "river"    # streets where rollouts may override the heuristic (letters f/t/r)
+    think_raise: bool = False       # allow rollouts to override into a bet/raise
     think_scale: float = 0.0        # share of the perf tier's rollout budget this level uses (gto 1, pro less)
     think_margin: float = 0.05      # override the heuristic only if a candidate wins by this many pots
     sloppy: float = 0.0             # per-decision prob. of falling back to the legacy honest logic

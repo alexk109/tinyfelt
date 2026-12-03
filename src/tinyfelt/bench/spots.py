@@ -52,7 +52,7 @@ def _record_chunk(task: tuple) -> list[dict[str, Any]]:
 
 
 def _grade_chunk(task: tuple) -> tuple[list[dict[str, Any]], dict[str, int], float]:
-    variant, hands, solver, cache, threads, turn_iters, tag = task
+    variant, hands, solver, cache, threads, turn_iters, streets = task
     from collections import defaultdict as dd
 
     from .exploit import Grader
@@ -78,24 +78,26 @@ def _grade_chunk(task: tuple) -> tuple[list[dict[str, Any]], dict[str, int], flo
                 except ValueError:
                     act, info = Action("check") if ctx.legal.can_check else Action("fold"), {}
                 think += time.perf_counter() - t0
-                r = grader.grade(eng, seat, act, info)
+                r = grader.grade(eng, seat, act, info) if eng.street in streets else None
                 if r is not None:
                     r["_hand"] = hi
                     r["_node"] = i
                     r["think"] = bool(info.get("overrode"))
+                    r["ov"] = (str(info.get("overrode")) + ">" + str(info.get("why"))) if info.get("overrode") else ""
+                    r["act"] = act.kind
                     recs.append(r)
             eng.act(Action(kind, amt), {"src": "replay"})
     return recs, dict(grader.skips), think
 
 
 def grade_variant(variant: str, bank: list[dict[str, Any]], workers: int, solver: str, cache: str, threads: int,
-                  turn_iters: int = 120) -> tuple[list[dict[str, Any]], float]:
+                  turn_iters: int = 120, streets: str = "flop,turn,river") -> tuple[list[dict[str, Any]], float]:
     idx = list(enumerate(bank))
     chunks = [idx[i::workers * 3] for i in range(workers * 3)]
     recs: list[dict[str, Any]] = []
     think = 0.0
     with ProcessPoolExecutor(max_workers=workers) as ex:
-        for r, _sk, t in ex.map(_grade_chunk, [(variant, c, solver, cache, threads, turn_iters, "") for c in chunks if c]):
+        for r, _sk, t in ex.map(_grade_chunk, [(variant, c, solver, cache, threads, turn_iters, streets) for c in chunks if c]):
             recs += r
             think += t
     return recs, think
@@ -134,6 +136,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--solver-path", default=None)
     ap.add_argument("--cache-dir", default="<default>")
     ap.add_argument("--limit", type=int, default=0, help="use only the first N banked hands")
+    ap.add_argument("--save", default="", help="directory to dump per-node records of every variant")
+    ap.add_argument("--streets", default="flop,turn,river", help="graded streets (flop live solves are slow)")
     ap.add_argument("--turn-iters", type=int, default=120)
     a = ap.parse_args(argv)
     bankp = Path(a.bank)
@@ -153,7 +157,10 @@ def main(argv: list[str] | None = None) -> None:
     base: list[dict[str, Any]] | None = None
     for v in a.variants:
         t0 = time.time()
-        recs, think = grade_variant(v, bank, a.workers, solver, a.cache_dir, a.solver_threads, a.turn_iters)
+        recs, think = grade_variant(v, bank, a.workers, solver, a.cache_dir, a.solver_threads, a.turn_iters, a.streets)
+        if a.save:
+            Path(a.save).mkdir(parents=True, exist_ok=True)
+            (Path(a.save) / (v.replace("+", "_") + ".json")).write_text(json.dumps(recs), encoding="utf-8")
         s = summarize(recs, len(bank))
         line = (f"{v:22s} loss {s['bb100']:6.1f} bb/100  ({s['mean']:.3f}+-{s['ci']:.3f} bb/dec, {s['decisions']} dec, "
                 f"think {1000 * think / max(1, s['decisions']):.0f} ms/dec, {time.time() - t0:.0f}s)")
