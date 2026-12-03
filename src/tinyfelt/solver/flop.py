@@ -52,7 +52,8 @@ def spot_for_pot(pot: int, eff_stack: int) -> str | None:
 
 def match_spot(pot: int, eff_stack: int, preflop_raises: int | None = None) -> tuple[str, float] | None:
     """Tolerant presolved-family match: (family, scale = pot / bundle pot). The family comes from the preflop line
-    (1 raise = BTN open / BB call, 2 = 3-bet / call; ``None`` = unknown, then the nearest SPR decides) and must have
+    (1 raise = BTN open / BB call, 2 = 3-bet / call; ``None`` = any family; among those in tolerance the nearest
+    stack depth wins) and must have
     pot and SPR within tolerance of what the bundle was solved at; bundle bet sizes scale with the pot."""
     if pot <= 0 or eff_stack <= 0:
         return None
@@ -64,7 +65,7 @@ def match_spot(pot: int, eff_stack: int, preflop_raises: int | None = None) -> t
         bpot, beff = SPOT_BASE[name]
         k, r = pot / bpot, spr / (beff / bpot)
         if POT_TOL[0] <= k <= POT_TOL[1] and SPR_TOL[0] <= r <= SPR_TOL[1]:
-            d = abs(math.log(r))
+            d = abs(math.log(eff_stack / beff))   # nearest stack depth: preflop ranges depend on depth
             if best is None or d < best[0]:
                 best = (d, name, k)
     return None if best is None else (best[1], best[2])

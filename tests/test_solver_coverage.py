@@ -58,7 +58,8 @@ def test_match_spot_tolerant_pot_and_spr():
     assert fam == F.SPOT and abs(k - 1.6) < 1e-9
     assert F.match_spot(2300, 7700, 2)[0] == F.SPOT_3BP
     assert F.match_spot(500, 9750, 2) is None    # SRP-sized pot but the line says 3-bet
-    assert F.match_spot(500, 1500, 1) is None    # short stack: SPR too low
+    assert F.match_spot(500, 1500, 1)[0] == F.SPOT_SRP25    # 15bb: nearest depth is the 25bb family
+    assert F.match_spot(500, 800, 1) is None     # 8bb: SPR too low for any family
     assert F.match_spot(60, 9000, None) is None
 
 
