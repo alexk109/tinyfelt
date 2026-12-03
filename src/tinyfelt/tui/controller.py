@@ -46,13 +46,29 @@ class TableController(Protocol):
 
 
 
-def filter_event(e: dict[str, Any], seat: int) -> dict[str, Any] | None:
-    """What `seat` may see: other seats' hole cards and decision info are removed."""
+def filter_event(e: dict[str, Any], seat: int, alias: dict[int, str] | None = None) -> dict[str, Any] | None:
+    """What `seat` may see: other seats' hole cards and decision info are removed; `alias` (seat -> name) replaces
+    the profile name of mystery seats in the seating event so the real skill never reaches the UI."""
     if e["type"] == "HoleCardsDealt" and e["seat"] != seat:
         return None
     if e["type"] == "ActionTaken" and e["seat"] != seat and e.get("info"):
         return {**e, "info": {}}
+    if alias and e["type"] == "HandStarted":
+        return {**e, "seats": [{**s, "name": alias.get(s["seat"], s["name"])} for s in e["seats"]]}
     return e
+
+
+def public_history(h: dict[str, Any]) -> dict[str, Any]:
+    """A copy of a hand history with hidden seats' profile (names, profiles, seating event) replaced by their
+    alias: what the live UI may show. Stored histories keep the real values for review."""
+    hidden, aliases = h.get("hidden") or [], h.get("aliases") or []
+    if not hidden:
+        return h
+    alias = {s: aliases[s] for s in hidden if s < len(aliases)}
+    cfg = {**h["config"], "names": [alias.get(s, n) for s, n in enumerate(h["config"]["names"])]}
+    profs = [None if s in alias else p for s, p in enumerate(h.get("profiles") or [])]
+    evs = [filter_event(e, -1, alias) if e["type"] == "HandStarted" else e for e in h["events"]]
+    return {**h, "config": cfg, "profiles": profs, "events": evs, "hidden": [], "revealed_hidden": list(hidden)}
 
 
 class LocalController:
@@ -96,19 +112,30 @@ class LocalController:
 
     def settings(self) -> dict[str, Any]:
         s = self._pending or self._settings
-        return {"styles": list(s.styles), "solver": s.solver, "speed": s.speed, **s.table_values}
+        return {"styles": list(s.styles), "solver": s.solver, "speed": s.speed, "skill": s.skill, **s.table_values}
 
     def set_settings(self, s: dict[str, Any]) -> None:
         """Bot styles/solver apply at the next hand; speed immediately."""
         table = {k: s[k] for k in ("rake_pct", "rake_cap_bb", "no_flop_no_drop", "ante_bb", "straddle",
                                    "bot_rebuy_pct", "hero_rebuy_pct", "hero_rebuy") if k in s}
         new = replace(self._pending or self._settings, styles=list(s["styles"]),
-                      solver=bool(s["solver"]) and self.solver_ok, speed=str(s["speed"]), **table)
+                      solver=bool(s["solver"]) and self.solver_ok, speed=str(s["speed"]),
+                      skill=str(s.get("skill", (self._pending or self._settings).skill)), **table)
         self._pending = new
         self._settings.speed = new.speed
 
     def histories(self) -> list[dict[str, Any]]:
-        return list(self.game.histories)
+        """This session's hands, with mystery seats shown under their session alias (no profile)."""
+        return [public_history(h) for h in self.game.histories]
+
+    def _alias(self) -> dict[int, str]:
+        g = self.game
+        return {s: g.aliases[s] for s in g.hidden if s < len(g.aliases)}
+
+    def visible_styles(self) -> dict[int, str]:
+        """Seat -> raw bot style for the seats whose difficulty may be shown (none of the hidden ones)."""
+        g = self.game
+        return {s: b.profile.name for s, b in enumerate(g.seats) if b is not None and s not in g.hidden}
 
     def store(self) -> Any:
         """The db Store (None when persistence is off); used by progress/drill screens and the background reviewer."""
@@ -140,9 +167,10 @@ class LocalController:
         """Per seat (hero included): name, all-time + session stats and the bot's profile (sidebar table, `w`)."""
         from tinyfelt.stats.hud import seat_hud
         g = self.game
-        out = seat_hud(g.store, list(g.histories), g.names)
-        return {str(s): {**v,
-                         "profile": g.seats[s].profile.to_dict() if g.seats[s] else None}
+        out = seat_hud(g.store, list(g.histories), g.names, g.hidden)
+        pub = g.public_names
+        return {str(s): {**v, "name": pub[s], "hidden": s in g.hidden,
+                         "profile": g.seats[s].profile.to_dict() if g.seats[s] and s not in g.hidden else None}
                 for s, v in out.items()}
 
     def opp_ranges(self, seat: int) -> dict[str, dict[str, float]]:
@@ -159,10 +187,11 @@ class LocalController:
 
     def view(self, seat: int) -> dict[str, Any]:
         g = self.game
-        evs = [f for e in self._events if (f := filter_event(e, seat)) is not None]
+        al = self._alias()
+        evs = [f for e in self._events if (f := filter_event(e, seat, al)) is not None]
         eng = g.engine
         over = eng is None or eng.is_over
-        return {"hand_no": g.hand_no, "names": g.names, "seat": seat, "events": evs, "over": over,
+        return {"hand_no": g.hand_no, "names": g.public_names, "seat": seat, "events": evs, "over": over,
                 "busy": self._busy, "thinking": self._thinking,
                 "to_act": None if over or self._busy else eng.to_act,
                 "legal": self.legal(seat)}
@@ -236,8 +265,9 @@ class LocalController:
                     self._settings, self._pending = self._pending, None
                 evs = event_dicts(g.start_hand())
                 self._events = list(evs)
-                self._emit({"type": "hand_started", "hand_no": g.hand_no, "names": g.names,
-                            "events": [f for e in evs if (f := filter_event(e, HERO)) is not None]})
+                al = self._alias()
+                self._emit({"type": "hand_started", "hand_no": g.hand_no, "names": g.public_names,
+                            "events": [f for e in evs if (f := filter_event(e, HERO, al)) is not None]})
             else:
                 self._publish(event_dicts(human_step(g, hero_action)))
             self._bots()
@@ -262,7 +292,7 @@ class LocalController:
             if i and e["type"] in ("StreetDealt", "Showdown"):
                 self._pause(0.8)
             self._events.append(e)
-            f = filter_event(e, HERO)
+            f = filter_event(e, HERO, self._alias())
             if f is not None:
                 self._emit({"type": "event", "event": f})
 

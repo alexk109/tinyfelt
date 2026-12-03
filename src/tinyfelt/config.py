@@ -25,8 +25,9 @@ DEFAULT_TOML = """\
 # sb = 50                 # small blind (chips)
 # bb = 100                # big blind (chips; 1bb = bb chips)
 # speed = "normal"        # bot speed: instant|fast|normal|slow
-# difficulty = "mixed"    # one difficulty for all bots (fish|rec|reg|pro|gto) or "mixed" (use mix)
-# mix = ["rec", "fish", "reg", "rec", "pro"]   # styles for seats 1-5 when difficulty = "mixed"
+# difficulty = "mixed"    # one difficulty for all bots (fish|rec|reg|pro|gto|random) or "mixed" (use mix)
+# mix = ["rec", "fish", "reg", "rec", "pro"]   # styles for seats 1-5 when difficulty = "mixed" ("random" = a hidden draw per session)
+# bot_skill = "shown"     # shown | hidden: hide bot difficulty (words and skill-revealing names) during play
 # solver = true           # use the solver for bots/review
 # perf = "auto"          # compute tier: auto|low|medium|high (solver/flop/equity budgets)
 # flop_nearest = false   # HU flop: nearest presolved texture if the exact flop is not stored (approximate)
@@ -85,6 +86,7 @@ class Config:
     perf: str = "auto"
     flop_nearest: bool = False   # HU flops: use the nearest presolved texture when the exact flop is missing
     mode: str = "6max"
+    bot_skill: str = "shown"     # shown | hidden
     table_size: int = 6          # players at a ring table vs bots (3-6); heads-up is its own mode
     four_color: bool = True
     theme: str = "arcade"

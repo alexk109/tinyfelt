@@ -16,7 +16,7 @@ from tinyfelt.review import review_session
 
 from . import theme as th
 from .render import cards_plain, fmt_bb, hero_result
-from .ui import glossary, result_line, spot_name
+from .ui import glossary, result_line, revealed_skills, spot_name
 from .replay import ReplayScreen
 
 
@@ -76,10 +76,12 @@ class SessionReviewScreen(Screen):
         self.query_one("#sr-body").display = True
         net = sum(hero_result(h) for h in self.hists) / bb_of(self.hists)
         lost = r.total_ev_loss_bb
+        rev = revealed_skills(self.hists[0]) if self.hists else []   # mystery seats: shown only for stored sessions
         self.query_one("#sr-totals", Static).update(Text.assemble(
             ("Result    ", th.DIM), (result_line(r.hands, net), f"bold {th.GOOD if net >= 0 else th.BAD}"),
             ("\nEV loss   ", th.DIM), (f"−{lost:.1f} bb", f"bold {th.TEXT}"),
-            (f"   {r.decisions} decisions reviewed", th.DIM)))
+            (f"   {r.decisions} decisions reviewed", th.DIM),
+            *(("\nRevealed  ", th.DIM), (" · ".join(f"{n} {w}" for n, w in rev), th.TEXT)) if rev else ()))
         bb = bb_of(self.hists)
         w = self.query_one("#sr-worst", DataTable)
         w.add_columns("Hand", "Street", "Cards", "Board", "You", "Cost")

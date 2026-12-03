@@ -667,7 +667,7 @@ class PokerApp(App[None]):
         store = getattr(self.controller, "store", lambda: None)()
         if store is None or isinstance(self.screen, ProgressScreen):
             return
-        self.push_screen(ProgressScreen(store, getattr(self.controller, "game", None) and self.controller.game.names))
+        self.push_screen(ProgressScreen(store, getattr(self.controller, "game", None) and self.controller.game.public_names))
 
     def open_review_queue(self) -> None:
         from .queue import ReviewQueueScreen
@@ -787,7 +787,7 @@ class PokerApp(App[None]):
             return
         from tinyfelt.config import save_config_values
         save_config_values({"difficulty": "mixed", "mix": list(s.styles), "solver": s.solver, "speed": s.speed,
-                            "four_color": s.four_color, "perf": s.perf, "table_size": s.table_size,
+                            "four_color": s.four_color, "perf": s.perf, "table_size": s.table_size, "bot_skill": s.skill,
                             "theme": s.theme, **s.table_values})
 
     # ---- learning aids (keys i / u / g)
@@ -818,8 +818,7 @@ class PokerApp(App[None]):
     def action_range_view(self) -> None:
         scr = self.screen
         if isinstance(scr, TableScreen) and self.coach:
-            g = getattr(self.controller, "game", None)       # bots only: people at LAN tables have no difficulty word
-            styles = {s: p.profile.name for s, p in enumerate(g.seats) if p is not None and s != HERO} if g else {}
+            styles = getattr(self.controller, "visible_styles", lambda: {})()   # no word for hidden or LAN seats
             self.push_screen(RangeScreen(live_loader(self.controller, scr.names, HERO, styles), "Opponent ranges"))
         elif isinstance(scr, ReplayScreen):
             client = self.review_client() if self.solver_ok else None
