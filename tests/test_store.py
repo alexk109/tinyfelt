@@ -126,3 +126,18 @@ def test_store_usable_from_other_thread(tmp_path):
             errs.append(e)
     t = threading.Thread(target=work); t.start(); t.join()
     assert not errs and len(st.sessions()) == 1
+
+
+def test_clear_history_keeps_spots_and_live_session(tmp_path):
+    from tinyfelt.store.db import Store
+    with Store.open(tmp_path / "t.db") as st:
+        old = st.start_session({})
+        live = st.start_session({})
+        st.conn.execute("INSERT INTO hands(session_id, started_at, history_json) VALUES (?,?,?)", (old, 0.0, "{}"))
+        st.conn.execute("INSERT INTO spots(name, spot_json, created_at, updated_at) VALUES ('s','{}',0,0)")
+        st.conn.commit()
+        res = st.clear_history(keep_session=live)
+        assert res["hands"] == 1 and res["backup"] and (tmp_path / res["backup"]).exists()
+        assert st.conn.execute("SELECT COUNT(*) FROM hands").fetchone()[0] == 0
+        assert [r[0] for r in st.conn.execute("SELECT id FROM sessions")] == [live]
+        assert st.conn.execute("SELECT COUNT(*) FROM spots").fetchone()[0] == 1

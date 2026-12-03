@@ -220,4 +220,17 @@ def test_tui_progress_and_drill_screens():
             await pilot.press("enter")
             await pilot.pause(0.2)
             assert app.screen.waiting
+            await pilot.press("escape")                          # back to Progress: x clears history
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, ProgressScreen)
+            await pilot.press("x")
+            await pilot.pause(0.2)
+            await pilot.press("n")                               # n keeps it
+            await pilot.pause(0.2)
+            assert store.hand_rows()
+            await pilot.press("x")
+            await pilot.pause(0.2)
+            await pilot.press("y")
+            await pilot.pause(0.5)
+            assert not store.hand_rows() and not store.drills()
     asyncio.run(run())
