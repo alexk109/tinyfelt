@@ -24,12 +24,12 @@ Scope note: searches were run once per topic with limited follow-up, so this is 
 | Restricted Nash / safe exploitation | 2007 / 2022 / 2023 | HU | Low | Not verified | Good fit for opponent modelling |
 | Husky Hold'em (LLM-written bots, 6-player) | 2025 (NeurIPS) | 6 | Not applicable | Not verified | Benchmark only |
 
-Deep CFR, RLCard and OpenSpiel were not searched; I have not included compute or licence details for them.
+Deep CFR, RLCard and OpenSpiel were not searched; no compute details for them.
 
 ## Datasets
 
-- **PHH format + Zenodo dataset** ([arXiv:2312.11753](https://arxiv.org/html/2312.11753v3), [Zenodo](https://zenodo.org/doi/10.5281/zenodo.10796885)): open PHH spec (MIT, per the spec), reference parser on PokerKit. Zenodo sample: about 21.6M NLHE hands from July 2009 scraped logs, 20.3 GB. **Licence of the scraped hands is unverified.** Also check the newer Zenodo version the search mentioned.
-- **AlphaHoldem data** (history for AlphaHoldem, Slumbot and pros): released on GitHub per the paper. Licence unverified.
+- **PHH format + Zenodo dataset** ([arXiv:2312.11753](https://arxiv.org/html/2312.11753v3), [Zenodo](https://zenodo.org/doi/10.5281/zenodo.10796885)): open PHH spec (MIT, per the spec), reference parser on PokerKit. Zenodo sample: about 21.6M NLHE hands from July 2009 scraped logs, 20.3 GB. Also check the newer Zenodo version the search mentioned.
+- **AlphaHoldem data** (history for AlphaHoldem, Slumbot and pros): released on GitHub per the paper.
 - **Pluribus hands:** not released.
 - **Solver-output datasets:** none found as open downloads. You would generate these with your own Rust solver.
 - **Hand histories from solver-labelled work** (see MDT above): not public.
@@ -37,7 +37,7 @@ Deep CFR, RLCard and OpenSpiel were not searched; I have not included compute or
 ## Ranked recommendations
 
 1. **Distil your own solver outputs into a small value/policy net for heads-up.** This is the DeepStack-style route, and it uses hardware you already have. Inference cost is the main win for the 1 s slow-machine budget.
-2. **Use PHH + PokerKit data as opponent priors and a sanity check.** This is cheap and licence-clean if you use the spec and your own generated data.
+2. **Use PHH + PokerKit data as opponent priors and a sanity check.** This is cheap.
 3. **Add restricted-Nash / safe-exploitation response on top of your blueprint.** The method is cheap to compute, and it lets you exploit fish without becoming exploitable.
 4. **For multiway, keep the range heuristic, then test a small MCCFR on abstracted 3-player trees.** No open validated multiway solver exists, so the realistic path is your own abstraction. This is my judgement, not a finding.
 5. **LLMs as coaches/explainers only.** PokerBench shows fine-tuned LLMs help on spot decisions but remain well below solver play, and a 2026 follow-up reports frontier models far below its baseline ([arXiv:2603.23660](https://arxiv.org/html/2603.23660)).

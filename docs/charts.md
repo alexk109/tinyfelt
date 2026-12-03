@@ -30,15 +30,13 @@ BTN/SB opens but less multiway danger, and the BTN/SB open, which gets a little 
 Squeezes, isolation raises and limps have no chart sections of their own: the bots reuse the open/3-bet ranges with a
 larger raise size when there are callers or limpers (known approximation).
 
-## Sources (calibration only; no chart grids were copied)
+## Sources
 - QuintAce "Verified Theory" Book 3, cash format transitions (solver-derived summary numbers, 100bb, 3% rake):
   UTG VPIP 28.4% at 4-max, BTN VPIP 43.6% (3-max) / 45.9% (4-max) / 43.3% (6-max), BB defend vs BTN 59.5% (3-max) and
   59.3% (4-max), BB defend vs CO 51.8% (6-max). https://quintace-external.github.io/articles/ad-hoc/books/book-3/
 - DeucesCracked, three-handed/short-handed strategy (qualitative, tournament oriented): the BTN opens "well over half"
   of hands deep, the BB defends most suited hands, connectors, aces and pairs. https://www.deucescracked.com/blog/poker-three-handed-short-handed-tournament-strategy-2026
 - VIP Grinders defence guide: solvers defend 5-15 points tighter than pure MDF. https://www.vip-grinders.com/defend-the-big-blind-vs-button
-
-Neither site states a licence; only the generic published frequencies above were used.
 
 ## Known deviations of the 6-max chart (not changed)
 - BB defend vs BTN is 41% and vs CO 19%; published solver figures are about 55-60% and 40-50%. The blinds defend too
