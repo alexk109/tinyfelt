@@ -1,0 +1,12 @@
+{
+ "vs_open": {
+  "BB_vs_BTN": {
+   "3bet": "88+,ATs+,A5s-A2s,KJs+,JTs,ATo+,KQo,A9s:0.5,KTs:0.5",
+   "call": "77-22,A8s-A6s,K9s-K2s,Q9s-Q2s,J9s-J7s,T7s+,94s+,84s+,74s+,63s+,53s+,43s,A9o-A2o,KTo-K8o,QTo-Q9o,J9o+,T8o+,98o,87o,K7o:0.5,Q8o:0.5,J8o:0.5,97o:0.5"
+  },
+  "BB_vs_SB": {
+   "3bet": "99+,ATs+,A5s-A2s,KJs+,ATo+,KQo,A9s:0.5,KTs:0.5",
+   "call": "88-22,A8s-A6s,K9s-K2s,Q9s-Q2s,J9s-J7s,T7s+,94s+,84s+,74s+,63s+,53s+,43s,A9o-A2o,KTo-K8o,QTo-Q9o,J9o+,T8o+,98o,87o,K7o:0.5,Q8o:0.5,J8o:0.5,97o:0.5"
+  }
+ }
+}

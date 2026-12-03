@@ -12,7 +12,7 @@ from typing import Any, Callable, Iterable
 from tinyfelt.bots.base import build_context, classify_preflop
 from tinyfelt.bots.range_tracker import get_tracker
 from tinyfelt.engine.hand import Action, HandEngine
-from tinyfelt.ranges.charts import preflop_range
+from tinyfelt.ranges.charts import chart_for, preflop_range
 from tinyfelt.ranges.equity import equity_vs_ranges
 from tinyfelt.ranges.range import norm_combo
 from tinyfelt.solver.client import SolverClient
@@ -93,18 +93,19 @@ def _pot_type(raises: int, limped: bool = False) -> str:
 # ---------------- preflop
 def chart_freqs(pos: str, pf: dict[str, Any], combo: str, n_players: int) -> dict[str, float]:
     sc = pf["scenario"]
+    ch = chart_for(n_players) if n_players > 2 else "6max_100bb"
     if sc == "open":
-        agg = preflop_range(pos, "open").get(combo, 0.0)
+        agg = preflop_range(pos, "open", chart=ch).get(combo, 0.0)
         call = 0.0
     elif sc == "vs_open":
-        agg = preflop_range(pos, "vs_open", opener=pf["opener_pos"], action="3bet").get(combo, 0.0)
-        call = preflop_range(pos, "vs_open", opener=pf["opener_pos"], action="call").get(combo, 0.0)
+        agg = preflop_range(pos, "vs_open", opener=pf["opener_pos"], action="3bet", chart=ch).get(combo, 0.0)
+        call = preflop_range(pos, "vs_open", opener=pf["opener_pos"], action="call", chart=ch).get(combo, 0.0)
     elif sc == "vs_3bet":
-        agg = preflop_range(pos, "vs_3bet", threebettor=pf["last_raiser_pos"], action="4bet").get(combo, 0.0)
-        call = preflop_range(pos, "vs_3bet", threebettor=pf["last_raiser_pos"], action="call").get(combo, 0.0)
+        agg = preflop_range(pos, "vs_3bet", threebettor=pf["last_raiser_pos"], action="4bet", chart=ch).get(combo, 0.0)
+        call = preflop_range(pos, "vs_3bet", threebettor=pf["last_raiser_pos"], action="call", chart=ch).get(combo, 0.0)
     else:
-        agg = preflop_range(pos, "vs_4bet", action="5bet").get(combo, 0.0)
-        call = preflop_range(pos, "vs_4bet", action="call").get(combo, 0.0)
+        agg = preflop_range(pos, "vs_4bet", action="5bet", chart=ch).get(combo, 0.0)
+        call = preflop_range(pos, "vs_4bet", action="call", chart=ch).get(combo, 0.0)
     tot = agg + call
     if tot > 1:
         agg, call = agg / tot, call / tot

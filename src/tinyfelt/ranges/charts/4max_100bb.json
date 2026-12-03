@@ -1,0 +1,15 @@
+{
+ "open": {
+  "BTN": "22+,A2s+,K2s+,Q4s+,J6s+,T6s+,96s+,85s+,75s+,64s+,54s,A2o+,K8o+,Q9o+,J8o+,T8o+,98o,K7o:0.5,Q8o:0.5,97o:0.5"
+ },
+ "vs_open": {
+  "BB_vs_BTN": {
+   "3bet": "88+,A9s+,A5s-A2s,KJs+,JTs,ATo+,KQo,77:0.5,KTs:0.5,A9o:0.5",
+   "call": "66-22,A8s-A6s,K9s-K2s,Q9s-Q2s,J9s-J7s,T7s+,94s+,84s+,74s+,63s+,53s+,43s,A8o-A2o,KTo-K6o,QTo-Q9o,J8o+,T8o+,97o+,87o,76o,Q8o-Q7o:0.5"
+  },
+  "BB_vs_SB": {
+   "3bet": "99+,A9s+,A5s-A2s,KJs+,ATo+,KQo,77:0.5,KTs:0.5,A9o:0.5",
+   "call": "88,66-22,A8s-A6s,K9s-K2s,Q9s-Q2s,J9s-J7s,T7s+,94s+,84s+,74s+,63s+,53s+,43s,A8o-A2o,KTo-K6o,QTo-Q9o,J8o+,T8o+,97o+,87o,76o,Q8o-Q7o:0.5"
+  }
+ }
+}
