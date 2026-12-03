@@ -92,6 +92,8 @@ fn run(input: &str) -> Result<Value, String> {
     let tgt_pct = v.get("target_exploitability_pct").and_then(|x| x.as_f64()).unwrap_or(0.5);
     let rake_rate = v.get("rake_rate").and_then(|x| x.as_f64()).unwrap_or(0.0);
     let rake_cap = v.get("rake_cap").and_then(|x| x.as_f64()).unwrap_or(0.0);
+    // anytime solving: stop iterating after this many ms (the best strategy so far is returned)
+    let time_limit_ms = v.get("time_limit_ms").and_then(|x| x.as_u64()).unwrap_or(0);
     let compress = v.get("compress").and_then(|x| x.as_bool()).unwrap_or(false);
 
     let b = board.trim();
@@ -146,6 +148,9 @@ fn run(input: &str) -> Result<Value, String> {
         for i in 0..max_it {
             solve_step(&game, i);
             iters = i + 1;
+            if time_limit_ms > 0 && t0.elapsed().as_millis() as u64 >= time_limit_ms {
+                break;
+            }
             if iters % 10 == 0 && compute_exploitability(&game) <= target {
                 break;
             }
