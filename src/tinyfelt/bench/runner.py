@@ -181,6 +181,9 @@ def save(kind: str, config: dict, results: list[dict], elapsed: float, out_dir: 
 
 
 def main(argv: list[str] | None = None) -> None:
+    if argv and argv[0] == "exploit":
+        from .exploit import main as emain
+        return emain(argv[1:])
     ap = argparse.ArgumentParser(prog="tinyfelt bench", description="bot strength benchmark (duplicate poker)")
     ap.add_argument("mode", choices=["hu", "ring", "rr", "ladder"],
                     help="hu: --a vs --b; ring: --a vs 5x --b (6-max); rr: HU round-robin of --levels; "
