@@ -34,6 +34,13 @@ def test_flop_request_carries_extension_and_time_limit():
     assert base["sizes"] == F.FLOP_SIZES and "time_limit_ms" not in base
 
 
+def test_nearest_combo_prefers_same_shape():
+    board = ["Ah", "7d", "2c"]
+    hands = {"KsQs": {}, "AsKd": {}, "7s7h": {}, "9s8s": {}}
+    assert F.nearest_combo(board, "AdJc", hands) == "AsKd"        # top pair
+    assert F.nearest_combo(board, "AdJc", {}) is None
+
+
 def test_compute_help_says_what_tiers_trade():
     from tinyfelt.perf import TIER_HELP, TIERS, get_perf
     from tinyfelt.tui.settings import ROW_HELP

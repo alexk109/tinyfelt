@@ -286,6 +286,28 @@ class FlopStore:
                 self._avail = None
 
 
+def nearest_combo(board: list[str], combo: str, hands: dict[str, Any]) -> str | None:
+    """The combo of a bundle row most like `combo` on `board` (both in the bundle's suits): same made-hand shape and
+    draw first, then closest ranks. Used by the library-only tier when the bundle's capped range lacks the hand."""
+    from tinyfelt.bots.texture import backdoor, draw_outs, pair_kind
+    from tinyfelt.ranges.range import RANKS as _R
+
+    def feat(c: str) -> tuple[str, int, bool, int, int, bool]:
+        h = [c[:2], c[2:]]
+        r = sorted((len(_R) - 1 - _R.index(x[0]) for x in h), reverse=True)
+        return pair_kind(h, board), draw_outs(h, board), backdoor(h, board), r[0], r[1], c[1] == c[3]
+
+    f0 = feat(combo)
+    best, bd = None, float("inf")
+    for c in hands:
+        f = feat(c)
+        d = (0 if f[0] == f0[0] else 100) + 3 * abs(f[1] - f0[1]) + (0 if f[2] == f0[2] else 4) \
+            + abs(f[3] - f0[3]) + abs(f[4] - f0[4]) + (0 if f[5] == f0[5] else 2)
+        if d < bd:
+            best, bd = c, d
+    return best
+
+
 # ------------------------------------------------------------------ bundle walking
 def _amt(name: str) -> int | None:
     if "(" in name:

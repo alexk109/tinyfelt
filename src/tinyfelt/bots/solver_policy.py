@@ -137,12 +137,17 @@ class SolverPolicy:
                 bundle, perm, bflop, approx = hit
                 node = F.walk(bundle, req["action_path"], scale, req["eff_stack"])
                 miss = "walk"
-                row = node["hands"].get(F.map_combo(hole, perm)) if node else None
+                mapped = F.map_combo(hole, perm)
+                row = node["hands"].get(mapped) if node else None
+                sub = False
                 if node is not None and row is None:
                     miss = "combo"
+                    if not self.flop_live:   # no live budget (low tier): the most similar hand of the stored range
+                        near = F.nearest_combo([c[0] + perm[c[1]] for c in board], mapped, node["hands"])
+                        row, sub = (node["hands"].get(near) if near else None), True
                 if row is not None:
-                    src = "presolved-approx" if approx else "presolved"
-                    note = {"flop_spot": spot, "approx": approx, "bundle_flop": bflop, "scale": round(scale, 3)}
+                    src = "presolved-approx" if approx or sub else "presolved"
+                    note = {"flop_spot": spot, "approx": approx or sub, "similar_hand": sub, "bundle_flop": bflop, "scale": round(scale, 3)}
                     node = {**node, "actions": [F.scale_name(a, scale) for a in node["actions"]]}
         return node, row, src, note, miss
 
