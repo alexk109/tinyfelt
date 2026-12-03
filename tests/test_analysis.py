@@ -236,7 +236,8 @@ def test_cli_text_output(capsys):
 def test_tui_analysis_board_and_play_it_out():
     import asyncio
 
-    from tinyfelt.tui.analysis import AnalysisScreen, RunoutScreen
+    from tinyfelt.tui.analysis import AnalysisScreen
+    from tinyfelt.tui.pickers import CardPicker
     from tinyfelt.tui.app import PokerApp, TableScreen
     from tinyfelt.tui.driver import Settings
 
@@ -261,7 +262,7 @@ def test_tui_analysis_board_and_play_it_out():
                 await pilot.pause(0.1)
             await pilot.press("n")
             await pilot.pause()
-            assert isinstance(app.screen, RunoutScreen)
+            assert isinstance(app.screen, CardPicker)
             await pilot.pause(0.5)
             await pilot.press("escape")
             await pilot.pause()

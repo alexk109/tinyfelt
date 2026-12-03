@@ -247,6 +247,7 @@ def what_if(spot: Spot, change: dict[str, str], client: SolverClient | None = No
 
 
 # ------------------------------------------------------------------ next card
+RUNOUT_EXACT = 150_000          # beyond this a next card is sampled: 47 cards must come back in about a second
 @dataclass
 class RunoutRow:
     card: str
@@ -263,7 +264,7 @@ def runouts(spot: Spot, client: SolverClient | None = None, with_strategy: bool 
     equity change (best first). `with_strategy` also solves each next node (slow on turns)."""
     spot.validate()
     hero = spot.hero_pos
-    base = equity(spot, samples=samples, seed=1).players[hero].equity
+    base = equity(spot, samples=samples, seed=1, exact_limit=RUNOUT_EXACT).players[hero].equity
     rows: list[RunoutRow] = []
     used = set(spot.board_cards) | {c for cs in spot.known_holes().values() for c in cs}
     for card in DECK:
@@ -272,7 +273,7 @@ def runouts(spot: Spot, client: SolverClient | None = None, with_strategy: bool 
         nxt = spot.next_street(card)
         if hero not in nxt.positions:
             continue
-        eq = equity(nxt, samples=samples, seed=1)
+        eq = equity(nxt, samples=samples, seed=1, exact_limit=RUNOUT_EXACT)
         row = RunoutRow(card, {p: e.equity for p, e in eq.players.items()}, eq.players[hero].equity - base)
         if with_strategy and client is not None:
             try:

@@ -44,6 +44,16 @@ def _fg(bg: str) -> str:
     return th.BG if 0.3 * r + 0.59 * g + 0.11 * b > 120 else th.TEXT
 
 
+def contrast(bg: str) -> str:
+    """A readable text colour on `bg`."""
+    return _fg(bg)
+
+
+def action_colors() -> tuple[str, str, str]:
+    """fold / check-call / bet-raise colours (shared by every strategy picture)."""
+    return _action_cols()
+
+
 @dataclass
 class GridView:
     title: str

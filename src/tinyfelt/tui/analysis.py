@@ -1,6 +1,8 @@
-"""Analysis board (chess.com-style): set up any spot, study equity / solver strategy, cycle next cards, what-if,
-save/load spots, play it out against the bots, drill it. Thin renderer over ``tinyfelt.analysis`` (all logic there).
-Plain-language labels with a terms key (tui/ui.py); colours come from theme tokens only (`th.X`, `$t-*` in CSS)."""
+"""Analysis board (chess.com-style): point at a row, press Enter, pick. Cards come from a 52-card picker, ranges from
+presets or by painting the 13x13 grid; results are pictures (chance-to-win bars, a coloured action grid, per-action
+value bars, made/draw/air bars, a next-card heat strip). Plus what-if, save/load, play it out, drill.
+Thin renderer over ``tinyfelt.analysis`` (all logic there). Plain-language labels with a terms key (tui/ui.py);
+colours come from theme tokens only (`th.X`, `$t-*` in CSS)."""
 from __future__ import annotations
 
 import random
@@ -13,39 +15,33 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import Screen
-from textual.widgets import DataTable, Footer, Input, OptionList, Static
+from textual.widgets import Footer, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from tinyfelt.analysis.engine import Analysis, RunoutRow, analyze, runouts, what_if
 from tinyfelt.analysis.equity import holdings
 from tinyfelt.analysis.report import drill_key, format_what_if, spot_from_history
-from tinyfelt.analysis.spot import Spot, SpotError, fmt_bb
-from tinyfelt.coach.rangeview import cell_label
+from tinyfelt.analysis.setup import (LINES, action_options, default_positions, hand_class, heuristic_grid, line_label,
+                                     new_spot, random_flop, range_label, range_presets, spot_from_line)
+from tinyfelt.analysis.spot import Spot, SpotError, fmt_bb, parse_bb
+from tinyfelt.bots.solver_policy import parse_action
+from tinyfelt.coach.rangeview import GRID_RANKS, cell_label
+from tinyfelt.ranges.range import norm_combo
 
-from .range_view import GridView, blend, range_view, render_grid, strategy_view
-from .render import cards_plain
 from . import theme as th
+from .pickers import CardPicker, ChoiceScreen, RangePainter, delta_bg
+from .range_view import GridView, action_colors, blend, contrast, range_view, render_grid, strategy_view
+from .render import SUIT_SYM, cards_plain
 from .ui import STREETS, glossary, keys_line
 
-BARS = "▁▂▃▄▅▆▇█"
-# (chart line, pot bb, stack bb behind each player, players) for the "pick a line" list
-LINES = [
-    ("BTN-open,BB-call", 5.5, 97.5), ("CO-open,BB-call", 5.5, 97.5), ("CO-open,BTN-call", 6.5, 97.5),
-    ("UTG-open,BB-call", 5.5, 97.5), ("SB-open,BB-call", 6.0, 97.0), ("BTN-open,SB-call", 6.0, 97.5),
-    ("BTN-open,BB-3bet,BTN-call", 22.5, 89.0), ("CO-open,BTN-3bet,CO-call", 17.5, 92.0),
-    ("BTN-open,BB-3bet,BTN-4bet,BB-call", 50.0, 76.0),
-]
-DEFAULT_SPOT = ("Ks7d2c pot 5.5 hero BTN | BTN AhQh chart:BTN-open @97.5 | BB chart:BTN-open,BB-call @97.5")
+DEFAULT_SPOT = "Ks7d2c pot 5.5 hero BTN | BTN AhQh chart:BTN-open @97.5 | BB chart:BTN-open,BB-call @97.5"
+SUITS = "shdc"
+HINT_EXAMPLE = "An example spot. Up/down picks a row, Enter changes it, t builds your own."
 
 
 def bar(x: float, width: int = 16) -> str:
     n = int(round(max(0.0, min(1.0, x)) * width))
     return "█" * n + "░" * (width - n)
-
-
-def spark(vals: list[float]) -> str:
-    top = max(vals) or 1.0
-    return "".join(BARS[min(7, int(v / top * 7.999))] for v in vals)
 
 
 def _ramp(e: float) -> str:
@@ -77,8 +73,53 @@ def _head(t: Text, label: str, extra: str = "") -> None:
     t.append("\n")
 
 
-def render_analysis(a: Analysis, sel: str) -> Text:
-    """The right-hand panel: chance to win, what the selected player holds, the solver's play, then the terms used."""
+def _kind_color(action: str) -> str:
+    fold, passive, aggr = action_colors()
+    k, _ = parse_action(action)
+    return fold if k == "fold" else passive if k in ("check", "call") else aggr
+
+
+def stacked(parts: list[tuple[float, str]], width: int = 24) -> Text:
+    """One bar split into coloured segments (fractions that add up to ~1)."""
+    out = Text()
+    used = 0
+    for i, (f, col) in enumerate(parts):
+        n = width - used if i == len(parts) - 1 else int(round(f * width))
+        n = max(0, min(n, width - used))
+        out.append("█" * n, style=col)
+        used += n
+    return out
+
+
+def heat_grid(rows: list[RunoutRow], base: dict[str, float]) -> dict[str, dict[str, float]]:
+    """card -> {player: chance-to-win change} for the next-card strip and picker."""
+    return {r.card: {p: e - base.get(p, e) for p, e in r.equity.items()} for r in rows}
+
+
+def render_heat(heat: dict[str, dict[str, float]], who: str, dead: set[str]) -> Text:
+    """Next-card strip: suits as rows, ranks as columns, each card shaded by what it does to `who`."""
+    t = Text()
+    t.append("      " + "".join(f" {r}  " for r in GRID_RANKS) + "\n", style=th.DIM)
+    for s in SUITS:
+        t.append(f"  {SUIT_SYM[s]}   ", style=th.SUIT_RED if s in "hd" else th.TEXT)
+        for r in GRID_RANKS:
+            card = r + s
+            if card in heat:
+                bg = delta_bg(heat[card].get(who, 0.0))
+                t.append(f" {r}  ", style=f"{contrast(bg)} on {bg}")
+            else:
+                t.append("    ", style=f"on {th.GHOST}" if card in dead else "")
+        t.append("\n")
+    t.append("shaded by what the card does to " + who + ":  ", style=th.DIM)
+    t.append(" hurts ", style=f"{th.TEXT} on {delta_bg(-0.2)}")
+    t.append(" same ", style=f"{th.TEXT} on {th.BG}")
+    t.append(" helps ", style=f"{th.TEXT} on {delta_bg(0.2)}")
+    return t
+
+
+def render_analysis(a: Analysis, sel: str, heat: dict[str, dict[str, float]] | None = None,
+                    dead: set[str] | None = None) -> Text:
+    """The right-hand panel: chance to win, what each range is made of, the play and its value, next cards, terms."""
     t = Text()
     to_act = a.to_act or "nobody"
     t.append(STREETS.get(a.street, a.street.capitalize()), style=f"bold {th.ACCENT}")
@@ -91,19 +132,28 @@ def render_analysis(a: Analysis, sel: str) -> Text:
     for p, e in eq.players.items():
         t.append("❯ " if p == sel else "  ", style=th.ACCENT)
         t.append(f"{p:<4}", style=f"bold {th.ACCENT}" if p == sel else th.TEXT)
-        t.append(bar(e.equity), style=th.GOOD if p == a.hero else th.DIM)
+        t.append(bar(e.equity, 24), style=th.GOOD if p == a.hero else th.DIM)
         t.append(f" {e.equity * 100:5.1f}%" + (f" ±{e.ci * 100:.1f}" if e.ci else ""), style=th.TEXT)
         t.append("  you\n" if p == a.hero else "\n", style=th.DIM)
+    prof = {p: pr for p, pr in a.profiles.items() if pr.buckets}
+    if prof:
+        t.append("\n")
+        _head(t, "What the hands are", "made hand · draw · nothing")
+        for p, pr in prof.items():
+            b = pr.buckets
+            t.append("❯ " if p == sel else "  ", style=th.ACCENT)
+            t.append(f"{p:<4}", style=f"bold {th.ACCENT}" if p == sel else th.TEXT)
+            t.append_text(stacked([(b["made"], th.GOOD), (b["draw"], th.ACCENT), (b["air"], th.FAINT)]))
+            t.append(f" {b['made'] * 100:3.0f}% {b['draw'] * 100:3.0f}% {b['air'] * 100:3.0f}%\n", style=th.TEXT)
     pr = a.profiles.get(sel)
     if pr is not None and pr.classes:
         t.append("\n")
         _head(t, f"{sel}'s hands", f"share of range · chance to win · average {pr.mean_equity * 100:.0f}%"
                                     + ("  (sampled)" if pr.approx else ""))
-        for k, v in list(pr.classes.items())[:7]:
+        for k, v in list(pr.classes.items())[:6]:
             t.append(f"  {k:<14}{v['share'] * 100:4.0f}%  {v['equity'] * 100:3.0f}%\n", style=th.TEXT)
         for k, v in list(pr.draws.items())[:3]:
             t.append(f"  {k:<14}{v['share'] * 100:4.0f}%  {v['equity'] * 100:3.0f}%\n", style=th.ACCENT)
-        t.append("  spread  " + spark(pr.distribution) + "   weakest hand to strongest\n", style=th.DIM)
     s = a.strategy
     if s is not None:
         best = max(s.ev) if s.ev else 0.0
@@ -111,19 +161,27 @@ def render_analysis(a: Analysis, sel: str) -> Text:
         _head(t, f"What the solver plays ({s.actor})", f"{s.exploitability_pct:.1f}% from perfect{', saved' if s.cached else ''}")
         for n, f, e in zip(s.actions, s.freq, s.ev):
             t.append(f"  {n:<12}", style=th.TEXT)
-            t.append(bar(f, 12), style=th.ACCENT)
+            t.append(bar(f, 16), style=_kind_color(n))
             t.append(f" {f * 100:4.0f}%  {(e - best) / 100:+.2f} bb\n", style=th.TEXT)
         if s.hand:
             h = s.hand
-            t.append(f"\nWith {h.hand}  ", style=th.DIM)
-            t.append(" · ".join(f"{n} {m * 100:.0f}%" for n, m in zip(h.actions, h.mix) if m >= 0.005) + "\n", style=th.TEXT)
-            t.append("  lost vs best play  " + "   ".join(f"{n} {l / 100:.2f} bb" for n, l in zip(h.actions, h.loss)) + "\n",
-                     style=th.DIM)
-            t.append(f"  best: {h.best}\n", style=th.GOOD)
-        t.append("  values are differences between actions\n", style=th.FAINT)
+            t.append("\n")
+            _head(t, f"With {h.hand}", "how often each play · what it costs against the best")
+            for n, m, lo in zip(h.actions, h.mix, h.loss):
+                t.append(f"  {n:<12}", style=th.TEXT if n == h.best else th.DIM)
+                t.append(bar(m, 16), style=_kind_color(n))
+                t.append(f" {m * 100:4.0f}%  ", style=th.TEXT)
+                t.append("best" if n == h.best else f"-{lo / 100:.2f} bb", style=th.GOOD if n == h.best else th.BAD)
+                t.append("\n")
     if a.suggestion:
         t.append(f"\n{a.suggestion}\n", style=th.TEXT)
         t.append("  a rule-of-thumb estimate, not a solver result\n", style=th.FAINT)
+    if heat:
+        who = sel if sel in next(iter(heat.values())) else a.hero
+        t.append("\n")
+        _head(t, "Next card", f"which {'river' if a.street == 'turn' else 'turn'} cards help {who}")
+        t.append_text(render_heat(heat, who, dead or set()))
+        t.append("\n")
     for n in a.notes:
         t.append(f"\n· {n}", style=th.DIM)
     terms = ["equity", "range"] + (["needs"] if a.to_call else []) + \
@@ -134,35 +192,11 @@ def render_analysis(a: Analysis, sel: str) -> Text:
     return t
 
 
-def line_label(line: str) -> str:
-    """'BTN-open,BB-3bet,BTN-call' -> 'BTN opens, BB 3-bets, BTN calls'."""
-    words = {"open": "opens", "call": "calls", "3bet": "3-bets", "4bet": "4-bets", "5bet": "5-bets", "limp": "limps"}
-    return ", ".join(" ".join(words.get(w, w) if i else w for i, w in enumerate(step.split("-", 1)))
-                     for step in line.split(","))
-
-
 class _ListScreen(Screen[Any]):
     """Shared skeleton: title line, an OptionList, a footer. Enter is the list's own select."""
 
     def action_noop(self) -> None:
         """Enter is handled by the list; the binding only labels it in the footer."""
-
-
-class LinePicker(_ListScreen):
-    BINDINGS = [Binding("escape", "dismiss_none", "back"), Binding("enter", "noop", "pick")]
-
-    def compose(self) -> ComposeResult:
-        yield Static(Text.assemble(("Chart line", f"bold {th.ACCENT}"),
-                                   ("    pick a starting point; each player's range comes from the preset charts", th.DIM)),
-                     classes="title")
-        yield OptionList(*[Option(line_label(l), id=str(i)) for i, (l, _, _) in enumerate(LINES)])
-        yield Footer()
-
-    def on_option_list_option_selected(self, ev: OptionList.OptionSelected) -> None:
-        self.dismiss(LINES[int(ev.option.id)][0])
-
-    def action_dismiss_none(self) -> None:
-        self.dismiss("")
 
 
 class LibraryScreen(_ListScreen):
@@ -212,88 +246,6 @@ class LibraryScreen(_ListScreen):
         self.dismiss(None)
 
 
-class RunoutScreen(Screen[str]):
-    """Every possible next card, sorted by hero's equity change; Enter solves the highlighted card's strategy."""
-    BINDINGS = [Binding("escape", "back", "back"), Binding("u", "use", "use card"),
-                Binding("enter", "solve", "solve")]
-
-    def __init__(self, spot: Spot, client: Any) -> None:
-        super().__init__()
-        self.spot, self.client = spot, client
-        self.rows: list[RunoutRow] = []
-
-    def compose(self) -> ComposeResult:
-        yield Static(id="ro-title", classes="title")
-        yield DataTable(id="ro", cursor_type="row")
-        yield Static(id="ro-detail", classes="hint")
-        yield Footer()
-
-    def on_mount(self) -> None:
-        self._title()
-        t = self.query_one(DataTable)
-        for key, label in (("card", "Card"), ("eq", "Chance to win"), ("delta", "Change"), ("strategy", "Solver plays")):
-            t.add_column(label, key=key)
-        t.focus()
-        self.query_one("#ro-detail", Static).update(Text("Working it out…", style=th.DIM))
-        self._load()
-
-    def restyle(self) -> None:
-        self._title()
-
-    def _title(self) -> None:
-        hero = self.spot.hero_pos
-        self.query_one("#ro-title", Static).update(Text.assemble(
-            ("Next card", f"bold {th.ACCENT}"),
-            (f"    {hero}'s chance to win after each card, best first", th.DIM)))
-
-    @work(thread=True, exclusive=True, group="runouts")
-    def _load(self) -> None:
-        rows = runouts(self.spot, self.client)
-        self.app.call_from_thread(self._fill, rows)
-
-    def _fill(self, rows: list[RunoutRow]) -> None:
-        self.rows = rows
-        hero = self.spot.hero_pos
-        t = self.query_one(DataTable)
-        for r in rows:
-            t.add_row(cards_plain([r.card]), f"{r.equity.get(hero, 0) * 100:.1f}%",
-                      Text(f"{r.delta * 100:+.1f} pts", style=th.GOOD if r.delta > 0.005 else th.BAD if r.delta < -0.005 else th.DIM),
-                      "", key=r.card)
-        self.query_one("#ro-detail", Static).update(
-            Text("enter: see what the solver plays after the highlighted card", style=th.DIM))
-
-    def action_solve(self) -> None:
-        t = self.query_one(DataTable)
-        if not self.rows or self.client is None:
-            self.query_one("#ro-detail", Static).update(Text("The solver isn't available here.", style=th.DIM))
-            return
-        row = self.rows[t.cursor_row]
-        self.query_one("#ro-detail", Static).update(Text(f"Solving {row.card}…", style=th.ACCENT))
-        self._solve(row.card)
-
-    @work(thread=True, exclusive=True, group="ro-solve")
-    def _solve(self, card: str) -> None:
-        try:
-            a = analyze(self.spot.next_street(card), self.client, samples=2000, profile=False, iterations=40, timeout=30.0)
-        except SpotError as e:
-            self.app.call_from_thread(self._solved, card, str(e))
-            return
-        s = a.strategy
-        txt = " ".join(f"{n} {f * 100:.0f}%" for n, f in zip(s.actions, s.freq)) if s else (a.notes[0] if a.notes else "no solver strategy")
-        self.app.call_from_thread(self._solved, card, txt)
-
-    def _solved(self, card: str, txt: str) -> None:
-        self.query_one(DataTable).update_cell(card, "strategy", txt)
-        self.query_one("#ro-detail", Static).update(Text.assemble((f"{card}  ", th.DIM), (txt, th.TEXT)))
-
-    def action_use(self) -> None:
-        if self.rows:
-            self.dismiss(self.rows[self.query_one(DataTable).cursor_row].card)
-
-    def action_back(self) -> None:
-        self.dismiss("")
-
-
 class AnalysisScreen(Screen):
     DEFAULT_CSS = """
     AnalysisScreen #an-main { height: 1fr; }
@@ -305,25 +257,33 @@ class AnalysisScreen(Screen):
     AnalysisScreen #an-input:focus { border-bottom: solid $t-accent; }
     AnalysisScreen #an-msg { height: 1; padding: 0 2; }
     """
+    AUTO_FOCUS = ""
     # the footer keeps to five; the rest are listed under the board
     BINDINGS = [
-        Binding("escape", "back", "back"), Binding("e", "edit('spot')", "edit spot"),
-        Binding("tab", "player(1)", "player"), Binding("n", "next_card", "next card"),
+        Binding("escape", "back", "back"), Binding("enter", "edit_row", "change"),
+        Binding("up", "row(-1)", show=False), Binding("down", "row(1)", show=False),
+        Binding("t", "wizard", "new spot"), Binding("n", "next_card", "next card"),
         Binding("p", "play", "play it out"),
+        Binding("tab", "player(1)", show=False), Binding("pagedown", "scroll(1)", show=False),
+        Binding("pageup", "scroll(-1)", show=False),
         Binding("a", "run", "analyse", show=False), Binding("g", "grid_mode", "grid", show=False),
-        Binding("w", "edit('whatif')", "what-if", show=False), Binding("c", "line", "chart line", show=False),
+        Binding("w", "edit('whatif')", "what-if", show=False), Binding("e", "edit('spot')", "spot text", show=False),
         Binding("s", "edit('save')", "save", show=False), Binding("l", "library", "load", show=False),
         Binding("d", "drill", "drill", show=False), Binding("q", "back", show=False),
     ]
-    MODES = ["strategy", "equity", "range"]
 
-    def __init__(self, spot: Spot | None = None, **kw: Any) -> None:
+    def __init__(self, spot: Spot | None = None, hint: str = "", **kw: Any) -> None:
         super().__init__(**kw)
         self.spot = spot or Spot.parse_text(DEFAULT_SPOT)
+        self.hint = hint or (HINT_EXAMPLE if spot is None else "")
         self.analysis: Analysis | None = None
+        self.heat: dict[str, dict[str, float]] = {}
+        self.runout_rows: list[RunoutRow] = []
         self.mode = 0
-        self.sel = ""
+        self.sel = self.spot.hero_pos
+        self.row = 0
         self.input_mode = "spot"
+        self.edit_pos = ""
         self._tok = 0
 
     def compose(self) -> ComposeResult:
@@ -333,7 +293,7 @@ class AnalysisScreen(Screen):
                 yield Static(id="an-spot")
                 yield Static(id="an-grid")
                 yield Static(id="an-keys")
-            with VerticalScroll(id="an-right"):
+            with VerticalScroll(id="an-right", can_focus=False):
                 yield Static(id="an-res")
         yield Static(id="an-msg")
         yield Input(id="an-input")
@@ -347,6 +307,7 @@ class AnalysisScreen(Screen):
         self.query_one("#an-input", Input).display = False
         self._keys()
         self._summary()
+        self._msg(self.hint)
         self.action_run()
 
     def restyle(self) -> None:
@@ -361,43 +322,68 @@ class AnalysisScreen(Screen):
 
     def _keys(self) -> None:
         self.query_one("#an-keys", Static).update(
-            keys_line(("g", "grid"), ("w", "what-if"), ("c", "chart line"), ("s", "save"), ("l", "load")) +
-            Text("\n") + keys_line(("d", "drill this spot"), ("a", "analyse again")))
+            keys_line(("g", "grid"), ("w", "what-if"), ("s", "save"), ("l", "load"), ("d", "drill")) +
+            Text("\n") + keys_line(("e", "spot as text"), ("a", "analyse again"), ("tab", "next player")))
+
+    def _rows(self) -> list[str]:
+        return ["board", "pot"] + [f"p:{p.position}" for p in self.spot.ordered()] + ["act"]
 
     def _summary(self) -> None:
         s = self.spot
-        street = STREETS.get(s.street, s.street.capitalize()) if hasattr(s, "street") else ""
+        rows = self._rows()
+        self.row = min(self.row, len(rows) - 1)
+        street = STREETS.get(s.street, s.street.capitalize())
         self.query_one("#an-title", Static).update(Text.assemble(
             ("Analysis board", f"bold {th.ACCENT}"),
-            (f"    {street + ' · ' if street else ''}pot {fmt_bb(s.pot)} bb · you are {s.hero_pos}", th.DIM)))
+            (f"    {street} · pot {fmt_bb(s.pot)} bb · you are {s.hero_pos}", th.DIM)))
         t = Text()
-        t.append("Board  ", style=th.DIM)
-        t.append_text(cards_plain(s.board_cards) if s.board_cards else Text("(before the flop)", style=th.DIM))
-        t.append("\n\n")
-        for p in s.ordered():
-            cur = p.position == self.sel
+
+        def line(i: int, label: str) -> None:
+            cur = rows[i] == rows[self.row]
             t.append("❯ " if cur else "  ", style=th.ACCENT)
-            t.append(f"{p.position:<4}", style=f"bold {th.ACCENT}" if cur else th.TEXT)
-            t.append_text(cards_plain(p.hole_cards()) if p.hole else Text("  --  ", style=th.FAINT))
-            t.append(f"  {fmt_bb(p.stack)} bb", style=th.DIM)
-            if p.range:
-                t.append("  " + (p.range if len(p.range) < 26 else p.range[:25] + "…"), style=th.DIM)
-            t.append("  you" if p.position == s.hero_pos else "", style=th.GOOD)
+            t.append(f"{label:<7}", style=f"bold {th.ACCENT}" if cur else th.TEXT)
+        for i, r in enumerate(rows):
+            if r == "board":
+                line(i, "Board")
+                t.append_text(cards_plain(s.board_cards) if s.board_cards else Text("(before the flop)", style=th.DIM))
+            elif r == "pot":
+                line(i, "Pot")
+                t.append(f"{fmt_bb(s.pot)} bb", style=th.TEXT)
+            elif r == "act":
+                line(i, "So far")
+                if s.history:
+                    t.append(" ".join(f"{a.position} {a.kind}" + (f" {fmt_bb(a.amount)}" if a.kind == "raise" else "")
+                                      for a in s.history), style=th.TEXT)
+                else:
+                    t.append("nothing yet on this street", style=th.DIM)
+            else:
+                p = s.player(r[2:])
+                line(i, p.position)
+                t.append_text(cards_plain(p.hole_cards()) if p.hole else Text("      ", style=th.FAINT))
+                t.append(f"  {fmt_bb(p.stack):>5} bb", style=th.DIM)
+                lab = range_label(s, p.position)
+                if lab:
+                    t.append("  " + lab, style=th.DIM)
+                t.append("  you" if p.position == s.hero_pos else "", style=th.GOOD)
             t.append("\n")
-        t.append("\nSo far  ", style=th.DIM)
-        if s.history:
-            t.append(" ".join(f"{a.position} {a.kind}" + (f" {fmt_bb(a.amount)}" if a.kind == "raise" else "")
-                              for a in s.history) + "\n", style=th.TEXT)
-        else:
-            t.append("nothing yet on this street\n", style=th.TEXT)
+            if r == "pot":
+                t.append("\n")
+            if r.startswith("p:") and (i + 1 < len(rows) and rows[i + 1] == "act"):
+                t.append("\n")
         self.query_one("#an-spot", Static).update(t)
 
-    def set_spot(self, spot: Spot) -> None:
+    def set_spot(self, spot: Spot, hint: str = "") -> None:
         self.spot = spot
         if self.sel not in spot.positions:
             self.sel = spot.hero_pos
+        self.heat, self.runout_rows = {}, []
         self._summary()
         self.action_run()
+        if hint:
+            self._msg(hint)
+
+    def _dead(self) -> set[str]:
+        return set(self.spot.board_cards) | {c for cs in self.spot.known_holes().values() for c in cs}
 
     # ---------------------------------------------------------------- analysis
     def action_run(self) -> None:
@@ -408,6 +394,8 @@ class AnalysisScreen(Screen):
         self._msg("Working it out…")
         self._tok += 1
         self._analyze(self.spot, self._tok)
+        if len(self.spot.board_cards) in (3, 4):
+            self._runouts(self.spot, self._tok)
 
     @work(thread=True, exclusive=True, group="analysis")
     def _analyze(self, spot: Spot, tok: int) -> None:
@@ -418,14 +406,58 @@ class AnalysisScreen(Screen):
             return
         self.app.call_from_thread(self._done, a, tok)
 
+    @work(thread=True, exclusive=True, group="runouts")
+    def _runouts(self, spot: Spot, tok: int) -> None:
+        try:
+            rows = runouts(spot, None, samples=1000)
+        except Exception:                      # e.g. the betting isn't finished: no next-card picture
+            return
+        self.app.call_from_thread(self._runouts_done, rows, tok)
+
+    def _runouts_done(self, rows: list[RunoutRow], tok: int) -> None:
+        if tok == self._tok:
+            self.runout_rows = rows
+            self._draw()
+
     def _done(self, a: Analysis, tok: int) -> None:
         if tok != self._tok:
             return
         self.analysis = a
         if self.sel not in a.profiles and self.sel not in a.equity.players:
             self.sel = a.hero
-        self._msg("")
+        self._msg(self.hint)
         self._draw()
+
+    def _heat(self) -> dict[str, dict[str, float]]:
+        a = self.analysis
+        if not self.runout_rows or a is None:
+            return {}
+        return heat_grid(self.runout_rows, {p: e.equity for p, e in a.equity.players.items()})
+
+    def _grids(self, a: Analysis) -> list[tuple[str, GridView]]:
+        """The pictures the grid can show for the selected player."""
+        out: list[tuple[str, GridView]] = []
+        pr = a.profiles.get(self.sel)
+        if a.strategy is not None and a.strategy.grid is not None and self.sel == a.strategy.actor:
+            out.append(("what the solver plays",
+                        strategy_view(f"{a.strategy.actor}: what the solver plays", a.strategy.grid)))
+        elif a.strategy is None and pr is not None and pr.classes and len(pr.classes) > 1 and self.sel in self.spot.positions:
+            need = None
+            to_call = self.spot.to_call(self.sel)
+            if to_call:
+                need = to_call / (self.spot.pot_now + to_call)
+            hg = heuristic_grid(self.spot, self.sel, pr.class_equity, need)
+            if hg is not None:
+                out.append(("rule of thumb", strategy_view(f"{self.sel}: rule of thumb, not a solver result", hg,
+                                                          "fold / call / raise judged from chance to win and price")))
+        if pr is not None and any(e >= 0 for e in pr.class_equity):
+            out.append(("chance to win", equity_view(f"{self.sel}: chance to win by hand", pr.class_equity,
+                                                      f"against the other player(s), average {pr.mean_equity * 100:.0f}%")))
+        try:
+            out.append(("range", range_view(f"{self.sel}: range", holdings(self.spot)[self.sel])))
+        except (SpotError, KeyError):
+            pass
+        return out
 
     def _draw(self) -> None:
         a = self.analysis
@@ -434,49 +466,293 @@ class AnalysisScreen(Screen):
         if not self.sel:
             self.sel = a.hero
         self._summary()
-        self.query_one("#an-res", Static).update(render_analysis(a, self.sel))
-        mode = self.MODES[self.mode]
-        view: GridView | None = None
-        pr = a.profiles.get(self.sel)
-        if mode == "strategy" and a.strategy is not None:
-            view = strategy_view(f"{a.strategy.actor}: what the solver plays", a.strategy.grid)
-        elif mode == "equity" and pr is not None and any(e >= 0 for e in pr.class_equity):
-            view = equity_view(f"{self.sel}: chance to win by hand", pr.class_equity,
-                               f"against the other player(s), average {pr.mean_equity * 100:.0f}%")
-        else:
-            try:
-                view = range_view(f"{self.sel}: range", holdings(self.spot)[self.sel])
-            except (SpotError, KeyError):
-                view = None
+        self.query_one("#an-res", Static).update(render_analysis(a, self.sel, self._heat(), self._dead()))
+        grids = self._grids(a)
         t = Text()
-        if view is not None:
+        if grids:
+            self.mode %= len(grids)
             t.append("Grid  ", style=th.DIM)
-            for i, m in enumerate(("what the solver plays", "chance to win", "range")):
-                t.append(m, style=f"bold {th.ACCENT}" if i == self.mode else th.DIM)
-                t.append("   " if i < 2 else "", style=th.DIM)
+            for i, (name, _) in enumerate(grids):
+                t.append(name, style=f"bold {th.ACCENT}" if i == self.mode else th.DIM)
+                t.append("   " if i < len(grids) - 1 else "", style=th.DIM)
             t.append("\n\n")
-            t.append_text(render_grid(view))
+            t.append_text(render_grid(grids[self.mode][1]))
         self.query_one("#an-grid", Static).update(t)
 
     def action_grid_mode(self) -> None:
-        self.mode = (self.mode + 1) % len(self.MODES)
+        self.mode += 1
         self._draw()
 
     def action_player(self, d: int) -> None:
         pos = self.spot.positions
         if pos:
             self.sel = pos[(pos.index(self.sel) + d) % len(pos)] if self.sel in pos else pos[0]
+            rows = self._rows()
+            self.row = rows.index(f"p:{self.sel}") if f"p:{self.sel}" in rows else self.row
             self._draw()
 
-    # ---------------------------------------------------------------- input line
+    def action_row(self, d: int) -> None:
+        rows = self._rows()
+        self.row = (self.row + d) % len(rows)
+        if rows[self.row].startswith("p:"):
+            self.sel = rows[self.row][2:]
+        self._draw() if self.analysis else self._summary()
+
+    def action_scroll(self, d: int) -> None:
+        box = self.query_one("#an-right", VerticalScroll)
+        box.scroll_to(y=max(0, box.scroll_y + d * (box.size.height - 2)), animate=False)
+
+    # ---------------------------------------------------------------- change things (Enter on a row)
+    def _apply(self, spot: Spot, hint: str = "") -> None:
+        """Take an edited spot if it is valid, else say why not and keep the current one."""
+        probs = spot.problems()
+        if probs:
+            self._msg("; ".join(probs), bad=True)
+            return
+        self.hint = ""
+        self.set_spot(spot, hint)
+
+    def action_edit_row(self) -> None:
+        if self.query_one("#an-input", Input).display:
+            return
+        r = self._rows()[self.row]
+        if r == "board":
+            self._board_menu()
+        elif r == "pot":
+            self.action_edit("pot")
+        elif r == "act":
+            self._action_menu()
+        else:
+            self._player_menu(r[2:])
+
+    def _modified(self) -> Spot:
+        return Spot.from_dict(self.spot.to_dict())
+
+    # board ------------------------------------------------------------
+    def _board_menu(self) -> None:
+        n = len(self.spot.board_cards)
+        opts = {0: [("flop", "Pick the flop"), ("random", "Deal a random flop")],
+                3: [("turn", "Add the turn card"), ("flop", "Change the flop"), ("none", "Back to before the flop")],
+                4: [("river", "Add the river card"), ("flop", "Change the flop"), ("undo", "Take the turn card back")],
+                5: [("flop", "Change the flop"), ("undo", "Take the river card back")]}[n]
+
+        def chosen(c: str | None) -> None:
+            if c == "flop":
+                self._pick_cards("Flop", 3, self._dead() - set(self.spot.board_cards), self._set_flop)
+            elif c == "random":
+                self._set_flop([random_flop(self._dead())[i:i + 2] for i in (0, 2, 4)])
+            elif c in ("turn", "river"):
+                self.action_next_card()
+            elif c == "none":
+                s = self._modified()
+                s.board, s.history = "", []
+                self._apply(s)
+            elif c == "undo":
+                s = self._modified()
+                s.board, s.history = s.board[:-2], []
+                self._apply(s)
+        self.app.push_screen(ChoiceScreen("Board", opts, "what do you want to do?"), chosen)
+
+    def _set_flop(self, cards: list[str]) -> None:
+        s = self._modified()
+        s.board, s.history = "".join(cards), []
+        self._apply(s)
+
+    def _pick_cards(self, title: str, count: int, dead: set[str], done: Any, **kw: Any) -> None:
+        def got(cards: list[str] | None) -> None:
+            if cards:
+                done(cards)
+        self.app.push_screen(CardPicker(title, count, dead, **kw), got)
+
+    def action_next_card(self) -> None:
+        if len(self.spot.board_cards) not in (3, 4):
+            self._msg("Next card needs a flop or turn on the board.", bad=True)
+            return
+        try:
+            self.spot.next_street("2s" if "2s" not in self._dead() else "3s")  # is the betting finished?
+        except SpotError as e:
+            if "already in use" not in str(e):
+                self._msg(str(e), bad=True)
+                return
+        heat = self._heat()
+        name = "Turn" if len(self.spot.board_cards) == 3 else "River"
+
+        def got(cards: list[str]) -> None:
+            try:
+                self._apply(self.spot.next_street(cards[0]))
+            except SpotError as e:
+                self._msg(str(e), bad=True)
+        eq = {r.card: r.equity for r in self.runout_rows}
+        self._pick_cards(name, 1, self._dead(), got, heat=heat, who=self.sel, equity=eq,
+                         hint="shaded by what each card does to the players" if heat else "pick the card")
+
+    # players ----------------------------------------------------------
+    def _player_menu(self, pos: str) -> None:
+        p = self.spot.player(pos)
+        opts = [("cards", f"Cards  {p.hole}" if p.hole else "Give this player cards"),
+                ("range", "Range: pick a preset or paint it")]
+        if p.hole:
+            opts.append(("hide", "Hide the cards (use a range instead)"))
+        opts.append(("stack", f"Stack  {fmt_bb(p.stack)} bb"))
+        if pos != self.spot.hero_pos:
+            opts.append(("hero", "Make this player you"))
+
+        def chosen(c: str | None) -> None:
+            if c == "cards":
+                self._pick_cards(f"{pos}'s cards", 2, self._dead() - set(p.hole_cards()),
+                                 lambda cs: self._set_hole(pos, cs))
+            elif c == "range":
+                self._range_menu(pos)
+            elif c == "hide":
+                s = self._modified()
+                s.player(pos).hole = ""
+                self._apply(s)
+            elif c == "stack":
+                self.edit_pos = pos
+                self.action_edit("stack")
+            elif c == "hero":
+                s = self._modified()
+                s.hero = pos
+                self._apply(s)
+        self.app.push_screen(ChoiceScreen(pos, opts, "you point, you pick"), chosen)
+
+    def _set_hole(self, pos: str, cards: list[str]) -> None:
+        s = self._modified()
+        pl = s.player(pos)
+        pl.hole = norm_combo(cards[0] + cards[1])
+        self._apply(s)
+
+    def _range_menu(self, pos: str) -> None:
+        p = self.spot.player(pos)
+        opts = [(f"chart:{line}", f"{label}  (from the chart)") for label, line in range_presets(self.spot, pos)]
+        opts += [("paint", "Paint it on the grid"), ("any", "Any two cards")]
+        if p.hole:
+            opts.append(("class", f"Hands like this ({hand_class(p.hole)})"))
+
+        def chosen(c: str | None) -> None:
+            if not c:
+                return
+            s = self._modified()
+            pl = s.player(pos)
+            if c == "paint":
+                try:
+                    start = self.spot.player_range(pos) or holdings(Spot.from_dict({**self.spot.to_dict(), "board": ""}))[pos]
+                except SpotError:
+                    start = {}
+                if p.hole:
+                    from tinyfelt.ranges.range import parse
+                    start = parse(hand_class(p.hole))
+
+                def painted(text: str | None) -> None:
+                    if text:
+                        s2 = self._modified()
+                        s2.player(pos).range, s2.player(pos).hole = text, ""
+                        self._apply(s2)
+                    else:
+                        self._msg("Nothing was painted, so the range is unchanged.")
+                self.app.push_screen(RangePainter(pos, start), painted)
+                return
+            pl.hole = ""
+            pl.range = "" if c == "any" else hand_class(p.hole) if c == "class" else c
+            self._apply(s)
+        self.app.push_screen(ChoiceScreen(f"{pos}'s range", opts, "what hands could they have?"), chosen)
+
+    # betting ----------------------------------------------------------
+    def _action_menu(self) -> None:
+        if not self.spot.board_cards:
+            self._msg("Betting is only set up from the flop on.", bad=True)
+            return
+        try:
+            outs = action_options(self.spot)
+        except SpotError as e:
+            self._msg(str(e), bad=True)
+            return
+        opts = [(str(i), label) for i, (label, _) in enumerate(outs)]
+        if self.spot.history:
+            opts += [("undo", "Take the last action back"), ("clear", "Start the street again")]
+        if not opts:
+            self._msg("The betting is done. Press n for the next card.")
+            return
+
+        def chosen(c: str | None) -> None:
+            s = self._modified()
+            if c == "undo":
+                s.history.pop()
+            elif c == "clear":
+                s.history = []
+            elif c:
+                s.history.append(outs[int(c)][1])
+            else:
+                return
+            self._apply(s)
+        self.app.push_screen(ChoiceScreen("Betting so far", opts, "what happens next?"), chosen)
+
+    # ---------------------------------------------------------------- new spot, step by step
+    def action_wizard(self) -> None:
+        opts = [("custom", "Choose the table size and seats")] + \
+               [(f"{i}", f"{line_label(l)}  (pot {p:g} bb)") for i, (l, p, _) in enumerate(LINES)]
+
+        def start(c: str | None) -> None:
+            if not c:
+                return
+            if c == "custom":
+                sizes = [(str(n), "heads-up" if n == 2 else f"{n} players") for n in range(2, 7)]
+                self.app.push_screen(ChoiceScreen("Table size", sizes, "who is in the hand?", start=4),
+                                     lambda n: self._wizard_hero(default_positions(int(n)), "") if n else None)
+            else:
+                line, pot, stack = LINES[int(c)]
+                base = spot_from_line(line, pot, stack)
+                self._wizard_hero(base.positions, line, (pot, stack))
+        self.app.push_screen(ChoiceScreen("New spot", opts, "start from a common situation"), start)
+
+    def _wizard_hero(self, positions: list[str], line: str, pot_stack: tuple[float, float] | None = None) -> None:
+        opts = [(p, p) for p in positions]
+
+        def hero(p: str | None) -> None:
+            if not p:
+                return
+
+            def build(hole: str, board: str) -> None:
+                if pot_stack:
+                    s = spot_from_line(line, pot_stack[0], pot_stack[1], p, board)
+                    if hole:
+                        pl = s.player(p)
+                        pl.hole, pl.range = hole, ""
+                else:
+                    s = new_spot(positions, p, board, hole)
+                self._wizard_board(s)
+            self.app.push_screen(CardPicker("Your cards", 2, set(), hint="pick your 2 cards (Esc: use a range)"),
+                                 lambda cs: build(norm_combo(cs[0] + cs[1]) if cs else "", ""))
+        self.app.push_screen(ChoiceScreen("You are", opts, "which seat is yours?", start=len(opts) - 1), hero)
+
+    def _wizard_board(self, s: Spot) -> None:
+        def got(cards: list[str]) -> None:
+            s.board = "".join(cards)
+            self._apply(s, "Spot ready. Enter on any row changes it; n deals the next card.")
+        if s.board:
+            self._apply(s)
+            return
+        dead = set(c for cs in s.known_holes().values() for c in cs)
+
+        def flop(cards: list[str] | None) -> None:
+            if cards:
+                got(cards)
+            else:
+                self._apply(s, "Before the flop. Enter on Board picks a flop.")
+        self.app.push_screen(CardPicker("The flop", 3, dead, hint="pick 3 cards (Esc: stay before the flop)"), flop)
+
+    # ---------------------------------------------------------------- input line (numbers, text, what-if, save)
     def action_edit(self, mode: str) -> None:
         self.input_mode = mode
         inp = self.query_one("#an-input", Input)
         inp.display = True
-        inp.placeholder = {"spot": "the spot, as text (see the CLI docs): enter applies, esc cancels",
+        inp.placeholder = {"spot": "the whole spot as text (to copy or share): enter applies, esc cancels",
                            "whatif": "change something: board=Ks7d2c3h  or  sizes=bet=33%  or  range:BB=22+",
-                           "save": "a name to save this spot under"}[mode]
-        inp.value = self.spot.to_text() if mode == "spot" else self.spot.name if mode == "save" else ""
+                           "save": "a name to save this spot under",
+                           "pot": "the pot in big blinds, like 12 (enter applies, esc cancels)",
+                           "stack": f"{self.edit_pos}'s stack in big blinds, like 80 (enter applies, esc cancels)"}[mode]
+        inp.value = {"spot": self.spot.to_text(), "save": self.spot.name, "pot": fmt_bb(self.spot.pot),
+                     "stack": fmt_bb(self.spot.player(self.edit_pos).stack) if mode == "stack" else ""}.get(mode, "")
         inp.focus()
 
     def on_input_submitted(self, ev: Input.Submitted) -> None:
@@ -484,7 +760,15 @@ class AnalysisScreen(Screen):
         self._close_input()
         try:
             if self.input_mode == "spot":
-                self.set_spot(Spot.parse_text(text).validate())
+                self._apply(Spot.parse_text(text))
+            elif self.input_mode == "pot" and text:
+                s = self._modified()
+                s.pot = parse_bb(text)
+                self._apply(s)
+            elif self.input_mode == "stack" and text:
+                s = self._modified()
+                s.player(self.edit_pos).stack = parse_bb(text)
+                self._apply(s)
             elif self.input_mode == "save" and text:
                 self.spot.name = text
                 self._store().save_spot(text, self.spot.to_dict())
@@ -531,49 +815,11 @@ class AnalysisScreen(Screen):
         else:
             self.app.pop_screen()
 
-    def action_line(self) -> None:
-        def picked(line: str | None) -> None:
-            if not line:
-                return
-            _, pot, stack = next(x for x in LINES if x[0] == line)
-            from tinyfelt.analysis.spot import parse_line
-            ps = []
-            for pos in dict.fromkeys(p for p, _ in parse_line(line)):
-                ps.append(f"{pos} chart:{line} @{stack}")
-            rng = random.Random()
-            deck = [r + s for r in "23456789TJQKA" for s in "shdc"]
-            board = "".join(rng.sample(deck, 3))
-            text = f"{board} pot {pot} hero {parse_line(line)[-1][0]} | " + " | ".join(ps)
-            try:
-                self.set_spot(Spot.parse_text(text).validate())
-            except SpotError as e:
-                self._msg(str(e), bad=True)
-        self.app.push_screen(LinePicker(), picked)
-
     def action_library(self) -> None:
         def loaded(sp: Spot | None) -> None:
             if sp is not None:
-                self.set_spot(sp)
+                self._apply(sp)
         self.app.push_screen(LibraryScreen(self._store()), loaded)
-
-    def action_next_card(self) -> None:
-        if len(self.spot.board_cards) not in (3, 4):
-            self._msg("Next card needs a flop or turn on the board.", bad=True)
-            return
-        try:
-            self.spot.next_street("2s" if "2s" not in self.spot.board_cards else "3s")  # validates the betting state
-        except SpotError as e:
-            if "already in use" not in str(e):
-                self._msg(str(e), bad=True)
-                return
-
-        def picked(card: str | None) -> None:
-            if card:
-                try:
-                    self.set_spot(self.spot.next_street(card))
-                except SpotError as e:
-                    self._msg(str(e), bad=True)
-        self.app.push_screen(RunoutScreen(self.spot, self.client), picked)
 
     def action_play(self) -> None:
         play_spot(self.app, self.spot)
@@ -630,4 +876,5 @@ def open_from_replay(app: Any, hist: dict[str, Any], idx: int, hero: int) -> Non
     except SpotError as e:
         app.notify(str(e), severity="warning")
         return
-    app.push_screen(AnalysisScreen(sp))
+    app.push_screen(AnalysisScreen(sp, "From the replay: your cards are known, the others are the ranges tracked from their betting. "
+                                       "Enter on a row changes it."))

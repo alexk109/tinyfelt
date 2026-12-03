@@ -244,8 +244,8 @@ class ReplayScreen(Screen):
         Binding("1", "street_n(1)", show=False), Binding("2", "street_n(2)", show=False),
         Binding("3", "street_n(3)", show=False), Binding("4", "street_n(4)", show=False),
         Binding("home", "goto(0)", "Start", show=False), Binding("end", "goto(-1)", "End", show=False),
-        Binding("v", "review", "review hand"), Binding("n", "note", "note"), Binding("e", "export", "export"),
-        Binding("a", "analyze", "analyze", show=False), Binding("o", "peek", "show all cards", show=False),
+        Binding("v", "review", "review hand"), Binding("n", "note", "note"), Binding("e", "export", "export", show=False),
+        Binding("a", "analyze", "analyze"), Binding("o", "peek", "show all cards", show=False),
         Binding("escape", "app.pop_screen", "back"),
         Binding("q", "app.pop_screen", "back", show=False),
     ]

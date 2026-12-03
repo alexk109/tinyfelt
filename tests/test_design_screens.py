@@ -35,7 +35,8 @@ async def _until(pilot, pred, n=100, dt=0.05) -> bool:
 
 @pytest.mark.parametrize("style", STYLE_PARAMS)
 def test_analysis_screens_in_every_style(style):
-    from tinyfelt.tui.analysis import AnalysisScreen, LibraryScreen, LinePicker, RunoutScreen
+    from tinyfelt.tui.analysis import AnalysisScreen, LibraryScreen
+    from tinyfelt.tui.pickers import CardPicker, ChoiceScreen
 
     async def run():
         app = _app(style, menu=True)
@@ -54,12 +55,12 @@ def test_analysis_screens_in_every_style(style):
             await pilot.press("e")
             await pilot.press("escape")
             await pilot.press("n")
-            assert await _until(pilot, lambda: isinstance(app.screen, RunoutScreen))
+            assert await _until(pilot, lambda: isinstance(app.screen, CardPicker))
             await pilot.pause(0.4)
             app.set_look("ledger")
             await pilot.press("escape")
-            await pilot.press("c")
-            assert await _until(pilot, lambda: isinstance(app.screen, LinePicker))
+            await pilot.press("t")
+            assert await _until(pilot, lambda: isinstance(app.screen, ChoiceScreen))
             app.set_look(style)
             await pilot.press("escape")
             await pilot.press("l")

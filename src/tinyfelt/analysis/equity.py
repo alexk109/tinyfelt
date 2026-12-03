@@ -274,6 +274,7 @@ class RangeProfile:
     class_equity: list[float] = field(default_factory=list)   # 169 floats (-1 = absent), grid order (row 0 = ace)
     mean_equity: float = 0.0
     approx: bool = False
+    buckets: dict[str, float] = field(default_factory=dict)   # made / draw / air share (postflop only)
 
 
 def combo_equities(combos: list[str], board: list[str], opps: list[Range], samples: int = 300) -> dict[str, float]:
@@ -319,6 +320,7 @@ def range_profile(spot: Spot, pos: str, samples: int = 300, max_combos: int = 40
     classes: dict[str, list[float]] = {}
     draws: dict[str, list[float]] = {}
     bins = [0.0] * 10
+    buckets = {"made": 0.0, "draw": 0.0, "air": 0.0}
     cls_sum = [0.0] * 169
     cls_w = [0.0] * 169
     tw = 0.0
@@ -335,6 +337,8 @@ def range_profile(spot: Spot, pos: str, samples: int = 300, max_combos: int = 40
                 t[0] += w
                 t[1] += w * e
         bins[min(9, int(e * 10))] += w
+        if len(board) >= 3:
+            buckets["air" if made in ("ace high", "high card") and not draw else "draw" if made in ("ace high", "high card") else "made"] += w
         i, j = 12 - _RV[c[0]], 12 - _RV[c[2]]
         idx = i * 13 + j if (i == j or c[1] == c[3]) else j * 13 + i
         cls_sum[idx] += w * e
@@ -347,4 +351,5 @@ def range_profile(spot: Spot, pos: str, samples: int = 300, max_combos: int = 40
     def fin(t: dict[str, list[float]]) -> dict[str, dict[str, float]]:
         return {k: {"share": v[0] / tw, "equity": v[1] / v[0]} for k, v in sorted(t.items(), key=lambda kv: -kv[1][0])}
     return RangeProfile(pos, sum(mine.values()), fin(classes), fin(draws), [b / tw for b in bins],
-                        [cls_sum[i] / cls_w[i] if cls_w[i] else -1.0 for i in range(169)], me / tw, approx)
+                        [cls_sum[i] / cls_w[i] if cls_w[i] else -1.0 for i in range(169)], me / tw, approx,
+                        {k: v / tw for k, v in buckets.items()} if len(board) >= 3 else {})
