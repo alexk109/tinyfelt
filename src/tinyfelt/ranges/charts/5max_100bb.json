@@ -1,12 +1,12 @@
 {
  "vs_open": {
   "BB_vs_BTN": {
-   "3bet": "88+,ATs+,A5s-A2s,KJs+,JTs,ATo+,KQo,A9s:0.5,KTs:0.5",
-   "call": "77-22,A8s-A6s,K9s-K2s,Q9s-Q2s,J9s-J7s,T7s+,94s+,84s+,74s+,63s+,53s+,43s,A9o-A2o,KTo-K8o,QTo-Q9o,J9o+,T8o+,98o,87o,K7o:0.5,Q8o:0.5,J8o:0.5,97o:0.5"
+   "3bet": "JJ+,ATs+,A5s-A2s,KJs+,QJs,AJo+,TT:0.8,99:0.5,76s:0.5,65s:0.5,KQo:0.5,A9s:0.4,KTs-K9s:0.4,54s:0.4,ATo:0.4,K8s:0.3,Q9s:0.3,J9s:0.3,T9s:0.3,88:0.2,JsTs:0.05",
+   "call": "77-22,A8s-A6s,K7s-K2s,QTs,Q8s-Q3s,J8s-J4s,T8s-T4s,94s+,84s+,75s-74s,64s-63s,53s-52s,43s,A9o-A2o,KJo-K7o,Q9o+,J9o+,T8o+,97o+,86o+,76o,65o,54o,88:0.8,K8s:0.7,Q9s:0.7,J9s:0.7,T9s:0.7,A9s:0.6,KTs-K9s:0.6,54s:0.6,ATo:0.6,99:0.5,76s:0.5,65s:0.5,KQo:0.5,K6o:0.5,Q8o:0.5,J8o-J7o:0.5,T7o:0.5,75o:0.5,K5o:0.4,Q7o:0.4,96o:0.4,64o:0.4,T6o:0.3,85o:0.3,53o:0.3,TT:0.2,JcTc,JdTd,JhTh,JsTs:0.95"
   },
   "BB_vs_SB": {
-   "3bet": "99+,ATs+,A5s-A2s,KJs+,ATo+,KQo,A9s:0.5,KTs:0.5",
-   "call": "88-22,A8s-A6s,K9s-K2s,Q9s-Q2s,J9s-J7s,T7s+,94s+,84s+,74s+,63s+,53s+,43s,A9o-A2o,KTo-K8o,QTo-Q9o,J9o+,T8o+,98o,87o,K7o:0.5,Q8o:0.5,J8o:0.5,97o:0.5"
+   "3bet": "99+,ATs+,A5s-A2s,KJs+,QJs,AJo+,ATo:0.7,KQo:0.7,88:0.6,A9s:0.5,KTs:0.5,76s:0.5,65s:0.5,K9s:0.4,T9s:0.4,54s:0.4,77:0.3,Q9s:0.3,J9s:0.3,A9o:0.3,KJo:0.3,QJo:0.2,JsTs:0.77",
+   "call": "66-22,A8s-A6s,K8s-K2s,QTs,Q8s-Q2s,J8s-J4s,T8s-T5s,95s+,85s+,75s-74s,64s,53s,43s,32s,A8o-A2o,KTo-K5o,QTo-Q8o,J8o+,T8o+,97o+,87o,76o,QJo:0.8,77:0.7,Q9s:0.7,J9s:0.7,A9o:0.7,KJo:0.7,K9s:0.6,T9s:0.6,54s:0.6,65o:0.6,A9s:0.5,KTs:0.5,76s:0.5,65s:0.5,Q7o:0.5,88:0.4,J7o:0.4,T7o:0.4,54o:0.4,ATo:0.3,KQo:0.3,JcTc,JdTd,JhTh,JsTs:0.23,8c6h:0.832,8c6s,8d6c,8d6h,8d6s,8h6c,8h6d,8h6s,8s6c,8s6d,8s6h"
   }
  }
 }
