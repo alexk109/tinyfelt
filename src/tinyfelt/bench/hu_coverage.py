@@ -274,7 +274,7 @@ def summarize(recs: list[dict[str, Any]], hands: dict[str, int] | None = None) -
             per: dict[Any, float] = defaultdict(float)   # per-hand totals (hands without a graded decision count 0)
             for r in gr:
                 if r["mode"] == mode:
-                    per[r["hand"]] += r["loss_bb"]
+                    per[r.get("hand", id(r))] += r["loss_bb"]
             xs = list(per.values()) + [0.0] * max(0, h - len(per))
             if len(xs) > 1:
                 se = statistics.stdev(xs) / math.sqrt(len(xs))
@@ -282,7 +282,7 @@ def summarize(recs: list[dict[str, Any]], hands: dict[str, int] | None = None) -
         for dim in ("street", "pot", "depth", "act"):   # where the EV goes: bb lost per 100 hands (all modes)
             g2: dict[str, list[float]] = defaultdict(list)
             for r in gr:
-                g2[r[dim]].append(r["loss_bb"])
+                g2[r.get(dim, "?")].append(r["loss_bb"])
             nh = max(sum((hands or {}).values()), 1)
             out[f"loss_by_{dim}"] = {k: {"n": len(v), "per_dec": round(statistics.fmean(v), 3),
                                          "bb100": round(100 * sum(v) / nh, 2)} for k, v in sorted(g2.items())}
