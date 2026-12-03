@@ -1,7 +1,8 @@
 """`tinyfelt setup`: find or obtain solver-cli and record its path in the config.
 
-Order: (a) already configured/discoverable, (b) download from GitHub Releases with an authenticated `gh`
-(the repo is private), (c) build from source with cargo, (d) explain how to run without the solver."""
+Order: (a) already configured/discoverable, (b) download the prebuilt binary from GitHub Releases (plain
+HTTPS; `gh` as a fallback for a private fork), (c) build from source with cargo, (d) explain how to run
+without the solver."""
 from __future__ import annotations
 
 import argparse
@@ -19,7 +20,8 @@ from tinyfelt.config import config_path, home_dir, load_config, save_config_valu
 from tinyfelt.solver.locate import REPO_ROOT, bin_dir, find_binary
 
 REPO = "alexk109/tinyfelt"
-CLONE_URL = f"git@github.com:{REPO}.git"
+CLONE_URL = f"https://github.com/{REPO}.git"
+RELEASE_URL = f"https://github.com/{REPO}/releases/latest/download/"
 
 
 def release_target() -> str:
@@ -42,20 +44,40 @@ def _runs(path: Path) -> bool:
     return path.is_file()
 
 
+def _install(got: Path, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(got), str(dest))
+    if not osutil.is_windows():
+        dest.chmod(dest.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
 def try_download(dest: Path) -> tuple[bool, str]:
+    import urllib.request
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            got = Path(td) / asset_name()
+            with urllib.request.urlopen(RELEASE_URL + asset_name(), timeout=60) as r, open(got, "wb") as f:
+                shutil.copyfileobj(r, f)
+            if got.stat().st_size < 100_000:
+                raise OSError("download too small")
+            _install(got, dest)
+        return True, "downloaded " + asset_name()
+    except Exception as e:  # noqa: BLE001  (offline, or a private repo: try gh)
+        why = f"download failed ({e})"
+    return _download_gh(dest, why)
+
+
+def _download_gh(dest: Path, why: str) -> tuple[bool, str]:
     if not shutil.which("gh"):
-        return False, "gh (GitHub CLI) not installed"
+        return False, why
     if _run(["gh", "auth", "status"]).returncode != 0:
-        return False, "gh is not logged in (run `gh auth login`)"
+        return False, why + "; gh is not logged in"
     with tempfile.TemporaryDirectory() as td:
         r = _run(["gh", "release", "download", "--repo", REPO, "--pattern", asset_name(), "--dir", td])
         got = Path(td) / asset_name()
         if r.returncode != 0 or not got.is_file():
             return False, "no release asset " + asset_name() + (": " + r.stderr.strip()[:200] if r.stderr else "")
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(got), str(dest))
-    if not osutil.is_windows():
-        dest.chmod(dest.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        _install(got, dest)
     return True, "downloaded " + asset_name()
 
 
@@ -90,7 +112,7 @@ def try_build(dest: Path) -> tuple[bool, str]:
 NO_SOLVER_HELP = """\
 No solver binary available. tinyfelt still runs without it: bots use heuristics and review is
 equity-only (--no-solver, or solver = false in {cfg}). To enable the solver later, do one of:
-  - gh auth login   then   tinyfelt setup            (downloads the prebuilt binary)
+  - check your internet connection, then   tinyfelt setup   (downloads the prebuilt binary)
   - install Rust (https://rustup.rs) then  tinyfelt setup   (builds it from source)
   - put a solver-cli binary at {dest} or set solver_path in {cfg}
 """

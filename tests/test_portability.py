@@ -98,6 +98,7 @@ def test_setup_without_tools_explains(monkeypatch, tmp_path, capsys):
     monkeypatch.delenv("TINYFELT_SOLVER", raising=False)
     monkeypatch.setattr(setup_cmd, "find_binary", lambda p=None: tmp_path / "missing")
     monkeypatch.setattr(setup_cmd.shutil, "which", lambda n: None)
+    monkeypatch.setattr(setup_cmd, "RELEASE_URL", (tmp_path / "no-release").as_uri() + "/")  # no network in tests
     monkeypatch.setattr(setup_cmd.Path, "home", classmethod(lambda cls: tmp_path))  # no ~/.cargo here
     assert setup_cmd.main([]) == 1
     assert "without it" in capsys.readouterr().out
