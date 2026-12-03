@@ -40,6 +40,30 @@ class Bot:
     def decide(self, ctx: DecisionContext) -> tuple[Action, dict[str, Any]]:
         if ctx.street == "preflop":
             return self.pre.decide(ctx)
+        if self.profile.trk_chart and ctx.engine is not None:
+            return self._decide_alt_tracker(ctx)
+        return self._decide_post(ctx)
+
+    def _decide_alt_tracker(self, ctx: DecisionContext) -> tuple[Action, dict[str, Any]]:
+        """Experiment hook: decide with a private range tracker built on another chart."""
+        from dataclasses import replace
+
+        from .range_tracker import RangeTracker
+        eng = ctx.engine
+        trs = self.__dict__.setdefault("_alt_trs", {})
+        if len(trs) > 8:
+            trs.clear()
+        tr = trs.setdefault(id(eng), RangeTracker(eng.positions, self.profile.trk_chart))
+        tr.sync(eng)
+        ctx = replace(ctx, opp_ranges={s: tr.range_for(s) for s in ctx.opponents})
+        saved = eng.range_tracker
+        eng.range_tracker = tr
+        try:
+            return self._decide_post(ctx)
+        finally:
+            eng.range_tracker = saved
+
+    def _decide_post(self, ctx: DecisionContext) -> tuple[Action, dict[str, Any]]:
         if self.postflop_hu is not None and len(ctx.opponents) == 1:
             try:
                 res = self.postflop_hu.decide(ctx)
