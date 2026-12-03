@@ -36,7 +36,35 @@ def tbp_ranges() -> tuple[Range, Range]:
     return {c: w for c, w in r3.items() if w > 0}, {c: w for c, w in ip.items() if w > 0}
 
 
-SPOTS = {F.SPOT: (srp_ranges, SRP_POT_CHIPS, SRP_EFF), F.SPOT_3BP: (tbp_ranges, TBP_POT_CHIPS, TBP_EFF)}
+def fbp_ranges() -> tuple[Range, Range]:
+    """(oop = BB 3-bet range that calls the 4-bet, ip = BTN 4-betting range)."""
+    r3 = preflop_range("BB", "vs_open", opener="BTN", action="3bet", chart=HU_CHART)
+    r4 = preflop_range("BTN", "vs_3bet", threebettor="BB", action="4bet", chart=HU_CHART)
+    cl = preflop_range("BB", "vs_4bet", opener="BTN", threebettor="BB", action="call", chart=HU_CHART)
+    oop = {c: w * min(1.0, cl.get(c, 0.0)) for c, w in r3.items()}
+    return {c: w for c, w in oop.items() if w > 0}, {c: w for c, w in r4.items() if w > 0}
+
+
+def limp_ranges() -> tuple[Range, Range]:
+    """(oop = BB checking back, ip = BTN limping): approximated as the complement of each side's raising range
+    (no published limp charts in the repo), so wide and weak-heavy; capped to the strongest combos by the solver cap."""
+    import itertools
+
+    from tinyfelt.ranges.range import RANKS, SUITS, norm_combo
+    deck = [r + u for r in RANKS for u in SUITS]
+    all_c = [norm_combo(a + b) for a, b in itertools.combinations(deck, 2)]
+    btn = preflop_range("BTN", "open", chart=HU_CHART)
+    r3 = preflop_range("BB", "vs_open", opener="BTN", action="3bet", chart=HU_CHART)
+    ip = {c: 1 - min(1.0, btn.get(c, 0.0)) for c in all_c}
+    oop = {c: 1 - min(1.0, r3.get(c, 0.0)) for c in all_c}
+    return {c: w for c, w in oop.items() if w > 0}, {c: w for c, w in ip.items() if w > 0}
+
+
+SPOTS = {F.SPOT: (srp_ranges, SRP_POT_CHIPS, SRP_EFF), F.SPOT_3BP: (tbp_ranges, TBP_POT_CHIPS, TBP_EFF),
+         F.SPOT_SRP50: (srp_ranges, *F.SPOT_BASE[F.SPOT_SRP50]), F.SPOT_SRP25: (srp_ranges, *F.SPOT_BASE[F.SPOT_SRP25]),
+         F.SPOT_3BP40: (tbp_ranges, *F.SPOT_BASE[F.SPOT_3BP40]), F.SPOT_4BP: (fbp_ranges, *F.SPOT_BASE[F.SPOT_4BP]),
+         F.SPOT_LIMP: (limp_ranges, *F.SPOT_BASE[F.SPOT_LIMP])}
+DEFAULT_SPOTS = f"{F.SPOT},{F.SPOT_3BP}"   # the extra families are opt-in: --spots limp_hu,4bp_hu,srp_50,srp_25,3bp_40
 
 
 def presolve_request(board: str, cap: int = F.PRESOLVE_CAP, iters: int = F.PRESOLVE_ITERS,
@@ -72,7 +100,7 @@ def presolve(flops: list[str], client: SolverClient, store: F.FlopStore, timeout
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="tinyfelt presolve", description=__doc__)
     ap.add_argument("--count", type=int, default=100, help="number of flops per spot, stratified (0 = all 1755)")
-    ap.add_argument("--spots", default=",".join(SPOTS), help="comma list of: " + ", ".join(SPOTS))
+    ap.add_argument("--spots", default=DEFAULT_SPOTS, help="comma list of: " + ", ".join(SPOTS))
     ap.add_argument("--cache-dir", default="<default>", help="default: <tinyfelt home>/solver_cache")
     ap.add_argument("--solver-path", default=None)
     ap.add_argument("--timeout", type=float, default=300.0)

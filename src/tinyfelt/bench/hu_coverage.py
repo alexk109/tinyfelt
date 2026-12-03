@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import random
 import statistics
@@ -108,7 +109,8 @@ def play_hand(bot: Any, opps: list[Any], seed: int, n: int, x_seat: int, stack: 
                 r = {"street": eng.street, "pot": pot_type(nr), "depth": depth_bucket(stack / BB),
                      "mode": "hu" if n == 2 else "6max", "tier": tier, "ms": dt * 1000, "status": status,
                      "detail": detail, "off": off_tree_frac(info), "facing": ctx.to_call > 0,
-                     "miss": (info or {}).get("flop_miss"), "pot_chips": eng.pot, "stack": stack}
+                     "miss": (info or {}).get("flop_miss"), "pot_chips": eng.pot, "stack": stack,
+                     "hand": seed, "act": action.kind}
                 if grader is not None and status == "solved":
                     g = grader.grade(eng, seat, action, info)
                     if g is not None:
@@ -269,6 +271,21 @@ def summarize(recs: list[dict[str, Any]], hands: dict[str, int] | None = None) -
         out["graded_pct"] = pct(len(gr), len([r for r in recs if r["status"] == "solved"]))
         for mode, h in (hands or {}).items():   # EV given away per 100 hands dealt (graded decisions only)
             out[f"loss_bb100_{mode}"] = round(100 * sum(r["loss_bb"] for r in gr if r["mode"] == mode) / max(h, 1), 2)
+            per: dict[Any, float] = defaultdict(float)   # per-hand totals (hands without a graded decision count 0)
+            for r in gr:
+                if r["mode"] == mode:
+                    per[r.get("hand", id(r))] += r["loss_bb"]
+            xs = list(per.values()) + [0.0] * max(0, h - len(per))
+            if len(xs) > 1:
+                se = statistics.stdev(xs) / math.sqrt(len(xs))
+                out[f"loss_bb100_{mode}_ci95"] = round(196 * se, 2)
+        for dim in ("street", "pot", "depth", "act"):   # where the EV goes: bb lost per 100 hands (all modes)
+            g2: dict[str, list[float]] = defaultdict(list)
+            for r in gr:
+                g2[r.get(dim, "?")].append(r["loss_bb"])
+            nh = max(sum((hands or {}).values()), 1)
+            out[f"loss_by_{dim}"] = {k: {"n": len(v), "per_dec": round(statistics.fmean(v), 3),
+                                         "bb100": round(100 * sum(v) / nh, 2)} for k, v in sorted(g2.items())}
     return out
 
 
@@ -287,6 +304,9 @@ def format_summary(tier: str, s: dict[str, Any], hands: int) -> str:
         L.append(f"   graded vs fine reference: {s['graded_n']} decisions ({s['graded_pct']}% of solved), mean loss "
                  f"{s['loss_bb_per_dec']} bb/decision; " + ", ".join(
                      f"{k[8:]} {v} bb/100 hands" for k, v in s.items() if k.startswith("loss_bb100_")))
+        for dim in ("street", "pot", "depth", "act"):
+            L.append(f"   loss by {dim} (n, bb/dec, bb/100 hands): " + "  ".join(
+                f"{k} ({v['n']}, {v['per_dec']}, {v['bb100']})" for k, v in s[f"loss_by_{dim}"].items()))
     return "\n".join(L)
 
 
