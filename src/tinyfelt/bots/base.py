@@ -40,7 +40,7 @@ class Profile:
         return asdict(self)
 
 
-NOMINAL = {"pfr": 0.18, "vpip": 0.24, "threebet": 0.08}
+NOMINAL = {"pfr": 0.18, "vpip": 0.24, "threebet": 0.10}
 
 
 @dataclass
