@@ -31,9 +31,9 @@ def _mul(prior: Range, act: Range, fallback: Range) -> Range:
 
 
 class RangeTracker:
-    def __init__(self, positions: list[str]) -> None:
+    def __init__(self, positions: list[str], chart: str | None = None) -> None:
         self.positions = positions
-        self._chart_name = chart_for(len(positions)) if len(positions) > 2 else "6max_100bb"  # HU keeps 6-max here (as before)
+        self._chart_name = chart or chart_for(len(positions))  # HU uses the heads-up chart the bots actually play
         self.ranges: dict[int, Range] = {s: _ALL for s in range(len(positions))}
         self._done = {"preflop": 0, "flop": 0, "turn": 0, "river": 0}
         self._raises = 0

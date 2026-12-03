@@ -81,6 +81,11 @@ def _grade_chunk(task: tuple) -> tuple[list[dict[str, Any]], dict[str, int], flo
                 ok = eng.street in streets and (only is None or (hi, i) in only)
                 r = grader.grade(eng, seat, act, info) if ok else None
                 if r is not None:
+                    pf = eng.action_log["preflop"]
+                    r["pos"] = "BTN" if seat == 0 else "BB"
+                    r["pf_raises"] = sum(1 for a in pf if a.kind == "raise")
+                    r["pot_bb"] = round(eng.pot / BB, 1)
+                    r["opp"] = h.get("opp", "")
                     r["_hand"] = hi
                     r["_node"] = i
                     r["think"] = bool(info.get("overrode"))

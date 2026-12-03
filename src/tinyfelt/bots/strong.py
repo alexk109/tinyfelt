@@ -341,6 +341,8 @@ class StrongPostflop:
             mass *= 1.3
         if not agg and not ctx.in_position and street == "flop":
             mass *= 0.3
+        if street == "river":
+            mass *= p.river_bluff
         if plan.get("bluffed"):
             mass *= 1.5 if adv > 0.0 else 0.4  # barrel on good turn cards for our range
         cache: dict[str, Any] = {}
@@ -405,19 +407,20 @@ class StrongPostflop:
             thr -= 0.03
         # minimum-defense nudge: top (1/(1+s)) of our range by equity continues
         eqs = sorted(an["eqs"])
+        mdf_scale = p.mdf_scale + (p.river_mdf if street == "river" else 0.0)
         if n == 1 and eqs:
             mdf = 1.0 / (1.0 + s_f)
             q_idx = int((1 - mdf) * len(eqs))
             mdf_eq = eqs[min(q_idx, len(eqs) - 1)]
-            q_s = int((1 - min(1.0, mdf * p.mdf_scale)) * len(eqs))
+            q_s = int((1 - min(1.0, mdf * mdf_scale)) * len(eqs))
             mdf_eq_s = eqs[min(q_s, len(eqs) - 1)]
             info["mdf_eq"] = round(mdf_eq, 3)
             if eq_hu >= mdf_eq and eq_n >= thr - 0.05:
                 thr -= 0.03
-            if p.mdf_scale > 0 and ctx.street != "flop":
+            if mdf_scale > 0 and ctx.street != "flop":
                 rank = self._range_rank(ctx, outs)
                 info["rank"] = round(rank, 3)
-                if rank >= 1.0 - min(1.0, mdf * p.mdf_scale):
+                if rank >= 1.0 - min(1.0, mdf * mdf_scale):
                     thr = min(thr, eq_n - 1e-6)
                     info["mdf_defend"] = True
         if n >= 2 and p.mdf_scale > 0 and street != "flop":

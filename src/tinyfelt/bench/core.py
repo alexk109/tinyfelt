@@ -15,7 +15,8 @@ STACK = 10000
 
 KNOBS = {"real": "realize", "mdf": "mdf_scale", "bb": "bluff_boost", "sloppy": "sloppy", "noise": "noise",
          "fcall": "flop_call", "agg": "aggression", "cts": "call_threshold_shift",
-         "ftc": "fold_to_cbet", "vpip": "vpip_target", "tb": "threebet_target", "pfr": "pfr_target", "bf": "bluff_freq", "cbet": "cbet_freq", "vthr": "value_threshold_shift"}
+         "ftc": "fold_to_cbet", "vpip": "vpip_target", "tb": "threebet_target", "pfr": "pfr_target", "bf": "bluff_freq", "cbet": "cbet_freq", "vthr": "value_threshold_shift",
+         "rbf": "river_bluff", "rmdf": "river_mdf"}
 
 
 def level_profile(name: str) -> Profile:
@@ -27,7 +28,9 @@ def level_profile(name: str) -> Profile:
         p = get_difficulty(base)
         kw: dict = {}
         for t in toks:
-            if t.startswith("think"):
+            if t == "trk6":
+                kw["trk_chart"] = "6max_100bb"
+            elif t.startswith("think"):
                 m = re.fullmatch(r"think(\d*)(?:m([\d.]+))?(?:s([ftr]+))?(R?)", t)
                 if not m:
                     raise KeyError(f"bad think spec {t!r}")
