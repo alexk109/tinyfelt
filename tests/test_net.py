@@ -435,29 +435,13 @@ def test_pilot_remote_controller_drives_table_screen(tmp_path) -> None:
         assert [e["seat"] for e in h["events"] if e["type"] == "HoleCardsDealt"] == [0]
 
 
-def test_hint_and_ranges_use_only_visible_info() -> None:
+def test_no_coach_at_lan_tables() -> None:
+    """Live hints and opponent ranges are off at LAN tables (fair play); review stays available."""
     srv = make_server(mode="6max", seed=9)
     try:
         c = join(srv, "alice", host_secret=srv.host_secret, want_seat=2)
-        turns: list[dict] = []
-        hole: list[str] = []
-
-        def on(m: dict) -> None:
-            if m["type"] == "hand_started":
-                hole[:] = next(e["cards"] for e in m["events"] if e["type"] == "HoleCardsDealt")
-            if m["type"] == "turn":
-                turns.append({"hint": c.hint(0), "ranges": c.opp_ranges(0), "hole": list(hole)})
-                c.act(0, {"kind": "fold"} if m["legal"]["can_fold"] else {"kind": "check"})
-            if m["type"] == "hand_over":
-                c.next_hand()
-        c.subscribe(on)
-        c.start()
-        c.next_hand()
-        assert wait_for(lambda: len(turns) >= 3, 30)
-        for t in turns:
-            assert t["hint"] is not None
-            assert set(t["hole"]) == {t["hint"]["combo"][:2], t["hint"]["combo"][2:]}
-            assert "0" not in t["ranges"]  # opponents only
+        assert c.capabilities()["coach"] is False
+        assert not hasattr(c, "hint") and not hasattr(c, "opp_ranges")
         c.close()
     finally:
         srv.stop()

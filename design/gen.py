@@ -633,5 +633,5 @@ compare = """
 """
 
 doc = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Poker trainer — TUI design directions</title><style>%s\n%s</style></head><body><main><h1>Poker trainer: four TUI directions</h1><p class="lead">Each direction is a real character grid: 120×36 table, braille-dithered art, truecolor fg/bg per cell, block elements and box drawing only. Dither and retro are seasoning: the table stays quiet, and the art lives in card backs, the splash and small moments.</p>%s%s</main></body></html>' % (CSS, '\n'.join('.%s{%s}' % (v, ';'.join(filter(None, ['color:' + k[0], 'background:' + k[1], 'font-weight:700' if 'b' in k[2] else '', 'font-style:italic' if 'i' in k[2] else '']))) for k, v in CLS.items()), ''.join(parts), compare)
-open('/tmp/claude-1000/-home-alex4/fe91123c-cd65-4c32-ae7b-6bd96834dd56/scratchpad/design/index.html', 'w').write(doc)
+open(__import__('os').path.join(__import__('os').path.dirname(__file__), 'index.html'), 'w', encoding='utf-8').write(doc)
 print(len(doc), len(CLS))

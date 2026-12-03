@@ -269,7 +269,7 @@ class TableScreen(Screen):
         self.query_one("#hero", Static).update(t)
 
     def refresh_hint(self) -> None:
-        self.query_one("#hint", HintPanel).turn(self.ctl, HERO, self.app.hints_on and self.hero_turn)
+        self.query_one("#hint", HintPanel).turn(self.ctl, HERO, self.app.hints_on and self.hero_turn and self.app.coach)
 
     def _redraw(self, message: str = "") -> None:
         st = table_state(self.events, hero=HERO, to_act=HERO if self.hero_turn else None)
@@ -781,8 +781,18 @@ class PokerApp(App[None]):
             from tinyfelt.config import save_config_values
             save_config_values({key: val})
 
+    @property
+    def coach(self) -> bool:
+        """Live hints and opponent ranges; off at LAN tables (fair play: review still works)."""
+        return bool(self.controller.capabilities().get("coach", True))
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action in ("toggle_hints", "range_view") and isinstance(self.screen, TableScreen) and not self.coach:
+            return False
+        return True
+
     def action_toggle_hints(self) -> None:
-        if not isinstance(self.screen, TableScreen):
+        if not isinstance(self.screen, TableScreen) or not self.coach:
             return
         self.hints_on = not self.hints_on
         getattr(self.controller, "set_hints", lambda on: None)(self.hints_on)
@@ -792,7 +802,7 @@ class PokerApp(App[None]):
 
     def action_range_view(self) -> None:
         scr = self.screen
-        if isinstance(scr, TableScreen):
+        if isinstance(scr, TableScreen) and self.coach:
             g = getattr(self.controller, "game", None)       # bots only: people at LAN tables have no difficulty word
             styles = {s: p.profile.name for s, p in enumerate(g.seats) if p is not None and s != HERO} if g else {}
             self.push_screen(RangeScreen(live_loader(self.controller, scr.names, HERO, styles), "Opponent ranges"))

@@ -66,7 +66,6 @@ class RemoteController:
         cfg = load_config(create=False)
         self.solver_path = cfg.solver_path or None
         self._solver_ok = solver_available(self.solver_path)
-        self._client: Any = None
         self._subs: list[Callable[[Message], None]] = []
         self._ws: Any = None
         self._lock = threading.RLock()
@@ -92,7 +91,6 @@ class RemoteController:
         self._turn_id = 0
         self._histories: list[dict[str, Any]] = []
         self._saved_hand_nos: set[int] = set()
-        self._hints_on = False
 
     # ------------------------------------------------------------------ connection
     def connect(self) -> dict[str, Any]:
@@ -336,36 +334,13 @@ class RemoteController:
         """Table settings belong to the host; nothing to do."""
 
     def capabilities(self) -> dict[str, Any]:
-        return {"solver": self._solver_ok}
-
-    def set_hints(self, on: bool) -> None:
-        self._hints_on = on
+        return {"solver": self._solver_ok, "coach": False}  # no hints/ranges at LAN tables (fair play)
 
     def store(self) -> Any:
         return self._store
 
     def session_id(self) -> int | None:
         return self._db_session
-
-    def _solver_client(self) -> Any:
-        if self._client is None and self._solver_ok:
-            from tinyfelt.solver.client import SolverClient
-            self._client = SolverClient(binary=self.solver_path)
-        return self._client
-
-    def hint(self, seat: int, solver: bool = False) -> dict[str, Any] | None:
-        from tinyfelt.coach.hints import add_solver, compute_hint
-        h = self.current_history()
-        if h is None or seat != 0:
-            return None
-        try:
-            hint = compute_hint(h, 0)
-            client = self._solver_client() if solver else None
-            if hint is not None and client is not None:
-                add_solver(hint, h, 0, client)
-        except Exception:  # noqa: BLE001
-            return None
-        return None if hint is None else hint.to_dict()
 
     def hud(self) -> dict[str, dict[str, Any]]:
         from tinyfelt.stats.hud import seat_hud
@@ -374,16 +349,7 @@ class RemoteController:
         out = seat_hud(self._store, list(self._histories), names)
         return {str(s): {**v, "profile": None} for s, v in out.items()}
 
-    def opp_ranges(self, seat: int) -> dict[str, dict[str, float]]:
-        from tinyfelt.coach.rangeview import visible_ranges
-        h = self.current_history()
-        return {} if h is None else {str(s): r for s, r in visible_ranges(h, seat).items()}
 
-    def opp_range_info(self, seat: int) -> list[dict[str, Any]]:
-        from tinyfelt.coach.rangeview import live_opponents
-        h = self.current_history()
-        return [] if h is None else [{"seat": o.seat, "position": o.position, "acted": o.acted, "range": o.range}
-                                     for o in live_opponents(h, seat)]
 
     # ------------------------------------------------------------------ lobby / extras
     def sit(self, seat: int) -> None:
@@ -432,8 +398,6 @@ class RemoteController:
                 self._ws.close()
         except Exception:  # noqa: BLE001
             pass
-        if self._client is not None:
-            self._client.close()
         if self._store is not None and self._db_session is not None:
             try:
                 self._store.end_session(self._db_session)

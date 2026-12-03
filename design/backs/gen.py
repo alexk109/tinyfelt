@@ -1,5 +1,5 @@
 import json, os
-T=json.load(open('/home/alex4/projects/poker-proj/design/v2/theme_B.json'))
+T=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','v2','theme_B.json'),encoding='utf-8'))
 PAL={'.':T['bg'],'p':T['panel'],'r':T['raised'],'f':T['faint'],'a':T['accent'],'d':T['dim']}
 OUT=os.path.dirname(os.path.abspath(__file__))
 SIZES={'small':(3,2),'medium':(5,4),'large':(7,5),'showcase':(14,10),'splash':(24,16)}

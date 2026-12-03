@@ -85,4 +85,3 @@ for b in ['monogram','harlequin','checker']:
     H.append('</div>')
 H.append('</body></html>')
 open(f'{OUT}/preview.html','w').write('\n'.join(H))
-shutil.copy(f'{OUT}/preview.html','/mnt/c/Users/alex4/Downloads/poker-cardbacks.html')

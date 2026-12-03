@@ -92,7 +92,7 @@ class LocalController:
         self._subs.append(cb)
 
     def capabilities(self) -> dict[str, Any]:
-        return {"solver": self.solver_ok}
+        return {"solver": self.solver_ok, "coach": True}
 
     def settings(self) -> dict[str, Any]:
         s = self._pending or self._settings
