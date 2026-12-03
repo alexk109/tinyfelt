@@ -188,15 +188,21 @@ def cap_range(r: Range, n: int, must: list[str] | None = None, min_w: float = LI
 
 def flop_request(req: dict[str, Any], hero_range: Range, villain_range: Range, hero_is_oop: bool,
                  hole: str | None = None, cap: int = LIVE_CAP, iters: int = LIVE_ITERS,
-                 expl_pct: float = LIVE_EXPL_PCT) -> dict[str, Any]:
+                 expl_pct: float = LIVE_EXPL_PCT, time_limit_ms: int = 0, with_ev: bool = False) -> dict[str, Any]:
     """Reduced root-of-flop request with ``dump_nodes`` built from a spot request (ranges re-capped)."""
     h = cap_range(hero_range, cap, [hole] if hole else None)
     v = cap_range(villain_range, cap)
     oop, ip = (h, v) if hero_is_oop else (v, h)
+    from .sizes import extended
+    ext = extended(req.get("action_path") or [], req["pot"], req["eff_stack"], "flop", FLOP_SIZES["flop"])
     out = {"board": req["board"], "pot": req["pot"], "eff_stack": req["eff_stack"],
            "oop_range": serialize(oop), "ip_range": serialize(ip), "action_path": [],
-           "sizes": FLOP_SIZES, "max_iterations": iters, "target_exploitability_pct": expl_pct,
-           "dump_nodes": True, "dump_depth": DUMP_DEPTH}
+           "sizes": {**FLOP_SIZES, "flop": ext} if ext else FLOP_SIZES, "max_iterations": iters,
+           "target_exploitability_pct": expl_pct, "dump_nodes": True, "dump_depth": DUMP_DEPTH}
+    if with_ev:
+        out["dump_ev"] = True
+    if time_limit_ms:
+        out["time_limit_ms"] = time_limit_ms
     for k in ("rake_rate", "rake_cap"):
         if req.get(k):
             out[k] = req[k]
@@ -280,6 +286,28 @@ class FlopStore:
             if evict_lru(self.root, self.max_mb, include_library=self.evict_library):
                 self._mem.clear()
                 self._avail = None
+
+
+def nearest_combo(board: list[str], combo: str, hands: dict[str, Any]) -> str | None:
+    """The combo of a bundle row most like `combo` on `board` (both in the bundle's suits): same made-hand shape and
+    draw first, then closest ranks. Used by the library-only tier when the bundle's capped range lacks the hand."""
+    from tinyfelt.bots.texture import backdoor, draw_outs, pair_kind
+    from tinyfelt.ranges.range import RANKS as _R
+
+    def feat(c: str) -> tuple[str, int, bool, int, int, bool]:
+        h = [c[:2], c[2:]]
+        r = sorted((len(_R) - 1 - _R.index(x[0]) for x in h), reverse=True)
+        return pair_kind(h, board), draw_outs(h, board), backdoor(h, board), r[0], r[1], c[1] == c[3]
+
+    f0 = feat(combo)
+    best, bd = None, float("inf")
+    for c in hands:
+        f = feat(c)
+        d = (0 if f[0] == f0[0] else 100) + 3 * abs(f[1] - f0[1]) + (0 if f[2] == f0[2] else 4) \
+            + abs(f[3] - f0[3]) + abs(f[4] - f0[4]) + (0 if f[5] == f0[5] else 2)
+        if d < bd:
+            best, bd = c, d
+    return best
 
 
 # ------------------------------------------------------------------ bundle walking

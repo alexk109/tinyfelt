@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import subprocess
+import sys
 import time
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from pathlib import Path
@@ -181,6 +182,8 @@ def save(kind: str, config: dict, results: list[dict], elapsed: float, out_dir: 
 
 
 def main(argv: list[str] | None = None) -> None:
+    if argv is None:
+        argv = sys.argv[1:]
     if argv and argv[0] == "exploit":
         from .exploit import main as emain
         return emain(argv[1:])
@@ -190,6 +193,12 @@ def main(argv: list[str] | None = None) -> None:
     if argv and argv[0] == "bands":
         from .bands import main as bands_main
         return bands_main(argv[1:])
+    if argv and argv[0] == "hu-coverage":
+        from .hu_coverage import main as cmain
+        return cmain(argv[1:])
+    if argv and argv[0] == "hu-accuracy":
+        from .hu_accuracy import main as amain
+        return amain(argv[1:])
     ap = argparse.ArgumentParser(prog="tinyfelt bench", description="bot strength benchmark (duplicate poker)")
     ap.add_argument("mode", choices=["hu", "ring", "rr", "ladder"],
                     help="hu: --a vs --b; ring: --a vs 5x --b (6-max); rr: HU round-robin of --levels; "

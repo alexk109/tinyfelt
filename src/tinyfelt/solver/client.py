@@ -28,6 +28,8 @@ _KEY_FIELDS = ("board", "oop_range", "ip_range", "pot", "eff_stack", "sizes", "a
 
 def request_key(request: dict[str, Any]) -> str:
     canon = {k: request.get(k) for k in _KEY_FIELDS}
+    if request.get("dump_ev"):  # only when set, so keys of older cached solves stay valid
+        canon["dump_ev"] = True
     return hashlib.sha1(json.dumps(canon, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
