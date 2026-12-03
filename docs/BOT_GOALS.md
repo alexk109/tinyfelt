@@ -25,6 +25,18 @@ measures against it, and reports against it.
 
 pro: same metrics, allowed up to ~1.3x gto's numbers. Solver ON must never be worse than solver OFF.
 
+## Targets: heads-up pots = solver play (gto, pro)
+Every heads-up decision should be the solver's play or almost exactly it, at any table size where the pot is
+heads-up (HU mode, and 2-way pots at 3-6 handed).
+| metric | now | target |
+|---|---|---|
+| HU postflop decisions answered by a real solve (library, cache or live), solver ON | measure | >= 98% (flop, turn, river; SRP, 3-bet, 4-bet, limped pots; 20-150bb) |
+| graded EV loss of the solver-ON bot in HU postflop (vs a fine reference solve) | measure | <= 5 bb/100 |
+| fallbacks (timeout, off-tree size, missing range) | measure | each reason < 1%, all logged with a reason code |
+Waiting longer is acceptable for this: on the high tier a HU decision may take up to ~30 s when it has to
+solve live (presolved library / cache hits stay instant). Lower tiers trade accuracy for speed, and the user
+can always choose a faster setting (Settings -> Compute, `--perf`), which must say plainly what it trades.
+
 ## Targets: ladder ordering and realism (fish, rec, reg, pro)
 - Strict ordering, measured head-to-head and in 6-max ladder: fish < rec < reg < pro < gto, each adjacent pair
   separated by a significant margin (>= 2 x SE; aim >= 10 bb/100 between adjacent levels in 6-max).
@@ -46,7 +58,7 @@ pro: same metrics, allowed up to ~1.3x gto's numbers. Solver ON must never be wo
 ## Constraints (must hold for every kept change)
 - Thinking time is a resource, not a constraint to minimise: a bot may spend up to **5-10 s on a decision**
   (high tier) if that buys a large strength gain (search, rollouts, multiway solves, more solver iterations).
-  Per-decision budget by `--perf` tier: high <= 10 s, medium <= 3 s, low <= 1 s (p95), and a cheap path must
+  Per-decision budget by `--perf` tier: high <= 10 s (HU live solves up to ~30 s), medium <= 3 s, low <= 1 s (p95), and a cheap path must
   always exist for fish/rec and for the low tier. Report strength gained per second spent; prefer the
   cheaper option when the gain is within CI.
 - Benchmarks may use reduced budgets for throughput, but any claimed gain from extra thinking must be
