@@ -329,7 +329,8 @@ class Store:
         return json.loads(r["review_json"])
 
     def review_status(self, hero_only: bool = True, exclude_session: int | None = None) -> dict[str, list[int]]:
-        """Hand ids by review state: ``todo`` (no review), ``flop`` (reviewed without flop solves)."""
+        """Hand ids by review state: ``todo`` (no review), ``flop`` (flops not solved, ``:nf``, or solved with
+        the old full-tree review, ``:f``, whose flop solves mostly timed out)."""
         q = ("SELECT h.id, r.reviewer_version AS rv FROM hands h LEFT JOIN reviews r "
              "ON r.hand_id=h.id AND r.hero_seat=h.hero_seat WHERE h.hero_seat IS NOT NULL")
         args: tuple = ()
@@ -340,7 +341,7 @@ class Store:
         for r in self.conn.execute(q + " ORDER BY h.id DESC", args):
             if r["rv"] is None:
                 todo.append(r["id"])
-            elif r["rv"].endswith(":nf"):
+            elif r["rv"].endswith((":nf", ":f")):
                 flop.append(r["id"])
         return {"todo": todo, "flop": flop}
 

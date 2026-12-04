@@ -43,8 +43,7 @@ def test_roundtrip_and_columns():
     assert len(sess) == 1 and sess[0]["n_hands"] == 6 and sess[0]["ended_at"] and sess[0]["hero_seat"] == 0
     got = list(s.iter_hands(sess[0]["id"]))
     assert len(got) == 6
-    for a, b in zip(g.histories, got):
-        b.pop("db_id")
+    for a, b in zip(g.histories, got):   # live histories carry db_id too, like the store's readers add
         assert json.loads(json.dumps(a)) == b
     rows = s.hand_rows()
     assert all(r["hero_position"] and len(r["hero_cards"]) == 4 for r in rows)

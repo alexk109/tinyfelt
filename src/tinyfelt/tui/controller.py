@@ -293,9 +293,10 @@ class LocalController:
     def _hero_folded(self) -> bool:
         return any(e["type"] == "ActionTaken" and e["seat"] == HERO and e["kind"] == "fold" for e in self._events)
 
-    def _pause(self, factor: float) -> None:
-        """Bot pacing; none once the hero has folded (fast-forward to the result)."""
-        d = 0.0 if self._hero_folded() else self._settings.delay * factor
+    def _pause(self, factor: float, spent: float = 0.0) -> None:
+        """Bot pacing; none once the hero has folded (fast-forward to the result). ``spent``: seconds already
+        taken (a bot's own thinking counts towards its delay instead of adding to it)."""
+        d = 0.0 if self._hero_folded() else self._settings.delay * factor - spent
         if d > 0:
             time.sleep(d)
 
@@ -319,8 +320,9 @@ class LocalController:
                 break
             self._thinking = seat
             self._emit({"type": "thinking", "seat": seat})
-            self._pause(1.0)
+            t0 = time.monotonic()
             evs = event_dicts(bot_step(g))
+            self._pause(1.0, time.monotonic() - t0)   # solve time overlaps the pacing delay
             self._thinking = None
             self._emit({"type": "thinking", "seat": None})
             self._publish(evs)

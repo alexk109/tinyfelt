@@ -21,6 +21,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "pytest-xdist>=3.8.0",
 ]
 
 [tool.uv.build-backend]
@@ -29,5 +30,5 @@ module-root = "src"
 
 [tool.pytest.ini_options]
 markers = ["slow: slower integration tests (skipped by default; run with -m slow)"]
-addopts = "-m 'not slow'"
+addopts = "-m 'not slow' -n auto"   # pytest-xdist: all cores (-n 0 for a serial run / debugging)
 filterwarnings = ["ignore::DeprecationWarning:eval7.*"]

@@ -309,8 +309,10 @@ class ReplayScreen(Screen):
                         break
         self.query_one("#rp-review", Static).update(Text("not reviewed yet", style=th.DIM))
         self._draw()
-        # reuse an existing review (cached by the app)
-        cached = self.app.review_cache.get(id(self.hist)) if hasattr(self.app, "review_cache") else None
+        # reuse an existing review (cached by the app, or stored by an earlier review / the background reviewer)
+        cached = self.app.review_cache.get(self.review_key) if hasattr(self.app, "review_cache") else None
+        if cached is None:
+            cached = self._stored_review()
         if cached is not None:
             self.review = cached
             self._draw()
@@ -443,15 +445,37 @@ class ReplayScreen(Screen):
         self.query_one("#rp-review", Static).update(Text("⠶ reviewing… (solving flops can take a few seconds)", style=th.ACCENT))
         self._run_review()
 
+    @property
+    def review_key(self) -> tuple[Any, ...]:
+        """Stable per hand (``id(hist)`` is not: histories are rebuilt per call and ids get reused)."""
+        h = self.hist
+        return (h.get("db_id"), h.get("session_id"), h.get("hand_no"), h.get("seed"), self.hero)
+
+    def _stored_review(self) -> Any:
+        if self.store is None or self.hand_id is None:
+            return None
+        from tinyfelt.review.core import _hand_review_from_dict, review_version
+        try:
+            d = self.store.get_review(self.hand_id, review_version(True, reduced_flop=True), self.hero)
+            return None if d is None else _hand_review_from_dict(d)
+        except Exception:
+            return None
+
     @work(thread=True, exclusive=True, group="review")
     def _run_review(self) -> None:
         r = review_hand(self.hist, self.hero, self.app.review_client(), solve_flop=True,
                         reduced_flop=True)
+        if self.store is not None and self.hand_id is not None:   # progress/leaks and later opens reuse it
+            from tinyfelt.review.core import review_version
+            try:
+                self.store.save_review(self.hand_id, r.to_dict(), r.ev_loss_bb, review_version(True, True), self.hero)
+            except Exception:
+                pass
         worker = get_current_worker()
         if not worker.is_cancelled:
             self.app.call_from_thread(self._review_done, r)
 
     def _review_done(self, r: Any) -> None:
         self.review = r
-        self.app.review_cache[id(self.hist)] = r
+        self.app.review_cache[self.review_key] = r
         self._draw()

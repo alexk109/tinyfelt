@@ -329,6 +329,11 @@ def load_histories(path: str | Path) -> list[dict[str, Any]]:
 REVIEWER_VERSION = "1"
 
 
+def review_version(solve_flop: bool, reduced_flop: bool = False) -> str:
+    """Store tag of a hand review: ``:nf`` flops not solved, ``:f`` full flop tree, ``:rf`` reduced flop solve."""
+    return f"{REVIEWER_VERSION}:{('rf' if reduced_flop else 'f') if solve_flop else 'nf'}"
+
+
 def _hand_review_from_dict(d: dict[str, Any]) -> HandReview:
     return HandReview(d["hand_no"], d["seat"], [DecisionReview(**x) for x in d["decisions"]])
 
@@ -336,7 +341,8 @@ def _hand_review_from_dict(d: dict[str, Any]) -> HandReview:
 def review_session(source: str | Path | Iterable[dict[str, Any]] | None = None, hero_seat: int | None = None,
                    client: SolverClient | None = None, solve_flop: bool = True, timeout_s: float = 60,
                    progress: Callable[[int, int, float], None] | None = None,
-                   store: "Store | None" = None, session_id: int | None = None) -> SessionReview:
+                   store: "Store | None" = None, session_id: int | None = None,
+                   reduced_flop: bool = False) -> SessionReview:
     """Review hero decisions. With ``store`` (and optionally ``session_id``) hands come from the db when
     ``source`` is None, and per-hand reviews are cached/loaded there (keyed by reviewer version + solve_flop)."""
     if source is None:
@@ -344,7 +350,7 @@ def review_session(source: str | Path | Iterable[dict[str, Any]] | None = None, 
         hists = list(store.iter_hands(session_id))
     else:
         hists = load_histories(source) if isinstance(source, (str, Path)) else list(source)
-    ver = f"{REVIEWER_VERSION}:{'f' if solve_flop else 'nf'}"
+    ver = review_version(solve_flop, reduced_flop)
     from tinyfelt.stats.player_stats import compute_stats
     t0 = time.perf_counter()
     client = client or SolverClient(timeout_s=timeout_s)
@@ -361,7 +367,7 @@ def review_session(source: str | Path | Iterable[dict[str, Any]] | None = None, 
                 for d in r.decisions:
                     d.hand_index = i
             else:
-                r = review_hand(h, s, client, solve_flop, timeout_s, hand_index=i)
+                r = review_hand(h, s, client, solve_flop, timeout_s, hand_index=i, reduced_flop=reduced_flop)
                 if store is not None and hid:
                     store.save_review(hid, r.to_dict(), r.ev_loss_bb, ver, s)
             reviews.append(r)

@@ -1,7 +1,8 @@
 """Low-priority background review of stored hands (fills the review cache used by progress/leak reports).
 
 Pass 1: every hand without a cached review gets a turn/river-solver review (flop solves skipped, ``:nf`` version).
-Pass 2: ``:nf`` reviews are upgraded with flop solves, only when ``flop=True``.  Work is per hand so a stop request
+Pass 2: ``:nf`` reviews are upgraded with the reduced live flop solve (``:rf``), only when ``flop=True``; so are
+old ``:f`` reviews (full flop tree under a 20 s timeout: ~74% of their flop decisions had timed out).  Work is per hand so a stop request
 is honoured between hands; the thread (and detached process) run at nice 19 and never touch the play path.
 Run detached after a session: ``python -m tinyfelt.review.background`` (single instance via a lock file)."""
 from __future__ import annotations
@@ -14,10 +15,10 @@ from tinyfelt import osutil
 from tinyfelt.solver.client import SolverClient
 from tinyfelt.store import Store
 
-from .core import REVIEWER_VERSION, review_hand
+from .core import review_hand, review_version
 
-VER_NF = f"{REVIEWER_VERSION}:nf"
-VER_F = f"{REVIEWER_VERSION}:f"
+VER_NF = review_version(False)
+VER_F = review_version(True, reduced_flop=True)
 
 
 def enabled() -> bool:
@@ -39,7 +40,7 @@ def review_one(store: Store, hand_id: int, client: SolverClient | None, solve_fl
     hero = (h.get("human_seats") or [None])[0]
     if hero is None:
         return False
-    r = review_hand(h, hero, client, solve_flop=solve_flop, timeout_s=20)
+    r = review_hand(h, hero, client, solve_flop=solve_flop, timeout_s=20, reduced_flop=True)
     store.save_review(hand_id, r.to_dict(), r.ev_loss_bb, VER_F if solve_flop else VER_NF, hero)
     return True
 

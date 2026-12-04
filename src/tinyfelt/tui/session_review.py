@@ -64,8 +64,9 @@ class SessionReviewScreen(Screen):
         def progress(done: int, total: int, el: float) -> None:
             if not get_current_worker().is_cancelled:
                 self.app.call_from_thread(self.query_one(ProgressBar).update, progress=done)
+        store = getattr(getattr(self.app, "controller", None), "store", lambda: None)()
         res = review_session(list(self.hists), hero_seat=0, client=self.app.review_client(),
-                             solve_flop=False, progress=progress)
+                             solve_flop=True, reduced_flop=True, progress=progress, store=store)
         if not get_current_worker().is_cancelled:
             self.app.call_from_thread(self._done, res)
 

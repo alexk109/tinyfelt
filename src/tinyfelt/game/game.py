@@ -195,11 +195,15 @@ class Game:
                 self.db_session_id = self.store.start_session(
                     {"n_seats": self.n, "stack": self.start_stack, "bb": self.bb, "seed": self.seed,
                      "profiles": h["profiles"]}, human[0] if human else None, self.session_id)
-            self.store.save_hand(self.db_session_id, h)
+            db_id: int | None = self.store.save_hand(self.db_session_id, h)
+        else:
+            db_id = None
         if self.save_dir:
             self.save_dir.mkdir(parents=True, exist_ok=True)
             with open(self.save_dir / f"{self.session_id}.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps(h) + "\n")
+        if db_id is not None:   # after the exports: lets the UI load/save this hand's review in the store
+            h["db_id"] = db_id
 
     def close(self) -> None:
         """End the db session (if any). Safe to call twice."""

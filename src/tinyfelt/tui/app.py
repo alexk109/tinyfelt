@@ -641,7 +641,7 @@ class PokerApp(App[None]):
         self.controller = controller or LocalController(settings, seed, save_dir, use_solver)
         self.solver_ok = bool(self.controller.capabilities()["solver"])
         self._review_client: SolverClient | None = None
-        self.review_cache: dict[int, Any] = {}
+        self.review_cache: dict[tuple[Any, ...], Any] = {}   # ReplayScreen.review_key -> HandReview
         self.reviewer: Any = None
 
     def get_css_variables(self) -> dict[str, str]:
@@ -680,7 +680,9 @@ class PokerApp(App[None]):
         from tinyfelt.review.background import BackgroundReviewer, enabled
         if not enabled():
             return
-        client = self.review_client() if self.solver_ok else None
+        # its own client: its niced solver processes never hold a server the replay / training mode waits for
+        client = SolverClient(binary=getattr(self.controller, "solver_path", None), timeout_s=20) \
+            if self.solver_ok else None
         self.reviewer = BackgroundReviewer(store, client, flop=True,
                                            exclude_session=lambda: self.controller.session_id())
         self.reviewer.start()
@@ -798,6 +800,8 @@ class PokerApp(App[None]):
     def on_unmount(self) -> None:
         if self.reviewer is not None:
             self.reviewer.stop()
+            if self.reviewer.client is not None:
+                self.reviewer.client.close()
         self.controller.close()
         if self.reviewer is not None:
             from tinyfelt.review.background import spawn_detached
