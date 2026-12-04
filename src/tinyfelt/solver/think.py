@@ -70,14 +70,15 @@ class Prefetcher:
         if hero is not None and hero in live and eng.street in ("turn", "river") and self.hints_on():
             from tinyfelt.solver.spot import spot_with_meta
             sp = spot_with_meta(eng, hero)
-            if sp is not None:
-                self.client.prefetch(sp[0], tag=tag)
+            if sp is not None:   # on the client the hints solve with (the review client when there is one)
+                (self._review_client() or self.client).prefetch(sp[0], tag=tag)
                 self.started.append((eng.street, hero, "hint"))
 
     def _training(self, eng: HandEngine, live: tuple[int, ...]) -> None:
-        """Training mode, hero to act heads-up: start the solve the hand review will grade this decision with."""
+        """Training mode or hints, hero to act heads-up: start the solve the hand review will grade this decision
+        with (the hints panel shows the same solve's mix)."""
         hero = self.hero_seat
-        if hero is None or len(live) != 2 or eng.to_act != hero or not self.training_on():
+        if hero is None or len(live) != 2 or eng.to_act != hero or not (self.training_on() or self.hints_on()):
             return
         rc = self._review_client()
         if rc is None:

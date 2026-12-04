@@ -93,6 +93,7 @@ class LocalController:
         self._hints_on = False
         self._training_on = bool(getattr(settings, "training", False))
         self._review_client: SolverClient | None = None
+        self._hud_counts: Any = None   # stats.hud.AllTimeCounts: incremental all-time sidebar stats
         self._prefetch = None
         if self._client is not None and get_perf(settings.perf).name != "low":
             from tinyfelt.solver.think import Prefetcher  # think-time solving (tier low: off)
@@ -159,7 +160,8 @@ class LocalController:
         h = self._snapshot()
         if h is None or seat != HERO:
             return None
-        client = self._client or (SolverClient(binary=self.solver_path) if self.solver_ok else None)
+        # the review client: training mode / hints prefetch the hero's spots there while the hero thinks
+        client = self.review_client() or self._client
         try:
             hint = compute_hint(h, seat)
             if hint is not None and solver and client is not None:
@@ -172,7 +174,10 @@ class LocalController:
         """Per seat (hero included): name, all-time + session stats and the bot's profile (sidebar table, `w`)."""
         from tinyfelt.stats.hud import seat_hud
         g = self.game
-        out = seat_hud(g.store, list(g.histories), g.names, g.hidden)
+        if self._hud_counts is None:
+            from tinyfelt.stats.hud import AllTimeCounts
+            self._hud_counts = AllTimeCounts()
+        out = seat_hud(g.store, list(g.histories), g.names, g.hidden, self._hud_counts)
         pub = g.public_names
         return {str(s): {**v, "name": pub[s], "hidden": s in g.hidden,
                          "profile": g.seats[s].profile.to_dict() if g.seats[s] and s not in g.hidden else None}

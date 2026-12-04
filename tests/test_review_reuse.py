@@ -46,3 +46,21 @@ def test_replay_cache_key_is_stable_and_stored_review_is_reused():
     s.save_review(h["db_id"], r.to_dict(), r.ev_loss_bb, review_version(True, True), 0)
     got = rb._stored_review()
     assert got is not None and got.to_dict() == r.to_dict()
+
+
+def test_incremental_all_time_hud_matches_full_scan():
+    from tinyfelt.stats.hud import AllTimeCounts, seat_hud
+    s = Store.open(":memory:")
+    g = _play(s, 4)
+    cache = AllTimeCounts()
+    names = g.histories[-1]["config"]["names"]
+    for _ in range(3):
+        assert seat_hud(s, g.histories, names, set(), cache) == seat_hud(s, g.histories, names, set())
+        g.start_hand()
+        g.advance()
+        while not g.hand_over:
+            lg = g.engine.legal()
+            g.human_act(Action("check") if lg.can_check else Action("fold"))
+    assert cache.last_id == max(h["db_id"] for h in g.histories) - 1   # the last hand is not scanned yet
+    assert seat_hud(s, g.histories, names, set(), cache) == seat_hud(s, g.histories, names, set())
+    assert cache.last_id == max(h["db_id"] for h in g.histories)

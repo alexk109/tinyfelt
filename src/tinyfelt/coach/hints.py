@@ -15,7 +15,6 @@ from tinyfelt.engine.hand import HandEngine, replay
 from tinyfelt.ranges.equity import equity_vs_ranges
 from tinyfelt.ranges.range import Range, norm_combo
 from tinyfelt.solver.client import SolverClient
-from tinyfelt.solver.spot import spot_with_meta
 
 
 @dataclass
@@ -95,19 +94,25 @@ def compute_hint(history: dict[str, Any], hero: int, client: SolverClient | None
 
 
 def add_solver(h: Hint, history: dict[str, Any], hero: int, client: SolverClient) -> Hint:
-    """Attach the solver mix for hero's combo: solved on turn/river heads-up, cache-only on the flop."""
+    """Attach the solver mix for hero's combo, heads-up: turn/river from the full street solve, the flop from the
+    reduced live flop solve the hand review uses (same request: training mode / hints prefetch it while the
+    hero thinks, so it is usually ready)."""
     eng = replay(history)
     if eng.is_over or eng.to_act != hero:
         return h
-    sp = spot_with_meta(eng, hero)
-    if sp is None:
+    from tinyfelt.review.core import REDUCED_FLOP_LIMIT_S, review_spot
+    rs = review_spot(eng, hero, reduced_flop=True)
+    if rs is None:
         return h
-    req, _ = sp
-    out = client.peek(req)
+    sreq, req, _ = rs
+    out = client.peek(sreq)
     cached = out is not None
-    if out is None and eng.street in ("turn", "river"):
-        out = client.solve(req)
+    if out is None:
+        out = client.solve(sreq, timeout=REDUCED_FLOP_LIMIT_S + 5.0 if sreq is not req else None)
         cached = client.last_cached
+    if out is not None and sreq is not req:   # flop: the dumped tree, walked to hero's node
+        from tinyfelt.solver import flop as F
+        out = F.walk(out, req["action_path"])
     if out is None:
         return h
     hands = out.get("hands", {})
@@ -116,7 +121,7 @@ def add_solver(h: Hint, history: dict[str, Any], hero: int, client: SolverClient
     if row is None:
         return h
     probs = [max(0.0, float(p)) for p in row["strategy"]]
-    h.solver = SolverMix(list(out["actions"]), probs, row.get("ev"), cached, out.get("exploitability_pct"))
+    h.solver = SolverMix(list(out["actions"]), probs, row.get("ev"), cached, out.get("exploitability_pct"))   # flop node: no expl
     best = max(range(len(probs)), key=probs.__getitem__)
     h.suggested, h.approximate, h.source = out["actions"][best], False, "solver"
     return h

@@ -219,9 +219,14 @@ class Store:
                 [(hid, *r) for r in _decision_rows(h)])
         return hid
 
-    def iter_hands(self, session_id: int | None = None, since: float | None = None) -> Iterator[dict[str, Any]]:
-        """Yield history dicts (with ``db_id`` added) in chronological order."""
+    def iter_hands(self, session_id: int | None = None, since: float | None = None,
+                   after_id: int | None = None) -> Iterator[dict[str, Any]]:
+        """Yield history dicts (with ``db_id`` added) in chronological order. ``after_id``: only hands stored
+        after that one (ids only grow), for incremental scans."""
         q, args = "SELECT id, history_json, history_version FROM hands WHERE 1=1", []
+        if after_id is not None:
+            q += " AND id>?"
+            args.append(after_id)
         if session_id is not None:
             q += " AND session_id=?"
             args.append(session_id)

@@ -162,3 +162,24 @@ def test_training_prefetches_exactly_what_the_review_solves(tmp_path):
         if checked >= 6:
             break
     assert checked >= 6
+
+
+def test_flop_hint_uses_the_reviews_reduced_flop_solve_and_hints_prefetch_it(tmp_path):
+    from tinyfelt.coach.hints import add_solver, compute_hint
+    from tinyfelt.review.core import review_request
+    from tinyfelt.solver.client import solve_key
+    from tinyfelt.solver.think import Prefetcher
+    eng = _six_max_hu_flop()
+    hero = eng.to_act
+    rc = PrefetchRecorder(tmp_path)
+    rc.peek = lambda req: None   # type: ignore[attr-defined]
+    pf = Prefetcher(PrefetchRecorder(tmp_path), lambda: {}, hero_seat=hero, hints_on=lambda: True,
+                    review_client=lambda: rc)   # type: ignore[arg-type]
+    pf.on_step(eng)
+    want = solve_key(review_request(eng, hero, reduced_flop=True))   # type: ignore[arg-type]
+    assert [solve_key(r) for r in rc.prefetched] == [want]            # hints on: the flop solve starts now
+    hist = eng.history()
+    h = compute_hint(hist, hero)
+    assert h is not None
+    add_solver(h, hist, hero, rc)   # type: ignore[arg-type]
+    assert [solve_key(r) for r in rc.requests] == [want]              # the hint asks for the very same solve
