@@ -86,7 +86,7 @@ class ProgressScreen(Screen):
 
     def compose(self) -> ComposeResult:
         yield Static(id="pg-title", classes="title")
-        with VerticalScroll(id="pg-body"):
+        with VerticalScroll(id="pg-body", can_focus=False):   # never focused: it would swallow ↑↓
             yield Static(id="pg-summary")
             yield Static(id="pg-leaks")
             yield Static(id="pg-terms")

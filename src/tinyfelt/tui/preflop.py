@@ -185,6 +185,7 @@ class PreflopScreen(Screen):
         Binding("t", "cycle_range", "period", show=False), Binding("m", "mode", "tables", show=False),
         Binding("1", "range('1')", show=False), Binding("2", "range('2')", show=False),
         Binding("3", "range('3')", show=False),
+        Binding("pageup", "page(-1)", show=False), Binding("pagedown", "page(1)", show=False),
     ]
 
     def __init__(self, store: Any, mode_i: int = 0, range_key: str = "3", **kw: Any) -> None:
@@ -199,7 +200,7 @@ class PreflopScreen(Screen):
 
     def compose(self) -> ComposeResult:
         yield Static(id="pf-title", classes="title")
-        with VerticalScroll(id="pf-body"):
+        with VerticalScroll(id="pf-body", can_focus=False):   # never focused: it would swallow ↑↓ (situation)
             yield Static(id="pf-main")
         yield Footer()
 
@@ -345,6 +346,10 @@ class PreflopScreen(Screen):
             self.tab_i = (self.tab_i + d) % len(self.report.tabs())
             self.sit_i = 0
             self._draw()
+
+    def action_page(self, d: int) -> None:
+        body = self.query_one("#pf-body", VerticalScroll)
+        (body.scroll_page_down if d > 0 else body.scroll_page_up)()
 
     def action_sit(self, d: int) -> None:
         _, sits = self._current()

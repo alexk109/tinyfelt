@@ -43,7 +43,7 @@ class ReviewQueueScreen(Screen):
 
     def compose(self) -> ComposeResult:
         yield Static(Text("To review", style=f"bold {th.ACCENT}"), classes="title")
-        with VerticalScroll():
+        with VerticalScroll(can_focus=False):   # never focused: it would swallow ↑↓
             yield Static(id="rq-body")
         yield Footer()
 

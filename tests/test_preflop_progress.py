@@ -182,3 +182,42 @@ def _open_page_empty():
 @pytest.mark.parametrize("style", ["ukiyo", "ledger", "minimal", "random"])
 def test_preflop_page_every_style(style):
     _open_page(style, _store(), size=(110, 60))
+
+
+def test_up_down_switch_situation_not_scroll():
+    """↑↓ change the situation (the scroll box must not take focus and swallow them)."""
+    from tinyfelt.tui.preflop import PreflopScreen
+    s = Store.open(":memory:")
+    sid = s.start_session(hero_seat=3)
+    folds = [_act(i, "fold") for i in range(3)]
+    hands = [_hist(6, 3, h, [*folds, _act(3, "raise", 100, 250)], no=k) for k, h in enumerate(["AsKd", "QhQc"])]
+    hands += [_hist(6, 3, h, [_act(0, "raise", 100, 250), _act(1, "fold", 250), _act(2, "fold", 250),
+                              _act(3, "call", 250)], no=10 + k) for k, h in enumerate(["JsTs", "9h9c"])]
+    for i, h in enumerate(hands):
+        s.save_hand(sid, h, started_at=1_000_000.0 + i)
+
+    async def run():
+        app = _app()
+        async with app.run_test(size=(150, 24)) as pilot:      # page taller than the window: it can scroll
+            await pilot.pause(0.2)
+            app.push_screen(PreflopScreen(s))
+            for _ in range(60):
+                if isinstance(app.screen, PreflopScreen) and app.screen.report is not None:
+                    break
+                await pilot.pause(0.05)
+            sc = app.screen
+            assert isinstance(sc, PreflopScreen)
+            key, sits = sc._current()
+            assert key is not None and key[1] == "BTN" and len(sits) == 2
+            await pilot.press("down")
+            await pilot.pause(0.1)
+            assert sc.sit_i == 1
+            await pilot.press("up")
+            await pilot.pause(0.1)
+            assert sc.sit_i == 0
+            body = sc.query_one("#pf-body")
+            assert body.max_scroll_y > 0
+            await pilot.press("pagedown")
+            await pilot.pause(0.2)
+            assert body.scroll_y > 0                          # PgDn still scrolls the page
+    asyncio.run(run())
