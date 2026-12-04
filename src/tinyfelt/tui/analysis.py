@@ -31,7 +31,7 @@ from tinyfelt.ranges.range import norm_combo
 from . import theme as th
 from .pickers import CardPicker, ChoiceScreen, RangePainter, delta_bg
 from .range_view import GridView, action_colors, blend, contrast, range_view, render_grid, strategy_view
-from .render import SUIT_SYM, cards_plain
+from .render import SUIT_SYM, action_words, cards_plain
 from .ui import STREETS, glossary, keys_line
 
 DEFAULT_SPOT = "Ks7d2c pot 5.5 hero BTN | BTN AhQh chart:BTN-open @97.5 | BB chart:BTN-open,BB-call @97.5"
@@ -110,25 +110,130 @@ def render_heat(heat: dict[str, dict[str, float]], who: str, dead: set[str]) -> 
             else:
                 t.append("    ", style=f"on {th.GHOST}" if card in dead else "")
         t.append("\n")
-    t.append("shaded by what the card does to " + who + ":  ", style=th.DIM)
+    t.append("  key  ", style=th.FAINT)
     t.append(" hurts ", style=f"{th.TEXT} on {delta_bg(-0.2)}")
     t.append(" same ", style=f"{th.TEXT} on {th.BG}")
     t.append(" helps ", style=f"{th.TEXT} on {delta_bg(0.2)}")
     return t
 
 
+NOTE_WORDS = [  # engine notes -> plain words (prefix match)
+    ("solver not run", "No solver on this screen (it is off in Settings or not installed): the advice is a rule of "
+                       "thumb from the chance to win."),
+    ("solver skipped", "The solver was skipped: the advice is a rule of thumb from the chance to win."),
+    ("solver unavailable", "The solver couldn't answer this spot: the advice is a rule of thumb from the chance to win."),
+    ("preflop spots are not solved", "Before the flop the solver isn't used: only the chance to win is shown."),
+    ("solver strategy needs a heads-up", "The solver only works with two players left: the advice is a rule of thumb."),
+    ("betting is closed", "Betting on this street is finished: press n to deal the next card."),
+    ("multiway", "With three or more players only a rough rule of thumb is available."),
+    ("strategy shown is for", ""),            # said in the summary already
+    ("no stack or pot", "Nobody has chips left to bet: nothing to decide."),
+]
+
+
+def plain_note(n: str) -> str:
+    for k, v in NOTE_WORDS:
+        if n.startswith(k):
+            return v
+    return n
+
+
+def _verdict_word(e: float, fair: float) -> str:
+    if e >= fair + 0.25:
+        return "well ahead"
+    if e >= fair + 0.06:
+        return "ahead"
+    if e > fair - 0.06:
+        return "about even"
+    if e > fair - 0.25:
+        return "behind"
+    return "well behind"
+
+
+def summary(a: Analysis, spot: Spot) -> Text:
+    """'In short': the page's numbers as a few plain sentences, written for the hero."""
+    t = Text()
+    hero = a.hero
+    eq = a.equity.players
+    others = [p for p in eq if p != hero]
+    p = spot.player(hero)
+    t.append(f"  You are {hero}", style=th.TEXT)
+    if p.hole:
+        t.append(" with ", style=th.TEXT)
+        t.append_text(cards_plain(p.hole_cards()))
+        pr = a.profiles.get(hero)
+        if pr is not None and pr.classes and spot.board_cards:
+            t.append(f": {next(iter(pr.classes))}", style=th.TEXT)
+            if pr.draws:
+                t.append(f" + {next(iter(pr.draws))}", style=th.TEXT)
+    t.append(".\n", style=th.TEXT)
+    if hero in eq and others:
+        e = eq[hero].equity
+        fair = 1 / (len(others) + 1)
+        vs = f"{others[0]}'s likely hands" if len(others) == 1 else f"the other {len(others)} players' likely hands"
+        t.append(f"  Against {vs} you win about {e * 100:.0f}% of the time: ", style=th.TEXT)
+        w = _verdict_word(e, fair)
+        t.append(w, style=f"bold {th.GOOD if 'ahead' in w else th.BAD if 'behind' in w else th.TEXT}")
+        t.append(".\n", style=th.TEXT)
+    for o in others:
+        b = a.profiles.get(o).buckets if a.profiles.get(o) else None
+        if b:
+            t.append(f"  {o} has a pair or better {b['made'] * 100:.0f}% of the time, a draw {b['draw'] * 100:.0f}%, "
+                     f"nothing {b['air'] * 100:.0f}%.\n", style=th.TEXT)
+    if a.to_act is None:
+        t.append("  Betting on this street is over: press n to deal the next card.\n", style=th.TEXT)
+    elif a.to_act == hero:
+        t.append("  It's your turn.", style=f"bold {th.TEXT}")
+        if a.to_call and a.required_equity is not None and hero in eq:
+            e, need = eq[hero].equity, a.required_equity
+            t.append(f" Calling costs {fmt_bb(a.to_call)} bb into a {fmt_bb(a.pot_now)} bb pot, so you need to win "
+                     f"{need * 100:.0f}% to break even; you win {e * 100:.0f}%", style=th.TEXT)
+            t.append(" (enough)" if e >= need else " (not enough, before future streets)",
+                     style=th.GOOD if e >= need else th.BAD)
+            t.append(".", style=th.TEXT)
+        t.append("\n")
+    else:
+        t.append(f"  It's {a.to_act}'s turn, not yours. Enter on 'So far' sets what they do.\n", style=th.TEXT)
+    s = a.strategy
+    if s is not None and s.hand is not None:
+        h = s.hand
+        i = h.actions.index(h.best)
+        t.append("  Solver: ", style=f"bold {th.ACCENT}")
+        t.append(f"with this hand {s.actor} should {action_words(h.best)} ({h.mix[i] * 100:.0f}% of the time)", style=th.TEXT)
+        worst = max(range(len(h.loss)), key=lambda j: h.loss[j]) if h.loss else None
+        if worst is not None and h.loss[worst] >= 5:
+            t.append(f"; {action_words(h.actions[worst])} would cost {h.loss[worst] / 100:.2f} bb", style=th.TEXT)
+        t.append(".\n", style=th.TEXT)
+    elif s is not None:
+        t.append(f"  The solver chart below is how {s.actor} plays all of their possible hands here.\n", style=th.TEXT)
+    elif a.suggestion:
+        play, _, why = a.suggestion.partition(": ")
+        t.append("  Rule of thumb for you: ", style=f"bold {th.ACCENT}")
+        t.append(play, style=f"bold {th.TEXT}")
+        t.append((f" ({why})" if why else "") + ".\n", style=th.TEXT)
+    return t
+
+
 def render_analysis(a: Analysis, sel: str, heat: dict[str, dict[str, float]] | None = None,
                     dead: set[str] | None = None) -> Text:
-    """The right-hand panel: chance to win, what each range is made of, the play and its value, next cards, terms."""
+    """The right-hand panel: a plain summary first, then the numbers behind it, each with a line saying what it is."""
+    spot = Spot.from_dict(a.spot)
     t = Text()
-    to_act = a.to_act or "nobody"
     t.append(STREETS.get(a.street, a.street.capitalize()), style=f"bold {th.ACCENT}")
-    t.append(f"   you are {a.hero} · {to_act} to act · pot {fmt_bb(a.pot_now)} bb", style=th.TEXT)
-    if a.to_call:
-        t.append(f"\ncall {fmt_bb(a.to_call)} bb: needs {a.required_equity * 100:.0f}% to break even", style=th.DIM)
+    t.append(f"   pot {fmt_bb(a.pot_now)} bb", style=th.TEXT)
     t.append("\n\n")
+    _head(t, "In short")
+    t.append_text(summary(a, spot))
+    t.append("\n")
+
+    def cap(text: str) -> None:
+        t.append(f"  {text}\n", style=th.FAINT)
+
     eq = a.equity
-    _head(t, "Chance to win", f"{'every board' if eq.exact else 'sampled'} · {eq.samples:,} {'boards' if eq.exact else 'samples'}")
+    _head(t, "Chance to win", "if the hands were shown down now" if a.street == "river"
+          else "if all the remaining cards were dealt out now")
+    cap("❯ marks the player picked on the left (tab switches)" + ("" if eq.exact else
+        f"; estimated from {eq.samples:,} random deals"))
     for p, e in eq.players.items():
         t.append("❯ " if p == sel else "  ", style=th.ACCENT)
         t.append(f"{p:<4}", style=f"bold {th.ACCENT}" if p == sel else th.TEXT)
@@ -138,55 +243,68 @@ def render_analysis(a: Analysis, sel: str, heat: dict[str, dict[str, float]] | N
     prof = {p: pr for p, pr in a.profiles.items() if pr.buckets}
     if prof:
         t.append("\n")
-        _head(t, "What the hands are", "made hand · draw · nothing")
+        _head(t, "How strong the hands are", "share of each player's possible hands")
+        t.append("  key  ", style=th.FAINT)
+        t.append("█ pair or better ", style=th.GOOD)
+        t.append("█ draw ", style=th.ACCENT)
+        t.append("█ nothing yet\n", style=th.FAINT)
         for p, pr in prof.items():
             b = pr.buckets
             t.append("❯ " if p == sel else "  ", style=th.ACCENT)
             t.append(f"{p:<4}", style=f"bold {th.ACCENT}" if p == sel else th.TEXT)
             t.append_text(stacked([(b["made"], th.GOOD), (b["draw"], th.ACCENT), (b["air"], th.FAINT)]))
-            t.append(f" {b['made'] * 100:3.0f}% {b['draw'] * 100:3.0f}% {b['air'] * 100:3.0f}%\n", style=th.TEXT)
+            t.append(f"  pair+ {b['made'] * 100:.0f}%  draw {b['draw'] * 100:.0f}%  nothing {b['air'] * 100:.0f}%\n",
+                     style=th.TEXT)
     pr = a.profiles.get(sel)
-    if pr is not None and pr.classes:
+    if pr is not None and pr.classes and len(pr.classes) + len(pr.draws) > 1:
         t.append("\n")
-        _head(t, f"{sel}'s hands", f"share of range · chance to win · average {pr.mean_equity * 100:.0f}%"
-                                    + ("  (sampled)" if pr.approx else ""))
+        _head(t, f"{sel}'s possible hands, by type")
+        t.append(f"  {'':<16}{'how often':>9}  {'wins':>5}\n", style=th.FAINT)
         for k, v in list(pr.classes.items())[:6]:
-            t.append(f"  {k:<14}{v['share'] * 100:4.0f}%  {v['equity'] * 100:3.0f}%\n", style=th.TEXT)
+            t.append(f"  {k:<16}{v['share'] * 100:8.0f}%  {v['equity'] * 100:4.0f}%\n", style=th.TEXT)
         for k, v in list(pr.draws.items())[:3]:
-            t.append(f"  {k:<14}{v['share'] * 100:4.0f}%  {v['equity'] * 100:3.0f}%\n", style=th.ACCENT)
+            t.append(f"  {k:<16}{v['share'] * 100:8.0f}%  {v['equity'] * 100:4.0f}%\n", style=th.ACCENT)
+        cap(f"on average {sel} wins {pr.mean_equity * 100:.0f}%" + ("  (estimated)" if pr.approx else ""))
     s = a.strategy
     if s is not None:
         best = max(s.ev) if s.ev else 0.0
         t.append("\n")
-        _head(t, f"What the solver plays ({s.actor})", f"{s.exploitability_pct:.1f}% from perfect{', saved' if s.cached else ''}")
+        _head(t, f"How the solver plays {s.actor}'s whole range")
+        cap("how often each play is chosen · how much worse it does than the best, on average")
         for n, f, e in zip(s.actions, s.freq, s.ev):
-            t.append(f"  {n:<12}", style=th.TEXT)
+            t.append(f"  {action_words(n):<16}", style=th.TEXT)
             t.append(bar(f, 16), style=_kind_color(n))
-            t.append(f" {f * 100:4.0f}%  {(e - best) / 100:+.2f} bb\n", style=th.TEXT)
+            t.append(f" {f * 100:4.0f}%  ", style=th.TEXT)
+            t.append("best" if e >= best else f"-{(best - e) / 100:.2f} bb", style=th.GOOD if e >= best else th.DIM)
+            t.append("\n")
         if s.hand:
             h = s.hand
             t.append("\n")
-            _head(t, f"With {h.hand}", "how often each play · what it costs against the best")
+            _head(t, f"With {h.hand} exactly")
+            cap("how often the solver picks each play with this hand · what each costs vs the best")
             for n, m, lo in zip(h.actions, h.mix, h.loss):
-                t.append(f"  {n:<12}", style=th.TEXT if n == h.best else th.DIM)
+                t.append(f"  {action_words(n):<16}", style=th.TEXT if n == h.best else th.DIM)
                 t.append(bar(m, 16), style=_kind_color(n))
                 t.append(f" {m * 100:4.0f}%  ", style=th.TEXT)
                 t.append("best" if n == h.best else f"-{lo / 100:.2f} bb", style=th.GOOD if n == h.best else th.BAD)
                 t.append("\n")
-    if a.suggestion:
-        t.append(f"\n{a.suggestion}\n", style=th.TEXT)
-        t.append("  a rule-of-thumb estimate, not a solver result\n", style=th.FAINT)
+        cap(f"solver accuracy: within {s.exploitability_pct:.1f}% of perfect play" + (" (saved result)" if s.cached else ""))
     if heat:
         who = sel if sel in next(iter(heat.values())) else a.hero
         t.append("\n")
-        _head(t, "Next card", f"which {'river' if a.street == 'turn' else 'turn'} cards help {who}")
+        _head(t, f"Which {'river' if a.street == 'turn' else 'turn'} card is good for {who}")
+        cap("each card coloured by how it changes their chance to win; blank = card already out")
         t.append_text(render_heat(heat, who, dead or set()))
         t.append("\n")
-    for n in a.notes:
-        t.append(f"\n· {n}", style=th.DIM)
+    notes = [w for w in (plain_note(n) for n in a.notes) if w]
+    if notes:
+        t.append("\n")
+        _head(t, "Good to know")
+        for n in notes:
+            t.append(f"  · {n}\n", style=th.DIM)
     terms = ["equity", "range"] + (["needs"] if a.to_call else []) + \
         (["solver"] + (["mix", "EV loss"] if s is not None and s.hand else []) if s is not None else [])
-    t.append("\n\n")
+    t.append("\n")
     _head(t, "Terms")
     t.append_text(glossary(terms))
     return t
@@ -450,6 +568,9 @@ class AnalysisScreen(Screen):
             if hg is not None:
                 out.append(("rule of thumb", strategy_view(f"{self.sel}: rule of thumb, not a solver result", hg,
                                                           "fold / call / raise judged from chance to win and price")))
+        known = self.sel in self.spot.positions and bool(self.spot.player(self.sel).hole)
+        if known:                            # one known hand: a 169-cell grid would show a single lit cell
+            return out
         if pr is not None and any(e >= 0 for e in pr.class_equity):
             out.append(("chance to win", equity_view(f"{self.sel}: chance to win by hand", pr.class_equity,
                                                       f"against the other player(s), average {pr.mean_equity * 100:.0f}%")))
@@ -477,6 +598,9 @@ class AnalysisScreen(Screen):
                 t.append("   " if i < len(grids) - 1 else "", style=th.DIM)
             t.append("\n\n")
             t.append_text(render_grid(grids[self.mode][1]))
+        elif self.sel in self.spot.positions and self.spot.player(self.sel).hole:
+            t.append(f"Grid  {self.sel}'s cards are known, so there is no range to draw.\n"
+                     "      Press tab to look at another player's hands.", style=th.DIM)
         self.query_one("#an-grid", Static).update(t)
 
     def action_grid_mode(self) -> None:

@@ -143,17 +143,18 @@ def suggestion(spot: Spot, eq: float, to_call: int, pot_now: int, hero: str) -> 
     if to_call > 0:
         need = to_call / (pot_now + to_call)
         if eq >= max(need, fair) * 1.5:
-            return f"raise/call: equity {eq:.0%} is well above the {need:.0%} needed"
+            return f"raise or call: you win {eq:.0%} of the time, far more than the {need:.0%} a call needs"
         if eq >= need * 1.05:
-            return f"call: equity {eq:.0%} beats the {need:.0%} needed"
+            return f"call: you win {eq:.0%} of the time, more than the {need:.0%} a call needs"
         if eq >= need * 0.85:
-            return f"marginal: equity {eq:.0%} vs {need:.0%} needed (implied odds decide)"
-        return f"fold: equity {eq:.0%} is short of the {need:.0%} needed"
+            return (f"close: you win {eq:.0%} and a call needs {need:.0%}, so it depends on what you can win "
+                    f"on later streets")
+        return f"fold: you win {eq:.0%} of the time but a call needs {need:.0%}"
     if eq >= fair * 1.6:
-        return f"bet for value: equity {eq:.0%} vs fair share {fair:.0%}"
+        return f"bet for value: you win {eq:.0%} of the time; an even share is {fair:.0%}"
     if eq >= fair * 1.05:
-        return f"check or small bet: equity {eq:.0%} is a bit above fair share {fair:.0%}"
-    return f"check/give up: equity {eq:.0%} is at or below fair share {fair:.0%}"
+        return f"check or bet small: you win {eq:.0%}, a little more than an even share of {fair:.0%}"
+    return f"check: you win {eq:.0%}, no more than an even share of {fair:.0%}"
 
 
 # ------------------------------------------------------------------ analyze

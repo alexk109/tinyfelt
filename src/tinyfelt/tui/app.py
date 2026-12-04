@@ -93,6 +93,7 @@ class TableScreen(Screen):
         Binding("escape", "close_input", show=False),
         # shortcuts stay live but out of the footer; the pause menu (m) and help (?) list them
         Binding("h", "history", "history", show=False), Binding("v", "session_review", "review", show=False),
+        Binding("l", "last_hand", "last hand", show=False),
         Binding("s", "settings", "settings", show=False),
         Binding("w", "who", "who", show=False), Binding("p", "progress", "progress", show=False),
         # on-table toggles live in the footer; screens (history, players, progress, settings) live in the menu
@@ -316,7 +317,7 @@ class TableScreen(Screen):
         self._hero_line()
         self.query_one("#hint", HintPanel).clear()
         self.refresh_hud()
-        self.query_one("#actions", ActionBar).reset("Enter  next hand")
+        self.query_one("#actions", ActionBar).reset("Enter  next hand     l  review this hand")
         self._redraw("Hand over")
 
     def _turn_ready(self, legal: dict[str, Any] | None) -> None:
@@ -439,6 +440,15 @@ class TableScreen(Screen):
         store = getattr(self.ctl, "store", lambda: None)()
         sid = getattr(self.ctl, "session_id", lambda: None)()
         self.app.push_screen(HistoryScreen(self.ctl.histories(), store=store, session_id=sid))
+
+    def action_last_hand(self) -> None:
+        """Replay the most recent finished hand with its review already running."""
+        hists = self.ctl.histories()
+        if not hists:
+            self.notify("No finished hand yet", timeout=2)
+            return
+        store = getattr(self.ctl, "store", lambda: None)()
+        self.app.push_screen(ReplayScreen(hists[-1], store=store, auto_review=True))
 
     def action_session_review(self) -> None:
         self.app.open_session_review()

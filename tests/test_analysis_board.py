@@ -75,9 +75,13 @@ def test_board_results_are_pictures_and_first_run_hint():
             await _ready(pilot, sc, runouts=True)
             assert "example" in sc.query_one("#an-msg").render().plain.lower()
             txt = render_analysis(sc.analysis, "BTN", sc._heat(), sc._dead()).plain
-            for want in ("Chance to win", "What the hands are", "Next card", "BTN", "BB"):
+            for want in ("In short", "Chance to win", "How strong the hands are", "card is good for", "BTN", "BB"):
                 assert want in txt
+            assert "You are BTN with" in txt and "It's BB's turn" in txt and "Rule of thumb for you" in txt
+            assert "solver not run" not in txt                        # engine notes come out in plain words
             assert sc.analysis.profiles["BB"].buckets
+            assert sc._grids(sc.analysis) == []                       # BTN's hand is known: no 169-cell grid
+            sc.sel = "BB"
             assert len(sc._grids(sc.analysis)) >= 2
             await pilot.press("g")                                   # cycles between the grids
     asyncio.run(run())

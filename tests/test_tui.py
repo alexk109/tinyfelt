@@ -547,3 +547,51 @@ def test_short_handed_tables_play():
             g.start_hand()
             g.advance()
         assert len(g.histories) == 30
+
+
+def test_last_hand_key_opens_replay_with_review_running():
+    from tinyfelt.tui.app import TableScreen
+    from tinyfelt.tui.replay import ReplayScreen
+
+    async def run():
+        app = PokerApp(Settings(speed="instant", solver=False), seed=2, save_dir=None, use_solver=False, persist=False)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.pause(0.3)
+            await pilot.press("l")                                   # nothing finished yet: stays at the table
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, TableScreen)
+            for _ in range(50):                                      # fold until a hand is over
+                if app.screen.can_next:
+                    break
+                await pilot.press("f")
+                await pilot.pause(0.1)
+            assert app.screen.can_next
+            await pilot.press("l")
+            await pilot.pause(0.2)
+            sc = app.screen
+            assert isinstance(sc, ReplayScreen) and sc.idx == len(sc.events) - 1
+            for _ in range(100):
+                if sc.review is not None:
+                    break
+                await pilot.pause(0.1)
+            assert sc.review is not None
+            assert "Review of your decisions" in sc.query_one("#rp-review").render().plain
+    asyncio.run(run())
+
+
+def test_decision_text_reads_as_sentences():
+    from types import SimpleNamespace
+    from tinyfelt.tui.render import action_words
+    from tinyfelt.tui.replay import decision_text
+    assert action_words("Bet(150)") == "bet 1.5bb" and action_words("Raise(600)") == "raise to 6.0bb"
+    assert action_words("AllIn(9000)") == "all-in" and action_words("Check") == "check"
+    d = SimpleNamespace(hero_action={"kind": "call"}, street="river", method="solver", verdict="-", ev_loss_bb=1.25,
+                        approximate=False, detail={"actions": ["Fold", "Call"], "mix": [0.8, 0.2],
+                                                   "best_action": "Fold"})
+    txt = decision_text(d).plain
+    assert "✗ cost you about 1.25bb; best was fold" in txt and "fold 80%, call 20%" in txt
+    d = SimpleNamespace(hero_action={"kind": "fold"}, street="preflop", method="chart", verdict="deviation",
+                        ev_loss_bb=0.0, approximate=False,
+                        detail={"freq_of_chosen": 0.1, "chart_freq": {"raise": 0.9, "call": 0.0, "fold": 0.1}})
+    txt = decision_text(d).plain
+    assert "off the chart" in txt and "usual play: raise (90%)" in txt

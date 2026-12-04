@@ -17,6 +17,17 @@ SUIT_SYM = {"s": "♠", "h": "♥", "d": "♦", "c": "♣"}
 CARD_W, CARD_H = 5, 4
 
 
+def action_words(name: str, bb: int = 100) -> str:
+    """A solver action label in words: "Bet(150)" -> "bet 1.5bb", "Raise(600)" -> "raise to 6bb", "AllIn(..)" -> "all-in"."""
+    from tinyfelt.bots.solver_policy import parse_action
+    k, n = parse_action(name)
+    if k == "allin":
+        return "all-in"
+    if k in ("bet", "raise") and n:
+        return f"bet {fmt_bb(n, bb)}bb" if k == "bet" else f"raise to {fmt_bb(n, bb)}bb"
+    return k
+
+
 def fmt_bb(chips: int, bb: int = 100, signed: bool = False) -> str:
     """Chips -> bb with 1 decimal (integer arithmetic, rounds half away from zero)."""
     neg = chips < 0

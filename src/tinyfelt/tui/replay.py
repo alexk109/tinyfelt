@@ -19,50 +19,57 @@ from tinyfelt.review import review_hand
 
 from . import theme as th
 from .ui import history_names, revealed_skills
-from .render import (cards_plain, describe_event, fmt_bb, hero_hole, hero_result, hist_board,
+from .render import (action_words, cards_plain, describe_event, fmt_bb, hero_hole, hero_result, hist_board,
                      next_actor, table_state)
 from .widgets import LogPanel, TableView
 
 
 def decision_text(d: Any, bb: int = 100, current: bool = False) -> Text:
-    """Format one DecisionReview (dataclass) for display."""
+    """One DecisionReview in plain words: what you did, a ✓/✗ verdict, and why."""
     out = Text()
     out.append("▶ " if current else "  ", style=th.ACCENT)
     ha = d.hero_action
-    act = ha["kind"] + (f" {fmt_bb(ha['amount'], bb)}bb" if ha["kind"] == "raise" else "")
-    out.append(f"{d.street:<8}", style="bold " + th.DIM)
+    act = ha["kind"] + (f" to {fmt_bb(ha['amount'], bb)}bb" if ha["kind"] == "raise" else "")
+    out.append(f"{d.street.capitalize():<8}", style="bold " + th.DIM)
     out.append(f"you {act}", style="bold")
     out.append("\n")
     det = d.detail
+
+    def verdict(ok: bool, good: str, bad: str) -> None:
+        out.append("    ✓ " if ok else "    ✗ ", style=th.GOOD if ok else "bold " + th.BAD)
+        out.append((good if ok else bad) + "\n", style=th.TEXT)
+
     if d.method == "solver":
         good = d.verdict == "+"
-        out.append("    solver  ", style=th.DIM)
-        out.append("good" if good else f"-{d.ev_loss_bb:.2f}bb", style=th.GOOD if good else "bold " + th.BAD)
-        out.append("\n")
+        best = action_words(det.get("best_action", ""), bb) if det else ""
+        verdict(good, "good play: matches the solver",
+                f"cost you about {d.ev_loss_bb:.2f}bb; best was {best}")
         if "actions" in det:
-            mix = "  ".join(f"{a} {m * 100:.0f}%" for a, m in zip(det["actions"], det["mix"]) if m >= 0.005)
-            out.append(f"    mix  {mix}\n", style=th.TEXT)
-            out.append(f"    best {det['best_action']}", style=th.DIM)
+            mix = ", ".join(f"{action_words(a, bb)} {m * 100:.0f}%" for a, m in zip(det["actions"], det["mix"]) if m >= 0.005)
+            out.append(f"      the solver plays this hand: {mix}\n", style=th.DIM)
             if d.approximate:
-                out.append("   (approx)", style=th.DIM)
-            out.append("\n")
+                out.append("      (rough: your bet size or hand wasn't in its model exactly)\n", style=th.FAINT)
     elif d.method == "chart":
         v = d.verdict
-        out.append("    chart   ", style=th.DIM)
         if v == "n/a":
-            out.append("free check\n", style=th.DIM)
+            out.append("    ✓ free check\n", style=th.DIM)
         else:
-            ok = v == "ok"
-            out.append("in range" if ok else "deviation", style=th.GOOD if ok else "bold " + th.TEXT)
-            out.append(f"  ({det['freq_of_chosen'] * 100:.0f}% of the time)\n", style=th.DIM)
+            f = det["freq_of_chosen"] * 100
+            verdict(v == "ok", f"standard play: the chart does this {f:.0f}% of the time",
+                    f"off the chart: it does this only {f:.0f}% of the time")
+            fr = det.get("chart_freq") or {}
+            if fr and v != "ok":
+                usual = max(fr, key=lambda k: fr[k])
+                out.append(f"      usual play: {usual} ({fr[usual] * 100:.0f}%)\n", style=th.DIM)
     else:
         ok = d.verdict == "+"
-        out.append("    equity  ", style=th.DIM)
-        out.append("fine" if ok else f"-{d.ev_loss_bb:.2f}bb", style=th.GOOD if ok else "bold " + th.BAD)
         eq, req = det.get("equity"), det.get("required_equity")
-        if eq is not None:
-            out.append(f"   {eq * 100:.0f}% vs {req * 100:.0f}% needed", style=th.DIM)
-        out.append("\n")
+        if eq is not None and req:
+            why = f"you win {eq * 100:.0f}% of the time, calling needs {req * 100:.0f}%"
+            verdict(ok, f"fine: {why}", f"cost you about {d.ev_loss_bb:.2f}bb: {why}")
+            out.append("      (rough check from your chance to win, no solver)\n", style=th.FAINT)
+        else:
+            verdict(ok, "fine: nothing to call", f"cost you about {d.ev_loss_bb:.2f}bb")
     return out
 
 
@@ -251,7 +258,8 @@ class ReplayScreen(Screen):
     ]
 
     def __init__(self, hist: dict[str, Any], start_action: int | None = None, hand_id: int | None = None,
-                 store: Any = None, **kw: Any) -> None:
+                 store: Any = None, auto_review: bool = False, **kw: Any) -> None:
+        """auto_review: open on the finished hand (last step) and start the review straight away."""
         super().__init__(**kw)
         self.hist = hist
         self.hand_id = hand_id if hand_id is not None else hist.get("db_id")
@@ -270,6 +278,9 @@ class ReplayScreen(Screen):
         self.bb = hist["config"]["bb"]
         self.review: Any = None
         self.start_action = start_action
+        self.auto_review = auto_review
+        if auto_review:
+            self.idx = len(self.events) - 1
 
     def compose(self) -> ComposeResult:
         with Horizontal():
@@ -300,6 +311,8 @@ class ReplayScreen(Screen):
         if cached is not None:
             self.review = cached
             self._draw()
+        elif self.auto_review:
+            self.action_review()
 
     def action_step(self, d: int) -> None:
         self.idx = self.timeline.step(self.idx, d)
@@ -391,7 +404,12 @@ class ReplayScreen(Screen):
         cur = self.events[self.idx]
         out = Text()
         total = sum(d.ev_loss_bb for d in self.review.decisions)
-        out.append(f"Review · EV loss −{total:.1f} bb\n\n", style=f"bold {th.ACCENT}")
+        out.append("Review of your decisions\n", style=f"bold {th.ACCENT}")
+        n_bad = sum(1 for d in self.review.decisions if d.verdict in ("-", "deviation"))
+        out.append(("No mistakes found" if not n_bad else
+                    f"{n_bad} mistake{'s' if n_bad > 1 else ''}, about {total:.1f}bb given away in total") + "\n",
+                   style=th.TEXT)
+        out.append("bb lost = how much worse your play was than the best one, on average\n\n", style=th.FAINT)
         if not self.review.decisions:
             out.append("No hero decisions.", style=th.DIM)
         for d in self.review.decisions:
