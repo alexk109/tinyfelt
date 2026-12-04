@@ -13,12 +13,17 @@ from tinyfelt.engine.hand import HandEngine
 from tinyfelt.solver.client import SolverClient
 
 log = logging.getLogger(__name__)
+REVIEW_TAG = "training-review"   # training-mode review prefetches: kept across streets and hands
 
 
 class Prefetcher:
     def __init__(self, client: SolverClient, bots: Callable[[], dict[int, Any]], enabled: bool = True,
-                 hero_seat: int | None = None, hints_on: Callable[[], bool] | None = None) -> None:
-        """bots: seat -> bot with a ``postflop_hu`` SolverPolicy (called each time: bots can be swapped)."""
+                 hero_seat: int | None = None, hints_on: Callable[[], bool] | None = None,
+                 training_on: Callable[[], bool] | None = None,
+                 review_client: Callable[[], SolverClient | None] | None = None) -> None:
+        """bots: seat -> bot with a ``postflop_hu`` SolverPolicy (called each time: bots can be swapped).
+        training_on / review_client: training mode solves the hero's review of each heads-up postflop decision
+        on the review client while the hero thinks (never cancelled: the review after the hand needs it)."""
         self.client = client
         self._bots = bots
         self.enabled = enabled
@@ -26,6 +31,8 @@ class Prefetcher:
         self.hints_on = hints_on or (lambda: False)
         self._state: tuple | None = None
         self._tag: tuple | None = None
+        self.training_on = training_on or (lambda: False)
+        self._review_client = review_client or (lambda: None)
         self.started: list[tuple] = []   # (tag, seat, kind) log of prefetches started (tests, diagnostics)
 
     def cancel(self) -> None:
@@ -46,6 +53,7 @@ class Prefetcher:
         if not self.enabled or eng.street == "preflop":
             return
         live = tuple(eng.live_seats)
+        self._training(eng, live)
         state = (id(eng), eng.street, live)
         if state == self._state:
             return
@@ -65,3 +73,17 @@ class Prefetcher:
             if sp is not None:
                 self.client.prefetch(sp[0], tag=tag)
                 self.started.append((eng.street, hero, "hint"))
+
+    def _training(self, eng: HandEngine, live: tuple[int, ...]) -> None:
+        """Training mode, hero to act heads-up: start the solve the hand review will grade this decision with."""
+        hero = self.hero_seat
+        if hero is None or len(live) != 2 or eng.to_act != hero or not self.training_on():
+            return
+        rc = self._review_client()
+        if rc is None:
+            return
+        from tinyfelt.review.core import review_request
+        req = review_request(eng, hero, reduced_flop=True)
+        if req is not None:
+            rc.prefetch(req, tag=REVIEW_TAG)   # no-op when cached or already running (later flop decisions)
+            self.started.append((eng.street, hero, "review"))

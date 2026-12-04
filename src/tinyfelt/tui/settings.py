@@ -57,6 +57,8 @@ ROW_HELP = {
     "Compute": "auto picks from your CPU/RAM. low: fastest, heads-up bots use stored answers + quick turn/river solves, "
                "some spots fall back to rules of thumb. medium: heads-up bots solve live up to ~10 s, close to the solver. "
                "high: heads-up bots solve every spot and may think up to 30 s (most accurate)",
+    "Training mode": "on: after every hand you acted in, its replay opens with the review running "
+                     "(Enter = next hand, Esc = back to the table)",
     "Bot skill": "hidden: no difficulty word or skill-revealing name during play; review shows it afterwards",
     "Seat": "random draws a hidden difficulty for the seat each session",
     "Table size": "players at a 6-max table, you included (3-5 = short-handed); a new size starts a new table",
@@ -105,6 +107,7 @@ class SettingsScreen(ModalScreen[Settings | None]):
         self.rows.append(("Style", list(THEMES), THEMES.index(self.s.theme) if self.s.theme in THEMES else 0))
         self.rows.append(("Table size", SIZES, SIZES.index(str(self.s.table_size)) if str(self.s.table_size) in SIZES else 0))
         self.rows.append(("Bot skill", list(SKILLS), SKILLS.index(self.s.skill) if self.s.skill in SKILLS else 0))
+        self.rows.append(("Training mode", ["off", "on"], int(self.s.training)))
         self.table_start = len(self.rows)
         self.rows += table_rows(self.s)
 
@@ -172,5 +175,6 @@ class SettingsScreen(ModalScreen[Settings | None]):
         solver = self.solver_ok and self.value(n) == "on"
         new = replace(self.s, styles=styles, solver=solver, speed=self.value(n + 1),
                       four_color=self.value(n + 2) == "4-colour", perf=self.value(n + 3),
-                      theme=self.value(n + 4), table_size=int(self.value(n + 5)), skill=self.value(n + 6))
+                      theme=self.value(n + 4), table_size=int(self.value(n + 5)), skill=self.value(n + 6),
+                      training=self.value(n + 7) == "on")
         self.dismiss(table_apply(new, [self.value(self.table_start + i) for i in range(8)]))

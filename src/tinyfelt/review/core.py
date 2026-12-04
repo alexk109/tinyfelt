@@ -213,25 +213,30 @@ def postflop_spot_key(eng: HandEngine, seat: int) -> tuple[str, bool, int]:
 
 
 def _review_postflop(eng: HandEngine, seat: int, act: Action, base: dict[str, Any],
-                     client: SolverClient | None, solve: bool) -> DecisionReview:
+                     client: SolverClient | None, solve: bool, reduced_flop: bool = False) -> DecisionReview:
     key, hu, to_call = postflop_spot_key(eng, seat)
     d = DecisionReview(**base, spot_key=key, method="solver")
     if not hu:
         return _equity_review(eng, seat, act, d, "multiway")
     if not solve or client is None:
         return _equity_review(eng, seat, act, d, "solve_skipped")
-    sp = spot_with_meta(eng, seat)
-    if sp is None:
+    rs = review_spot(eng, seat, reduced_flop)
+    if rs is None:
         return _equity_review(eng, seat, act, d, "no_spot")
-    req, meta = sp
+    sreq, req, meta = rs
     combo = norm_combo("".join(eng.hole(seat)))
     added = bool(meta.get("hero_added"))
-    out = client.solve(req)
-    if out is None:
+    if sreq is not req:   # reduced flop tree: one solve of the whole flop, walked to hero's node
+        from tinyfelt.solver import flop as F
+        out = client.solve(sreq, timeout=REDUCED_FLOP_LIMIT_S + 5.0)
+        node = None if out is None else F.walk(out, req["action_path"])
+    else:
+        out = node = client.solve(req)
+    if out is None or node is None:
         return _equity_review(eng, seat, act, d, "solve_failed")
-    hands = out.get("hands", {})
+    hands = node.get("hands", {})
     row = hands.get(combo) or next((v for k, v in hands.items() if norm_combo(k) == combo), None)
-    names = out["actions"]
+    names = node["actions"]
     mapped = _map_action(names, act, eng.pot, to_call)
     if row is None or mapped is None:
         return _equity_review(eng, seat, act, d, "combo_or_action_missing")
@@ -245,9 +250,39 @@ def _review_postflop(eng: HandEngine, seat: int, act: Action, base: dict[str, An
                 "chosen_ev_bb": evs[i] / eng.bb, "best_ev_bb": evs[best] / eng.bb,
                 "off_tree": dist > OFF_TREE_FRAC, "size_gap_pot_frac": dist,
                 "hero_combo_added_to_range": added, "cached": client.last_cached,
-                "exploitability_pct": out.get("exploitability_pct")}
+                "exploitability_pct": out.get("exploitability_pct"), "reduced_flop_tree": out is not node}
     d.approximate = added or dist > OFF_TREE_FRAC
     return d
+
+
+REDUCED_FLOP_LIMIT_S = 8.0   # backstop for the reduced flop solve (it normally converges in 2-4 s)
+
+
+def review_spot(eng: HandEngine, seat: int, reduced_flop: bool = False
+                ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]] | None:
+    """(solve request, spot request, meta) the review grades ``seat``'s decision at this node with; None if
+    it is not a heads-up postflop spot. On the flop with ``reduced_flop`` the solve request is the bots' quick
+    live flop solve (ranges capped, one default bet size plus the sizes actually used, EVs dumped for the first
+    few actions; the same request for every decision on that flop). A full flop tree takes ~15-45 s; stopped
+    early it is far from converged (exploitability ~300% of the pot), so its EVs could not grade."""
+    sp = spot_with_meta(eng, seat)
+    if sp is None:
+        return None
+    req, meta = sp
+    if not (reduced_flop and eng.street == "flop"):
+        return req, req, meta
+    from tinyfelt.solver import flop as F
+    combo = norm_combo("".join(eng.hole(seat)))
+    lreq = F.flop_request(req, meta["hero_range"], meta["villain_range"], meta["hero"] == meta["oop"], combo,
+                          time_limit_ms=int(REDUCED_FLOP_LIMIT_S * 1000), with_ev=True)
+    return lreq, req, meta
+
+
+def review_request(eng: HandEngine, seat: int, reduced_flop: bool = False) -> dict[str, Any] | None:
+    """The solve request the review will send for ``seat``'s decision at this node (training mode prefetches
+    it while the player thinks, so the review after the hand is a cache hit)."""
+    rs = review_spot(eng, seat, reduced_flop)
+    return None if rs is None else rs[0]
 
 
 def _ip_rank(eng: HandEngine, seat: int) -> int:
@@ -258,7 +293,9 @@ def _ip_rank(eng: HandEngine, seat: int) -> int:
 # ---------------- hand / session
 def review_hand(history: dict[str, Any], hero_seat: int, client: SolverClient | None = None,
                 solve_flop: bool = True, timeout_s: float = 60, hand_index: int = 0,
-                only_index: int | None = None) -> HandReview:
+                only_index: int | None = None, reduced_flop: bool = False) -> HandReview:
+    """``reduced_flop``: grade flop decisions with the bots' quick reduced flop solve (a few seconds) instead of
+    the full flop tree (~15-45 s), for interactive reviews."""
     c = history["config"]
     eng = HandEngine(c["stacks"], c["button"], history["seed"], c["sb"], c["bb"], c["names"], c.get("deck"))
     if client is not None:
@@ -280,7 +317,7 @@ def review_hand(history: dict[str, Any], hero_seat: int, client: SolverClient | 
                 decisions.append(_review_preflop(eng, hero_seat, act, base))
             else:
                 solve = solve_flop or eng.street != "flop"
-                decisions.append(_review_postflop(eng, hero_seat, act, base, client, solve))
+                decisions.append(_review_postflop(eng, hero_seat, act, base, client, solve, reduced_flop))
         eng.act(act, e["info"])
     return HandReview(history.get("hand_no"), hero_seat, decisions)
 

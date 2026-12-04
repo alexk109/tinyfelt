@@ -255,12 +255,15 @@ class ReplayScreen(Screen):
         Binding("a", "analyze", "analyze"), Binding("o", "peek", "show all cards", show=False),
         Binding("escape", "app.pop_screen", "back"),
         Binding("q", "app.pop_screen", "back", show=False),
+        Binding("enter", "next_hand", "next hand"),
     ]
 
     def __init__(self, hist: dict[str, Any], start_action: int | None = None, hand_id: int | None = None,
-                 store: Any = None, auto_review: bool = False, **kw: Any) -> None:
-        """auto_review: open on the finished hand (last step) and start the review straight away."""
+                 store: Any = None, auto_review: bool = False, training: bool = False, **kw: Any) -> None:
+        """auto_review: open on the finished hand (last step) and start the review straight away.
+        training: opened by training mode; Enter goes back to the table and deals the next hand."""
         super().__init__(**kw)
+        self.training = training
         self.hist = hist
         self.hand_id = hand_id if hand_id is not None else hist.get("db_id")
         self.store = store
@@ -313,6 +316,17 @@ class ReplayScreen(Screen):
             self._draw()
         elif self.auto_review:
             self.action_review()
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "next_hand":
+            return self.training
+        return True
+
+    def action_next_hand(self) -> None:
+        self.app.pop_screen()
+        table = self.app.screen
+        if getattr(table, "can_next", False):
+            table.start_hand()
 
     def action_step(self, d: int) -> None:
         self.idx = self.timeline.step(self.idx, d)
@@ -426,12 +440,13 @@ class ReplayScreen(Screen):
     def action_review(self) -> None:
         if self.review is not None:
             return
-        self.query_one("#rp-review", Static).update(Text("⠶ reviewing…", style=th.ACCENT))
+        self.query_one("#rp-review", Static).update(Text("⠶ reviewing… (solving flops can take a few seconds)", style=th.ACCENT))
         self._run_review()
 
     @work(thread=True, exclusive=True, group="review")
     def _run_review(self) -> None:
-        r = review_hand(self.hist, self.hero, self.app.review_client(), solve_flop=False)
+        r = review_hand(self.hist, self.hero, self.app.review_client(), solve_flop=True,
+                        reduced_flop=True)
         worker = get_current_worker()
         if not worker.is_cancelled:
             self.app.call_from_thread(self._review_done, r)

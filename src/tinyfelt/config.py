@@ -36,6 +36,7 @@ DEFAULT_TOML = """\
 # theme = "arcade"       # look: arcade|ukiyo|ledger|minimal|random
 # hints = false           # in-hand hints panel (toggle with i)
 # sidebar = true          # hand log + session line on the right (toggle with t)
+# training_mode = false   # after every hand you acted in, open its replay with the review running
 # db_path = ""            # sqlite db ("" = <home>/trainer.db)
 # rake_pct = 0.0          # rake percent of each pot (0 = no rake)
 # rake_cap_bb = 0.0       # rake cap per pot in bb (0 = no cap)
@@ -92,6 +93,7 @@ class Config:
     theme: str = "arcade"
     hints: bool = False
     sidebar: bool = True
+    training_mode: bool = False  # open the replay + review after every hand you played
     db_path: str = ""
     rake_pct: float = 0.0
     rake_cap_bb: float = 0.0

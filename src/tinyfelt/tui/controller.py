@@ -91,11 +91,14 @@ class LocalController:
         self.game = (game_factory(self._settings, seed, self._client) if game_factory
                      else build_game(self._settings, seed, save_dir, self._client))
         self._hints_on = False
+        self._training_on = bool(getattr(settings, "training", False))
+        self._review_client: SolverClient | None = None
         self._prefetch = None
         if self._client is not None and get_perf(settings.perf).name != "low":
             from tinyfelt.solver.think import Prefetcher  # think-time solving (tier low: off)
             self._prefetch = Prefetcher(self._client, lambda: {s: b for s, b in enumerate(self.game.seats) if b},
-                                        hero_seat=HERO, hints_on=lambda: self._hints_on)
+                                        hero_seat=HERO, hints_on=lambda: self._hints_on,
+                                        training_on=lambda: self._training_on, review_client=self.review_client)
             self.game.on_step = self._prefetch.on_step
         self._subs: list[Callable[[Message], None]] = []
         self._events: list[dict[str, Any]] = []   # unfiltered
@@ -118,6 +121,8 @@ class LocalController:
         """Bot styles/solver apply at the next hand; speed immediately."""
         table = {k: s[k] for k in ("rake_pct", "rake_cap_bb", "no_flop_no_drop", "ante_bb", "straddle",
                                    "bot_rebuy_pct", "hero_rebuy_pct", "hero_rebuy") if k in s}
+        if "training" in s:
+            self._training_on = bool(s["training"])   # applies straight away (the next hero decision)
         new = replace(self._pending or self._settings, styles=list(s["styles"]),
                       solver=bool(s["solver"]) and self.solver_ok, speed=str(s["speed"]),
                       skill=str(s.get("skill", (self._pending or self._settings).skill)), **table)
@@ -240,12 +245,21 @@ class LocalController:
             self._prefetch.cancel()  # re-trigger the current street with hints now on
             self._prefetch.on_step(self.game.engine)
 
+    def review_client(self) -> SolverClient | None:
+        """The solver client hand reviews use (None without the solver). Shared by the replay's review and the
+        training-mode prefetches, so a review waits for / reuses a solve started while the hero was thinking."""
+        if self._review_client is None and self.solver_ok:
+            self._review_client = SolverClient(binary=self.solver_path, timeout_s=20)
+        return self._review_client
+
     def close(self) -> None:
         self._closed = True
         if self._prefetch is not None:
             self._prefetch.cancel()
         if self._client is not None:
             self._client.close()
+        if self._review_client is not None:
+            self._review_client.close()
         self.game.close()
 
     # ---- internals

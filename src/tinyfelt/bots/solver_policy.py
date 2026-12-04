@@ -121,7 +121,7 @@ class SolverPolicy:
         from tinyfelt.solver import flop as F
         hole = norm_combo("".join(eng.hole(seat)))
         nraise = sum(1 for a in eng.action_log["preflop"] if a.kind == "raise")
-        if self._presolved(eng.board, nraise, req, hole)[1] is not None:
+        if self._presolved(eng.board, nraise, req, hole, eng.n)[1] is not None:
             return False
         if not self.flop_live:
             return False
@@ -131,10 +131,14 @@ class SolverPolicy:
         self.client.prefetch(lreq, timeout=self.flop_timeout + 3.0, tag=tag)
         return True
 
-    def _presolved(self, board: list[str], nraise: int, req: dict[str, Any], hole: str
+    def _presolved(self, board: list[str], nraise: int, req: dict[str, Any], hole: str, n_seats: int = 2
                    ) -> tuple[Any, Any, str, dict[str, Any], str]:
-        """(node, row, src, note, miss) from the presolved flop library; row None = a live solve is needed."""
+        """(node, row, src, note, miss) from the presolved flop library; row None = a live solve is needed.
+        The library was solved with heads-up-table ranges (BTN opens ~83%), so a heads-up pot at a ring table
+        never uses it (miss ``ring_table``): its ranges are much narrower, the flop is solved live instead."""
         from tinyfelt.solver import flop as F
+        if n_seats > 2:
+            return None, None, "live", {}, "ring_table"
         m = F.match_spot(req["pot"], req["eff_stack"], nraise)
         node = row = None
         src, note, miss = "live", {}, "no_family"
@@ -219,7 +223,7 @@ class SolverPolicy:
         t0 = time.perf_counter()
         hole = norm_combo("".join(ctx.hole))
         nraise = sum(1 for a in ctx.engine.action_log["preflop"] if a.kind == "raise")
-        node, row, src, note, miss = self._presolved(ctx.board, nraise, req, hole)
+        node, row, src, note, miss = self._presolved(ctx.board, nraise, req, hole, ctx.engine.n)
         if row is None:
             src, note = "live", {"flop_miss": miss}
             self.last_miss = miss

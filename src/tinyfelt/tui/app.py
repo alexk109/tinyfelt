@@ -76,6 +76,7 @@ class RebuyScreen(ModalScreen[bool]):
         self.dismiss(ok)
 
 
+TRAINING_DELAY_S = 1.0    # training mode: the result stays on the table this long before the review opens
 SIDEBAR_MIN_WIDTH = 112   # below this the 40-col sidebar would squeeze the table under its smallest layout
 
 
@@ -319,6 +320,17 @@ class TableScreen(Screen):
         self.refresh_hud()
         self.query_one("#actions", ActionBar).reset("Enter  next hand     l  review this hand")
         self._redraw("Hand over")
+        if self.training_review_due():
+            self.set_timer(TRAINING_DELAY_S, self._training_review)
+
+    def training_review_due(self) -> bool:
+        """Training mode: review every finished hand hero made at least one decision in."""
+        on = getattr(getattr(self.app, "settings", None), "training", False)
+        return bool(on) and any(e["type"] == "ActionTaken" and e["seat"] == HERO for e in self.events)
+
+    def _training_review(self) -> None:
+        if self.can_next and self.app.screen is self:   # not if the next hand was dealt or another screen is open
+            self.action_last_hand(training=True)
 
     def _turn_ready(self, legal: dict[str, Any] | None) -> None:
         self.thinking = None
@@ -441,14 +453,14 @@ class TableScreen(Screen):
         sid = getattr(self.ctl, "session_id", lambda: None)()
         self.app.push_screen(HistoryScreen(self.ctl.histories(), store=store, session_id=sid))
 
-    def action_last_hand(self) -> None:
-        """Replay the most recent finished hand with its review already running."""
+    def action_last_hand(self, training: bool = False) -> None:
+        """Replay the most recent finished hand with its review already running (training: Enter deals on)."""
         hists = self.ctl.histories()
         if not hists:
             self.notify("No finished hand yet", timeout=2)
             return
         store = getattr(self.ctl, "store", lambda: None)()
-        self.app.push_screen(ReplayScreen(hists[-1], store=store, auto_review=True))
+        self.app.push_screen(ReplayScreen(hists[-1], store=store, auto_review=True, training=training))
 
     def action_session_review(self) -> None:
         self.app.open_session_review()
@@ -459,7 +471,7 @@ class TableScreen(Screen):
         def done(res: Settings | None) -> None:
             if res is not None:
                 self.ctl.set_settings({"styles": res.styles, "solver": res.solver, "speed": res.speed,
-                                       **res.table_values})
+                                       "training": res.training, **res.table_values})
                 self.app.settings = res
                 set_deck(res.four_color)
                 if res.theme != self.app.theme_choice:
@@ -763,7 +775,7 @@ class PokerApp(App[None]):
             if res is not None:
                 resize = res.table_size != self.settings.table_size and self.settings.mode != "hu"
                 self.controller.set_settings({"styles": res.styles, "solver": res.solver, "speed": res.speed,
-                                              **res.table_values})
+                                              "training": res.training, **res.table_values})
                 self.settings = res
                 set_deck(res.four_color)
                 self.four_color, self.perf = res.four_color, res.perf
@@ -798,7 +810,7 @@ class PokerApp(App[None]):
         from tinyfelt.config import save_config_values
         save_config_values({"difficulty": "mixed", "mix": list(s.styles), "solver": s.solver, "speed": s.speed,
                             "four_color": s.four_color, "perf": s.perf, "table_size": s.table_size, "bot_skill": s.skill,
-                            "theme": s.theme, **s.table_values})
+                            "theme": s.theme, "training_mode": s.training, **s.table_values})
 
     # ---- learning aids (keys i / u / g)
     def save_flag(self, key: str, val: bool) -> None:
@@ -835,6 +847,9 @@ class PokerApp(App[None]):
             self.push_screen(RangeScreen(replay_loader(scr.hist, scr.idx, client, scr.names), "Replay ranges", "every player still in the hand, after this step"))
 
     def review_client(self) -> SolverClient:
+        shared = getattr(self.controller, "review_client", lambda: None)()
+        if shared is not None:   # the controller's: training mode may already be solving this hand's spots
+            return shared
         if self._review_client is None:
             self._review_client = SolverClient(binary=getattr(self.controller, "solver_path", None), timeout_s=20) if self.solver_ok else \
                 SolverClient(binary="/nonexistent/solver-cli", cache_dir=None)

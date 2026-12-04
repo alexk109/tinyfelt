@@ -55,6 +55,7 @@ class Settings:
     bot_rebuy_pct: float = 0.0
     hero_rebuy_pct: float = 0.0
     hero_rebuy: str = "auto"
+    training: bool = False  # training mode: replay + review after every hand hero acted in
 
     @classmethod
     def from_config(cls, cfg: Any) -> "Settings":
@@ -64,7 +65,8 @@ class Settings:
                    skill=cfg.bot_skill if cfg.bot_skill in SKILLS else "shown",
                    rake_pct=cfg.rake_pct, rake_cap_bb=cfg.rake_cap_bb, no_flop_no_drop=cfg.no_flop_no_drop,
                    ante_bb=cfg.ante_bb, straddle=cfg.straddle, bot_rebuy_pct=cfg.bot_rebuy_pct,
-                   hero_rebuy_pct=cfg.hero_rebuy_pct, hero_rebuy=cfg.hero_rebuy)
+                   hero_rebuy_pct=cfg.hero_rebuy_pct, hero_rebuy=cfg.hero_rebuy,
+                   training=bool(getattr(cfg, "training_mode", False)))
 
     @property
     def rules(self) -> TableRules:
@@ -130,7 +132,7 @@ def build_game(settings: Settings, seed: int, save_dir: str | None, client: Solv
     from .ui import session_aliases
     styles = settings.styles[:n - 1]
     seats: list[Bot | None] = [None] + [make_bot(resolve_style(st, seed, i), seed * 31 + i, settings.solver, client,
-                                                 settings.perf, flop=hu) for i, st in enumerate(styles, 1)]
+                                                 settings.perf, flop=True) for i, st in enumerate(styles, 1)]
     return Game(n, seats, stack=settings.stack, seed=seed, save_dir=save_dir, bb=settings.bb,
                 rules=settings.rules, bot_rebuy_pct=settings.bot_rebuy_pct,
                 hero_rebuy_pct=settings.hero_rebuy_pct, hero_rebuy=settings.hero_rebuy,
@@ -146,7 +148,7 @@ def apply_settings(game: Game, old: Settings, new: Settings, seed: int, client: 
     for i, st in enumerate(new.styles[:len(game.seats) - 1], 1):
         if st != old.styles[i - 1] or new.solver != old.solver:
             b = make_bot(resolve_style(st, seed + game.hand_no, i), seed * 31 + i + game.hand_no, new.solver, client,
-                         new.perf, flop=new.mode == 'hu')
+                         new.perf, flop=True)
             b.reseed(seed * 1009 + i + game.hand_no)
             game.seats[i] = b
 
